@@ -1,0 +1,28 @@
+[package]
+name = "perspectiva-ui"
+description = "Shared egui interface, desktop and web"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+eframe.workspace = true
+egui.workspace = true
+glam.workspace = true
+perspectiva-camera.workspace = true
+perspectiva-construction.workspace = true
+perspectiva-export.workspace = true
+perspectiva-geometry.workspace = true
+perspectiva-platform.workspace = true
+perspectiva-project.workspace = true
+perspectiva-projection.workspace = true
+perspectiva-renderer.workspace = true
+perspectiva-scene.workspace = true
+tracing.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+egui_kittest.workspace = true

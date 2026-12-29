@@ -1,0 +1,18 @@
+[package]
+name = "perspectiva-visibility"
+description = "Analytic hidden-line removal in central projection"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+perspectiva-geometry.workspace = true
+perspectiva-projection.workspace = true
+perspectiva-scene.workspace = true
+
+[dev-dependencies]
+perspectiva-camera.workspace = true

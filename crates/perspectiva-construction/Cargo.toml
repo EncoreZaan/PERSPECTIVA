@@ -1,0 +1,20 @@
+[package]
+name = "perspectiva-construction"
+description = "Technical drawing and construction geometry"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+perspectiva-geometry.workspace = true
+perspectiva-camera.workspace = true
+perspectiva-projection.workspace = true
+perspectiva-scene.workspace = true
+perspectiva-visibility.workspace = true
+schemars.workspace = true
+serde.workspace = true
+thiserror.workspace = true

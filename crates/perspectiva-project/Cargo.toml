@@ -1,0 +1,22 @@
+[package]
+name = "perspectiva-project"
+description = "The document and every operation on it, shared by the interface and the MCP server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+perspectiva-geometry.workspace = true
+perspectiva-camera.workspace = true
+perspectiva-projection.workspace = true
+perspectiva-scene.workspace = true
+perspectiva-construction.workspace = true
+perspectiva-export.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

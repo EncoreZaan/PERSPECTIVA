@@ -1,0 +1,2 @@
+# Same line endings everywhere: tests compare the project files exactly.
+* text=auto eol=lf

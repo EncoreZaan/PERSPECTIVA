@@ -1,0 +1,13 @@
+[package]
+name = "perspectiva-scene"
+description = "Normalised scene model and mathematical fixtures"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+perspectiva-geometry.workspace = true

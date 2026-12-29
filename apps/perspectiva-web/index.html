@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>PERSPECTIVA</title>
+  <meta name="description" content="Perspectives à 1, 2 et 3 points de fuite, calculées et tracées avec leur construction.">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#1b1b1b">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="PERSPECTIVA">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <link data-trunk rel="rust" data-bin="perspectiva-web" data-wasm-opt="z">
+  <link data-trunk rel="copy-file" href="assets/manifest.webmanifest">
+  <link data-trunk rel="copy-file" href="assets/sw.js">
+  <link data-trunk rel="copy-file" href="assets/icon-180.png">
+  <link data-trunk rel="copy-file" href="assets/icon-512.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icon-180.png">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #1b1b1b; overscroll-behavior: none; }
+    body { box-sizing: border-box; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+    canvas { display: block; width: 100%; height: 100%; touch-action: none; outline: none; -webkit-user-select: none; user-select: none; }
+    #loading { position: fixed; inset: 0; display: grid; place-items: center; padding: 2rem; text-align: center; font: 16px system-ui, sans-serif; color: #ddd; pointer-events: none; }
+  </style>
+</head>
+<body>
+  <canvas id="perspectiva"></canvas>
+  <div id="loading">Chargement de PERSPECTIVA…</div>
+  <noscript>PERSPECTIVA a besoin de WebAssembly, donc de JavaScript activé.</noscript>
+</body>
+</html>

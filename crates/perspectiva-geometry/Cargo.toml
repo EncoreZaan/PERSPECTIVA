@@ -1,0 +1,13 @@
+[package]
+name = "perspectiva-geometry"
+description = "Deterministic f64 geometry: vectors, planes, rays, boxes, clipping"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+glam.workspace = true

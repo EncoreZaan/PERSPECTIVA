@@ -1,0 +1,15 @@
+[package]
+name = "perspectiva-renderer"
+description = "wgpu renderer of the 3D viewport"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bytemuck.workspace = true
+glam.workspace = true
+wgpu.workspace = true
