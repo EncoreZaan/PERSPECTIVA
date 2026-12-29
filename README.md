@@ -17,7 +17,7 @@ Tout est calculé, rien n'est décoratif : une fuyante passe par son point de fu
 
 Rust s'installe avec [rustup](https://rustup.rs) ; `rust-toolchain.toml` choisit la version et la cible WebAssembly. Le web demande en plus [Trunk](https://trunkrs.dev).
 
-**Sur iPad** : publier le contenu de `apps/perspectiva-web/dist` sur un site **https** (GitHub Pages convient, les adresses sont relatives), ouvrir la page dans Safari, puis Partager → Sur l'écran d'accueil. L'application s'ouvre ensuite sans réseau. Les projets restent sur l'appareil.
+**Sur iPad** : ouvrir https://encorezaan.github.io/PERSPECTIVA/ dans Safari, puis Partager → Sur l'écran d'accueil. L'application s'ouvre ensuite sans réseau. Les projets restent sur l'appareil : rien n'est envoyé. Le site se met à jour à chaque envoi sur `main`, si toutes les vérifications passent.
 
 ## Ce qui marche aujourd'hui
 

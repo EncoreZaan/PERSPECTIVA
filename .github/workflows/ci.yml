@@ -73,6 +73,10 @@ jobs:
         with:
           name: perspectiva-web
           path: apps/perspectiva-web/dist
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          path: apps/perspectiva-web/dist
 
   windows:
     name: Windows
@@ -89,3 +93,20 @@ jobs:
           path: |
             target/release/perspectiva-desktop.exe
             target/release/perspectiva-mcp.exe
+
+  # The site only changes when everything above passes.
+  mise-en-ligne:
+    name: Mise en ligne
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [tests, licences, web, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.site.outputs.page_url }}
+    steps:
+      - id: site
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
