@@ -1,7 +1,7 @@
 //! Meshes of simple bodies. All closed bodies face outwards; room shells face inwards.
 
 use crate::Mesh;
-use perspectiva_geometry::{Point3, UprightBox, Vector3};
+use perspectiva_geometry::{Point3, UprightBox, Vector3, trig};
 use std::f64::consts::{FRAC_PI_2, TAU};
 
 /// A solid box.
@@ -29,7 +29,8 @@ pub fn cylinder(base: Point3, radius: f64, height: f64, sides: u32) -> Mesh {
     let ring = |z: f64| {
         (0..n).map(move |i| {
             let a = TAU * f64::from(i) / f64::from(n);
-            base + Vector3::new(radius * a.cos(), radius * a.sin(), z)
+            let (s, c) = trig::sin_cos(a);
+            base + Vector3::new(radius * c, radius * s, z)
         })
     };
     let mut triangles = Vec::new();
@@ -106,7 +107,7 @@ impl WallFrame {
         UprightBox {
             // Local X runs outwards and local Y to the left, which keeps the axes right-handed.
             origin: self.point(u + width, v, depth),
-            yaw: self.outward.y.atan2(self.outward.x),
+            yaw: trig::atan2(self.outward.y, self.outward.x),
             size: Vector3::new(thickness, width, height),
         }
     }

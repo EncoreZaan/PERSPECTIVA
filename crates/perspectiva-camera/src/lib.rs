@@ -9,7 +9,7 @@ mod preset;
 pub use orbit::Orbit;
 pub use preset::{Placement, Side, ViewPreset, compose};
 
-use perspectiva_geometry::{Point2, Point3, Rect2, Vector3};
+use perspectiva_geometry::{Point2, Point3, Rect2, Vector3, trig};
 
 /// Eye height above the finished floor, metres.
 pub const DEFAULT_EYE_HEIGHT: f64 = 1.60;
@@ -50,7 +50,7 @@ pub struct Lens {
 impl Lens {
     /// A lens with a horizontal field of view given in degrees, measured without shift.
     pub fn with_field_of_view(degrees: f64, aspect: f64) -> Self {
-        let focal = PICTURE_WIDTH / 2.0 / (degrees.to_radians() / 2.0).tan();
+        let focal = PICTURE_WIDTH / 2.0 / trig::tan(degrees.to_radians() / 2.0);
         Self {
             focal,
             aspect,
@@ -59,7 +59,7 @@ impl Lens {
     }
 
     pub fn field_of_view(&self) -> f64 {
-        2.0 * (PICTURE_WIDTH / 2.0 / self.focal).atan().to_degrees()
+        2.0 * trig::atan(PICTURE_WIDTH / 2.0 / self.focal).to_degrees()
     }
 
     pub fn picture_size(&self) -> Point2 {
@@ -95,8 +95,8 @@ pub struct Basis {
 
 impl Camera {
     pub fn basis(&self) -> Basis {
-        let (sh, ch) = self.heading.sin_cos();
-        let (sp, cp) = self.pitch.sin_cos();
+        let (sh, ch) = trig::sin_cos(self.heading);
+        let (sp, cp) = trig::sin_cos(self.pitch);
         let forward = Vector3::new(cp * ch, cp * sh, sp);
         let right = Vector3::new(sh, -ch, 0.0);
         Basis {
@@ -110,8 +110,8 @@ impl Camera {
     pub fn look_at(&mut self, target: Point3) {
         let d = target - self.eye;
         if d.length() > perspectiva_geometry::LENGTH_TOLERANCE {
-            self.heading = d.y.atan2(d.x);
-            self.pitch = d.z.atan2(d.x.hypot(d.y));
+            self.heading = trig::atan2(d.y, d.x);
+            self.pitch = trig::atan2(d.z, d.truncate().length());
         }
     }
 

@@ -6,6 +6,7 @@
 mod plane;
 mod rect;
 mod transform;
+pub mod trig;
 mod upright_box;
 
 pub use glam::{DAffine3, DMat3, DMat4, DVec2, DVec3, DVec4};

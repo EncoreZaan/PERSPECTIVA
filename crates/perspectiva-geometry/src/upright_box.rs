@@ -1,4 +1,4 @@
-use crate::{Point3, Vector3};
+use crate::{Point3, Vector3, trig};
 
 /// A box standing on a horizontal floor, turned by `yaw` about the vertical. It is the construction
 /// box of a drawing: a room's volume, or the volume around an object.
@@ -15,7 +15,7 @@ pub struct UprightBox {
 impl UprightBox {
     /// Local X, local Y and vertical unit vectors.
     pub fn axes(&self) -> [Vector3; 3] {
-        let (s, c) = self.yaw.sin_cos();
+        let (s, c) = trig::sin_cos(self.yaw);
         [Vector3::new(c, s, 0.0), Vector3::new(-s, c, 0.0), Vector3::Z]
     }
 

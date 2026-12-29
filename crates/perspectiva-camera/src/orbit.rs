@@ -1,5 +1,5 @@
 use crate::{Camera, Lens, MIN_NEAR};
-use perspectiva_geometry::{Point3, Vector3};
+use perspectiva_geometry::{Point3, Vector3, trig};
 
 /// Navigation of the 3D viewport: a camera turning around a target.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -29,8 +29,8 @@ impl Orbit {
     }
 
     pub fn camera(&self, aspect: f64) -> Camera {
-        let (se, ce) = self.elevation.sin_cos();
-        let (sa, ca) = self.azimuth.sin_cos();
+        let (se, ce) = trig::sin_cos(self.elevation);
+        let (sa, ca) = trig::sin_cos(self.azimuth);
         let eye = self.target + Vector3::new(ce * ca, ce * sa, se) * self.distance;
         Camera {
             eye,

@@ -2687,6 +2687,7 @@ name = "perspectiva-geometry"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "libm",
 ]
 
 [[package]]

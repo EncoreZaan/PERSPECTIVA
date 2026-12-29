@@ -546,7 +546,7 @@ impl Server {
     async fn move_observer(&self, Parameters(p): Parameters<Walk>) -> Outcome {
         self.change(
             |d| {
-                let (s, c) = d.observer.heading.to_radians().sin_cos();
+                let (s, c) = perspectiva_geometry::trig::sin_cos(d.observer.heading.to_radians());
                 d.observer.x += c * p.forward + s * p.right;
                 d.observer.y += s * p.forward - c * p.right;
                 d.observer.heading += p.turn;

@@ -23,6 +23,8 @@ perspectiva-renderer = { path = "crates/perspectiva-renderer" }
 perspectiva-ui = { path = "crates/perspectiva-ui" }
 
 glam = "0.34"
+# Sines and cosines that are the same on every platform.
+libm = "0.2"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 # Without float_roundtrip, reading a project back would move the observer by a rounding error.

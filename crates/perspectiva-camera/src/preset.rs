@@ -1,5 +1,5 @@
 use crate::{Camera, Lens, MIN_NEAR};
-use perspectiva_geometry::{Point2, UprightBox, Vector3};
+use perspectiva_geometry::{Point2, UprightBox, Vector3, trig};
 use std::f64::consts::FRAC_PI_2;
 
 /// Whether the construction box is a room seen from within or a volume seen from outside.
@@ -102,7 +102,7 @@ pub fn compose(volume: &UprightBox, side: Side, preset: ViewPreset, eye_height: 
             let distance = radius + radius * lens.focal / (0.5 * picture.min_element() * FILL);
             camera.eye -= forward * distance;
             if matches!(preset, ViewPreset::Inclined { .. }) {
-                camera.pitch = rise.atan2(distance);
+                camera.pitch = trig::atan2(rise, distance);
             } else {
                 camera.lens.shift.y = lens.focal * rise / distance;
             }
