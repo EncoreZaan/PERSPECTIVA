@@ -74,9 +74,9 @@ jobs:
     env:
       TRUNK: "0.22.3"
       TRUNK_SHA256: 755255661b7742c87dcf7f966d71c5b0b36cc45ab937305f3a5d297c46f5e797
-      # Reads BIMCraft projects. Made from converters/bimc by hand: it takes more memory than there is here.
-      CONVERTER: convertisseur-bimc-1
-      CONVERTER_SHA256: 3eb6e25eda0c02b9294fbd2abbfb718afdea125f23a02217e20c781101d81ab6
+      # Reads BIMCraft, IFC and Revit files. Made from converters/bimc by converter.yml: it takes hours.
+      CONVERTER: convertisseur-bimc-2
+      CONVERTER_SHA256: d06892300fa4346d588e5e4ea8f409d18307b3e4214307f468b8b9366bb14fea
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install

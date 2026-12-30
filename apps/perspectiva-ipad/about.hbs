@@ -1,0 +1,19 @@
+What is in PERSPECTIVA for iPad, https://github.com/EncoreZaan/PERSPECTIVA, and the licences it is under.
+It has the engine of BIMCraft, https://github.com/IPedrax/BIMCraft at commit
+7744d2a3b1baacfa7a51d754cac2f4d04c61d759 (MIT OR Apache-2.0), and its reader of Revit files (Apache-2.0, its
+notice at the end). The Rust crates in it are unmodified, except that `ring` is replaced by converters/ring.
+The source of each, smartstring (MPL-2.0) among them, is at https://crates.io/crates/<name>/<version>.
+This software is based in part on the work of the Independent JPEG Group.
+
+{{#each licenses}}
+================================================================================
+{{{name}}}
+
+{{#each used_by}}
+- {{{crate.name}}} {{{crate.version}}} {{{crate.repository}}}
+{{/each}}
+
+{{{text}}}
+
+{{/each}}
+================================================================================

@@ -28,7 +28,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Le numéro est celui du programme
         if: github.ref_type == 'tag'
-        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+        run: |
+          grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+          grep -qx "version = \"${GITHUB_REF_NAME#v}\"" apps/perspectiva-ipad/Cargo.toml
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: mkdir commun
@@ -178,10 +180,17 @@ jobs:
           name: sortie-mac
           path: sortie
 
+  # An hour, for BIMCraft's engine.
+  ipad:
+    name: iPad
+    uses: ./.github/workflows/ipad.yml
+    with:
+      moteur: true
+
   publier:
     name: Publier
     if: github.ref_type == 'tag'
-    needs: [windows, linux, mac]
+    needs: [windows, linux, mac, ipad]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

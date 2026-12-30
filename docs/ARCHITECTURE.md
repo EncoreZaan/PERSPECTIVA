@@ -40,8 +40,8 @@ graph TD
 | `share` | Montrer le projet sur un iPad du même Wi-Fi ([détail](IPAD.md)) | Recevoir quoi que ce soit de lui |
 | `mcp` | Outils pour les IA | Calculer quoi que ce soit |
 | `renderer` | Triangles et lignes vers la carte graphique | Calculer de l'architecture |
-| `platform` | Ouvrir, convertir et enregistrer, bureau et web | — |
-| `ui` | Interface egui commune | Géométrie de la perspective |
+| `platform` | Ouvrir, convertir et enregistrer, bureau, web et iPad | — |
+| `ui` | Interface egui commune ; doigts et stylet ([détail](IPAD.md)) | Géométrie de la perspective |
 | `setup` | Programme d'installation Windows : lui-même suivi d'une archive | Demander des droits d'administrateur |
 
 ## Une seule source de vérité
@@ -56,7 +56,7 @@ graph TD
 - **Le dessin 2D ne vient pas de la carte graphique.** Lire les arêtes dans une image donnerait une précision au pixel ; elles sont calculées, donc exportables en vectoriel.
 - **MCP tôt** : demandé en cours de route, d'où `project`, `export` et `mcp` dès la première version.
 
-- **BIMCraft hors du projet** : son moteur (590 000 lignes) prend 15 minutes à compiler. Le bureau appelle le programme installé ; le web charge un convertisseur compilé à part, dans `converters/`, qui a son propre espace de travail. Aucune caisse de l'application n'en dépend.
+- **BIMCraft hors du projet** : son moteur (590 000 lignes) prend 15 minutes à compiler. Le bureau appelle le programme installé ; le web charge un convertisseur compilé à part, dans `converters/`, qui a son propre espace de travail. Aucune caisse de l'application n'en dépend. L'application iPad, qui ne peut appeler aucun programme, le contient : `apps/perspectiva-ipad` a donc aussi son propre espace de travail, ses licences et ses vérifications.
 
 - **Des extensions, pas de copie modifiée** de BIMCraft ni de SketchCraft : elles passent par ce que ces logiciels offrent à tous, et survivent à leurs mises à jour. Voir [LINKS](LINKS.md).
 

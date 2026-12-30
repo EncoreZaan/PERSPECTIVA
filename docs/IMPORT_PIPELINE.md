@@ -23,26 +23,24 @@ BIMCraft sait déjà lire ses projets et les convertir en GLB. PERSPECTIVA s'en 
 | | Moyen | Condition |
 | --- | --- | --- |
 | Ordinateur | le programme `bimcraft-cli`, sur une copie du projet | BIMCraft installé ; sinon un message le dit. `PERSPECTIVA_BIMCRAFT` indique un autre emplacement |
-| Navigateur, iPad | le moteur de BIMCraft compilé en WebAssembly (`converters/bimc`), dans un worker | rien à installer ; 28 Mo chargés au premier projet ouvert, puis gardés pour travailler sans réseau |
+| Navigateur, iPad | le moteur de BIMCraft compilé en WebAssembly (`converters/bimc`), dans un worker | rien à installer ; 32 Mo chargés au premier projet ouvert, puis gardés pour travailler sans réseau |
+| Application iPad | le même moteur, compilé avec elle | rien |
 
-Le fichier d'origine n'est jamais modifié et rien n'est envoyé. Par `bimcraft-cli`, l'ordinateur lit aussi `.ifc` et `.rvt`.
+Le fichier d'origine n'est jamais modifié et rien n'est envoyé. Les trois lisent aussi `.ifc` et `.rvt`.
+
+**Revit** : BIMCraft lit murs, sols et ouvertures, mais une famille (meuble, sanitaire) y devient une boîte à ses dimensions. Pour le vrai mobilier, exporter de Revit en IFC. Un navigateur refuse un `.rvt` de plus de 100 Mo : le moteur de Safari s'est arrêté sur deux fichiers de 144 et 183 Mo. L'application iPad n'a pas été essayée sur de tels fichiers.
 
 **Limite** : BIMCraft exporte ce que montre sa vue 3D par défaut. Ce qui y est masqué n'arrive pas dans PERSPECTIVA.
 
 ### Refaire le convertisseur web
 
-Le moteur demande 15 minutes et environ 17 Go de mémoire à la compilation, trop pour les machines gratuites de GitHub. Il est donc compilé à part et joint à une version du dépôt (`convertisseur-bimc-N`) ; l'intégration continue le télécharge, contrôle son empreinte SHA-256 et l'ajoute au site.
+Rarement : quand `converters/bimc` change. Le workflow « Convertisseur web » de GitHub (`.github/workflows/converter.yml`, à lancer à la main, environ 2 heures) le compile avec de la mémoire d'appoint et donne `bimc-web.tar.gz`.
 
-```sh
-cd converters/bimc
-export RUSTFLAGS="-C link-arg=-zstack-size=16777216 --remap-path-prefix=$HOME=/build"   # pas de chemin personnel dans le fichier
-cargo build --release --target wasm32-unknown-unknown
-wasm-bindgen --target no-modules --no-typescript --out-name bimc --out-dir out target/wasm32-unknown-unknown/release/perspectiva-bimc.wasm
-wasm-opt -Oz --all-features out/bimc_bg.wasm -o out/bimc_bg.wasm
-cargo deny --config ../deny.toml check licenses sources
-```
+1. L'essayer : un `.bimc`, un `.ifc` et un `.rvt`, avec WebKit.
+2. Le joindre à une nouvelle version du dépôt, `convertisseur-bimc-N`, sans la marquer comme la dernière.
+3. Changer `CONVERTER` et `CONVERTER_SHA256` dans `.github/workflows/ci.yml` : l'intégration continue le télécharge, contrôle son empreinte et l'ajoute au site.
 
-Puis joindre `bimc.js`, `bimc_bg.wasm` et les notices de licence dans `bimc-web.tar.gz` à une nouvelle version, et changer `CONVERTER` et `CONVERTER_SHA256` dans `.github/workflows/ci.yml`. `converters/ring` remplace la caisse `ring`, dont BIMCraft n'utilise que SHA-256 et qui demande un compilateur C.
+`navigateur.patch` corrige le moteur pour un navigateur, qui n'a ni horloge ni numéro de programme ; à revoir si le commit de BIMCraft change. `wasm-opt` ne reçoit que les fonctions que lit Safari 16.4 : avec toutes, il écrit un fichier que Safari refuse. `converters/ring` remplace la caisse `ring`, dont BIMCraft n'utilise que SHA-256 et qui demande un compilateur C.
 
 ## SketchUp
 

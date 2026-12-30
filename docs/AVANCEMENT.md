@@ -1,6 +1,6 @@
 # Avancement
 
-État au 30 décembre 2026 : version 0.4.0 publiée. Ce document suffit pour reprendre le projet sans l'historique des discussions. À mettre à jour à chaque chantier fini.
+État au 30 décembre 2026 : version 0.5.0. Ce document suffit pour reprendre le projet sans l'historique des discussions. À mettre à jour à chaque chantier fini.
 
 ## En une phrase
 
@@ -12,10 +12,10 @@ PERSPECTIVA transforme une maquette d'architecture en dessin de perspective exac
 | --- | --- |
 | Règles à suivre avant toute modification | [AGENTS.md](../AGENTS.md) |
 | Version web et iPad, publiée à chaque `push` sur `main` | https://encorezaan.github.io/PERSPECTIVA/ |
-| Programme d'installation Windows, publié à chaque étiquette `v…` | https://github.com/EncoreZaan/PERSPECTIVA/releases/latest |
+| Windows, Mac, Linux et iPad, publiés à chaque étiquette `v…` | https://github.com/EncoreZaan/PERSPECTIVA/releases/latest |
 | Caisses et décisions | [ARCHITECTURE](ARCHITECTURE.md) |
 | Lien avec BIMCraft et SketchCraft | [LINKS](LINKS.md) |
-| Montrer sur un iPad | [IPAD](IPAD.md) |
+| Sur un iPad : application, gestes, dessin d'un ordinateur | [IPAD](IPAD.md) |
 | Outils pour les IA | [MCP](MCP.md) |
 | Format des projets, `SCHEMA` 5 | [FILE_FORMAT](FILE_FORMAT.md) |
 
@@ -24,7 +24,7 @@ PERSPECTIVA transforme une maquette d'architecture en dessin de perspective exac
 | Chantier | Contenu |
 | --- | --- |
 | Moteur | perspectives à 1, 2 et 3 points, parties cachées, ombres, cercles, 38 calques de construction, chaque objet construit à part |
-| Maquettes | BIMCraft, SketchUp, SketchCraft, OBJ, GLB ; IFC et Revit par BIMCraft, sur ordinateur |
+| Maquettes | BIMCraft, SketchUp, SketchCraft, OBJ, GLB, IFC et Revit ; ces deux-là par BIMCraft installé sur ordinateur, par son moteur sur le web et l'iPad |
 | Caméras | placées sur le plan comme dans Revit, de face, à 45° ou libres, hauteur d'œil réglable, vues multiples |
 | Par-dessus le dessin | cotes, textes, crayon, ligne, cercle, gomme |
 | Sorties | PDF, SVG, DXF, PNG à l'échelle, une vue ou toutes |
@@ -33,7 +33,7 @@ PERSPECTIVA transforme une maquette d'architecture en dessin de perspective exac
 | 0.3.0 : BIMCraft et SketchCraft | extensions officielles dans les deux, projet ouvert suivi en direct, caméras devenues vues, dessin posé sur une feuille |
 | 0.4.0 : à la demande | PERSPECTIVA s'ouvre quand un bouton de BIMCraft ou SketchCraft le demande ; feuilles gardées à jour. Deux cases à cocher |
 
-### Depuis la 0.4.0, sur `main`, pas encore dans une version
+### 0.5.0
 
 | Chantier | Contenu | Essayé |
 | --- | --- | --- |
@@ -46,7 +46,11 @@ PERSPECTIVA transforme une maquette d'architecture en dessin de perspective exac
 | Construction pas à pas | bouton « Pas à pas » : chaque étape et chaque objet se tracent dans l'ordre, avec les longueurs à porter. « Exporter », « Planches de construction (PDF) », d'une vue ou de toutes | tous les traits du dessin retrouvés dans les étapes ; planches regardées pour la pièce modèle, une maison et une villa de 1 006 objets (49 pages, 0,2 s) ; dans la fenêtre, avec une image par moments clés |
 | Exercices et points de vue proposés | « Exporter », « Exercice avec corrigé (PDF) » : horizon et points de fuite, mesures, mise en place d'un objet. « Proposer des points de vue » dans « Vue » ([CONSTRUCTION](CONSTRUCTION.md)) | énoncé et corrigé à la même échelle, objet absent de l'énoncé, réponses comparées aux dimensions ; vues recomptées à part ; regardés dans la fenêtre et en images. Pas donnés à de vrais élèves |
 | Coupes libres | bouton « Couper » du plan, ou « Coupes » dans les réglages : le long d'une ligne ou à une hauteur ; murs coupés pleins ([GEOMETRY](GEOMETRY.md)) | 60 coupes au hasard contre un autre calcul ; dans la fenêtre, sur une maison |
-| Mac et Linux | l'application se fabrique sur GitHub avec celle de Windows, à chaque étiquette `v…` | ouverte sur un Mac et un Linux de GitHub, fenêtre photographiée. **Pas encore publiée** ; sur Mac elle n'est pas signée : au premier lancement, macOS la refuse, il faut l'autoriser dans Réglages, Confidentialité et sécurité, « Ouvrir quand même » |
+| Application iPad | la même que sur ordinateur, tous les cœurs et Metal, avec le moteur de BIMCraft ; `.ipa` à signer soi-même ([IPAD](IPAD.md)) | sur un iPad Pro 13 pouces simulé par GitHub : dessin, maquette reçue d'une autre application, projet retrouvé au redémarrage. **Pas sur un vrai iPad** ; avec le moteur, compilée mais pas lancée (le simulateur l'essaie sans lui) |
+| Doigts et Apple Pencil | `hands.rs`, avant egui : paume ignorée, deux doigts déplacent, toucher à deux doigts annule, panneaux qui défilent même depuis un curseur, trait qui suit la pression, boutons à la taille du doigt, portrait, paysage, écran partagé | contacts simulés un par un dans la vraie interface, images regardées en six formats. **Pas avec un vrai Pencil** |
+| Nombres à la française | une virgule est acceptée partout ; elle était ignorée | dans la fenêtre |
+| IFC et Revit dans le navigateur | convertisseur web refait par GitHub ([IMPORT_PIPELINE](IMPORT_PIPELINE.md)) | avec WebKit : maison en BIMCraft et IFC, villa de 949 objets en 3,7 s ; deux Revit de 144 et 183 Mo arrêtent la page, refusés désormais avec un message |
+| Mac et Linux | l'application se fabrique sur GitHub avec celle de Windows, à chaque étiquette `v…` | ouverte sur un Mac et un Linux de GitHub, fenêtre photographiée. Sur Mac elle n'est pas signée : au premier lancement, macOS la refuse, il faut l'autoriser dans Réglages, Confidentialité et sécurité, « Ouvrir quand même » |
 | Textes inclinés | tracés en lettres dans SketchCraft | deux cotes inclinées dans SketchCraft, regardées |
 
 **Essayé pour la 0.4.0**, sur Windows : demande écrite dans un modèle par le moteur de SketchCraft, puis dans une vraie fenêtre BIMCraft ; PERSPECTIVA s'ouvre et pose le dessin en 2 à 3 secondes ; caméra déplacée dans BIMCraft ou SketchCraft, feuille refaite seule 12 à 13 secondes après. **Pas essayé** : le redémarrage de Windows, le relais du veilleur à une nouvelle version pendant une installation.
@@ -59,13 +63,13 @@ PERSPECTIVA transforme une maquette d'architecture en dessin de perspective exac
 
 Rien n'est bloquant. Dans l'ordre d'utilité :
 
-1. **Essayer sur un vrai iPad** : jamais fait. Vérifier vitesse, stylet, export PDF.
-2. **Imprimer un PDF et le mesurer** à la règle : l'échelle est vérifiée par calcul, pas sur papier.
-3. **Choisir la licence du dépôt.** Il est public sans licence : personne n'a le droit de réutiliser le code.
-4. **Relier les IA voulues** au MCP : `perspectiva-mcp config` donne le réglage de chacune, rien n'est écrit tout seul.
-5. Signer le programme d'installation (certificat payant) pour supprimer l'avertissement de Windows.
-6. Proposer les extensions aux catalogues de BIMCraft et SketchCraft : à décider, rien n'a été envoyé.
-7. **IFC et Revit dans le navigateur** : en cours, voir « Lever les limites ».
+1. **Essayer sur un vrai iPad, avec le Pencil** : jamais fait. Vérifier l'installation, la vitesse, la paume, la pression, le clavier, un gros IFC, l'export PDF.
+2. **Décider du compte Apple** : gratuit, l'application est à signer de nouveau tous les 7 jours ; développeur (99 € par an), un an, ou TestFlight et l'App Store.
+3. **Imprimer un PDF et le mesurer** à la règle : l'échelle est vérifiée par calcul, pas sur papier.
+4. **Choisir la licence du dépôt.** Il est public sans licence : personne n'a le droit de réutiliser le code.
+5. **Relier les IA voulues** au MCP : `perspectiva-mcp config` donne le réglage de chacune, rien n'est écrit tout seul.
+6. Signer le programme d'installation (certificat payant) pour supprimer l'avertissement de Windows.
+7. Proposer les extensions aux catalogues de BIMCraft et SketchCraft : à décider, rien n'a été envoyé.
 
 ## Limites connues
 
@@ -80,7 +84,9 @@ Pistes étudiées le 30 décembre 2026. Reste, dans l'ordre conseillé :
 
 | Limite | Comment la lever | Dépend de nous |
 | --- | --- | --- |
-| IFC et Revit seulement sur ordinateur | étendre le convertisseur web au lecteur de BIMCraft : à vérifier, mémoire et poids sur iPad | à vérifier |
+| Meubles de Revit en boîtes | BIMCraft doit lire la géométrie des familles ; en attendant, exporter en IFC | non |
+| Revit de plus de 100 Mo dans un navigateur | mémoire du navigateur : l'application, ou l'IFC | non |
+| Pencil : survol, double-toucher, pincement | `winit` ne les transmet pas ; à reprendre quand il le fera | non |
 | Cadrage décalé absent des caméras | BIMCraft et SketchCraft doivent l'ajouter ; le dessin posé sur la feuille est déjà juste | non, à leur proposer |
 | Avertissement de Windows à l'installation | signature : certificat payant, ou service gratuit pour logiciels libres une fois la licence choisie | non, décision et compte |
 
@@ -88,7 +94,7 @@ Pistes étudiées le 30 décembre 2026. Reste, dans l'ordre conseillé :
 
 Les commandes à passer avant de rendre un travail sont dans [AGENTS.md](../AGENTS.md).
 
-**Publier une version** : changer `version` dans `Cargo.toml`, `integrations/bimcraft/Cargo.toml` et les deux `integrations/*/plugin.json` (un essai vérifie qu'ils sont d'accord), refaire le module par `sh integrations/bimcraft/build.sh`, écrire `docs/versions/X.Y.Z.md`, pousser `main`, attendre les vérifications, puis `git tag vX.Y.Z && git push origin vX.Y.Z`.
+**Publier une version** : changer `version` dans `Cargo.toml`, `integrations/bimcraft/Cargo.toml`, `apps/perspectiva-ipad/Cargo.toml` et les deux `integrations/*/plugin.json` (un essai vérifie qu'ils sont d'accord), `cargo update --workspace --offline` dans ces trois dossiers, refaire le module par `sh integrations/bimcraft/build.sh`, écrire `docs/versions/X.Y.Z.md`, pousser `main`, attendre les vérifications, puis `git tag vX.Y.Z && git push origin vX.Y.Z`. Compter 1 h 30 : l'application iPad compile le moteur de BIMCraft.
 
 **Pièges déjà rencontrés**
 
@@ -97,7 +103,11 @@ Les commandes à passer avant de rendre un travail sont dans [AGENTS.md](../AGEN
 - L'essai du veilleur écrit une vraie valeur `PERSPECTIVA` dans `HKCU\…\Run` : la retirer à la fin.
 - BIMCraft refuse un trait dont deux points de suite sont les mêmes : l'arrondi au millième de millimètre en crée, ils sont retirés après lui.
 - La limite de 5 000 traits de SketchCraft vaut pour une commande, pas pour une feuille.
-- Le convertisseur web de BIMCraft se fait à la main ([IMPORT_PIPELINE](IMPORT_PIPELINE.md)) : il prend trop de mémoire pour les machines de GitHub.
+- Le convertisseur web de BIMCraft se fait par un workflow à lancer à la main ([IMPORT_PIPELINE](IMPORT_PIPELINE.md)).
+- `cargo test` lancé dans `apps/perspectiva-ipad` ou `converters/bimc` compile le moteur : 17 Go de mémoire. Pour l'iPad, `--no-default-features`.
+- Une cible iOS dans le `deny.toml` principal y fait entrer des caisses MPL qui n'y sont pas : l'iPad a le sien.
+- Dans une fenêtre, un contact passe par `hands.rs` : lire `hands::ask` et `hands::pinch`, pas `multi_touch()` d'egui.
+- Le simulateur d'iPad ne dit pas ce qui est écrit sur les boutons : `touch.py` les touche par leur place.
 - Un seul appareil graphique à la fois dans les essais d'interface, sinon le pilote DirectX 12 de certaines machines tombe.
 - Le port 7878 est souvent pris par un autre logiciel : PERSPECTIVA utilise 7979.
 - `ipad.zip` doit être à côté du programme : la publication le fait ; pour un essai, donner le sien par `PERSPECTIVA_IPAD`.

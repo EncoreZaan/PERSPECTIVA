@@ -8,6 +8,12 @@ on:
         description: Fabriquer aussi l'application à installer, avec le moteur de BIMCraft ; beaucoup plus long
         type: boolean
         default: false
+  # From release.yml.
+  workflow_call:
+    inputs:
+      moteur:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -50,9 +56,38 @@ jobs:
           name: images-ipad
           path: apps/perspectiva-ipad/images
 
+  licences:
+    name: Licences des composants
+    if: inputs.moteur
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ABOUT: "0.9.3"
+      ABOUT_SHA256: 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
+    defaults:
+      run:
+        working-directory: apps/perspectiva-ipad
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install
+      - run: |
+          name="cargo-about-$ABOUT-x86_64-unknown-linux-musl"
+          curl -sSfL -o about.tar.gz "https://github.com/EmbarkStudios/cargo-about/releases/download/$ABOUT/$name.tar.gz"
+          echo "$ABOUT_SHA256  about.tar.gz" | sha256sum -c -
+          tar -xzf about.tar.gz
+          cargo fetch --locked
+          "./$name/cargo-about" generate --locked --offline -o licences.txt about.hbs
+          cat "$HOME"/.cargo/git/checkouts/bimcraft-*/*/NOTICE >> licences.txt
+          grep -q "^- egui " licences.txt && grep -q "^- smartstring " licences.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: licences-ipad
+          path: apps/perspectiva-ipad/licences.txt
+
   application:
     name: Application à installer
     if: inputs.moteur
+    needs: licences
     # The one that has the most memory: BIMCraft's engine takes 17 GB to compile.
     runs-on: macos-26-intel
     timeout-minutes: 330
@@ -66,8 +101,12 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: apps/perspectiva-ipad
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: licences-ipad
+          path: apps/perspectiva-ipad/licences
       - run: /usr/bin/time -l cargo build --release --locked --target aarch64-apple-ios
-      - run: sh assemble.sh aarch64-apple-ios sortie
+      - run: sh assemble.sh aarch64-apple-ios sortie licences/licences.txt
       - run: ls -l sortie && shasum -a 256 sortie/PERSPECTIVA-iPad.ipa | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

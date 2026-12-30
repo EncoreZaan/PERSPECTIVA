@@ -649,7 +649,7 @@ impl App {
             if ui
                 .button(RichText::new("Ouvrir…").strong())
                 .on_hover_text(
-                    "Une maquette BIMCraft, SketchUp (.skp), SketchCraft, OBJ ou GLB, ou un projet PERSPECTIVA",
+                    "Une maquette BIMCraft, IFC, Revit, SketchUp (.skp), SketchCraft, OBJ ou GLB, ou un projet PERSPECTIVA",
                 )
                 .clicked()
             {
