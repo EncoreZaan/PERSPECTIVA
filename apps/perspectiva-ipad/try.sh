@@ -1,5 +1,6 @@
 #!/bin/sh
-# Tries the application on a simulated iPad: try.sh <PERSPECTIVA.app> <folder for pictures>
+# Tries the application on a simulated iPad: try.sh <PERSPECTIVA.app> <folder for pictures> [files]
+# With files, only opens each of them, which is for the application that has BIMCraft's engine.
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 app="$1"
@@ -26,6 +27,16 @@ look first
 # As "Copy to PERSPECTIVA" does from another application.
 data="$(xcrun simctl get_app_container "$ipad" "$id" data)"
 mkdir -p "$data/Documents/Inbox"
+if [ $# -gt 2 ]; then
+  shift 2
+  for file in "$@"; do
+    cp "$file" "$data/Documents/Inbox/"
+    sleep 25
+    look "$(basename "$file")"
+    test -z "$(ls "$data/Documents/Inbox")"
+  done
+  exit
+fi
 cp "$here/../../fixtures/bimcraft/maison.glb" "$data/Documents/Inbox/"
 sleep 10
 look given
