@@ -45,6 +45,8 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         // egui has no place of its own for this on an iPad.
         persistence_path: folder().map(|f| f.join("interface.ron")),
+        // The iPad decides of the size of the window.
+        persist_window: false,
         wgpu_options: graphics(),
         ..Default::default()
     };

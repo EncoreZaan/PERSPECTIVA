@@ -21,6 +21,8 @@ use std::time::Duration;
 const STORAGE: &str = "perspectiva.document";
 /// The file the model of the project left last came from.
 const LINK: &str = "perspectiva.link";
+/// How long a change waits before it is kept: a tablet ends pages and applications without a word.
+const KEEP_AFTER: Duration = Duration::from_secs(5);
 /// A drawing that takes longer than this waits for the end of a gesture.
 const SLOW: Duration = Duration::from_millis(60);
 const UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
@@ -1504,7 +1506,24 @@ impl eframe::App for App {
             }
         });
 
-        let width = ctx.content_rect().width();
+        // What an iPad keeps for itself: its clock above, the bar that leads home below.
+        let (whole, ours) = (ctx.viewport_rect(), ctx.content_rect());
+        for (panel, kept) in [
+            (Panel::top("above"), ours.top() - whole.top()),
+            (Panel::bottom("below"), whole.bottom() - ours.bottom()),
+            (Panel::left("before"), ours.left() - whole.left()),
+            (Panel::right("after"), whole.right() - ours.right()),
+        ] {
+            if kept > 0.0 {
+                let bare = egui::Frame::new().fill(ctx.global_style().visuals.panel_fill);
+                panel
+                    .exact_size(kept)
+                    .frame(bare)
+                    .show_separator_line(false)
+                    .show(ui, |_| {});
+            }
+        }
+        let width = ours.width();
         Panel::top("top").show(ui, |ui| {
             ui.add_space(4.0);
             action = self.top(ui, &mut d, &session).or(action.take());
@@ -1560,6 +1579,10 @@ impl eframe::App for App {
         if self.built.revision != session.revision() {
             ctx.request_repaint();
         }
+        if self.kept != session.revision() && frame.storage().is_some() {
+            // What is not kept yet is at the next frame after a while, which nothing else may bring.
+            ctx.request_repaint_after(KEEP_AFTER);
+        }
         if !ctx.input(|i| i.pointer.any_down()) {
             self.gesture += 1;
         }
@@ -1588,7 +1611,6 @@ impl eframe::App for App {
     }
 
     fn auto_save_interval(&self) -> Duration {
-        // A tablet ends pages without a word.
-        Duration::from_secs(5)
+        KEEP_AFTER
     }
 }

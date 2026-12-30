@@ -30,11 +30,19 @@ cp "$here/../../fixtures/bimcraft/maison.glb" "$data/Documents/Inbox/"
 sleep 10
 look given
 test -z "$(ls "$data/Documents/Inbox")"
-# Closed and started again, it shows the same project.
-xcrun simctl ui "$ipad" appearance dark || true
-sleep 35
+# Left alone, it keeps what was opened; closed and started again, it shows it.
+sleep 8
+find "$data" -name "last.perspectiva" -o -name "interface.ron" | tee "$pictures/kept.txt"
+grep -q last.perspectiva "$pictures/kept.txt"
 start again
 sleep 12
 look again
-find "$data" -name "last.perspectiva" -o -name "interface.ron" | tee "$pictures/kept.txt"
-grep -q last.perspectiva "$pictures/kept.txt"
+# By touch. idb is Meta's tool to drive simulated iPads.
+command -v idb > /dev/null || exit 0
+touch() { python3 "$here/tap.py" "$ipad" "$@"; }
+idb ui describe-all --udid "$ipad" > "$pictures/spoken.json"
+touch "À 45°"
+look oblique
+touch "Projet" "Enregistrer…"
+sleep 5
+look saving

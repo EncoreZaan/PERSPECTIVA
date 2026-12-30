@@ -654,3 +654,24 @@ fn views_are_proposed_and_opened() {
     assert_eq!(h.query_all_by_label("Canapé").count(), 2);
     look(&mut h, "desktop-exercises");
 }
+
+/// The clock of an iPad and the bar that leads home lie over the window: nothing of ours goes there.
+#[test]
+fn an_ipad_keeps_its_edges() {
+    let _alone = alone();
+    let size = egui::vec2(1032.0, 1376.0);
+    let (mut h, _session) = open(Template::FurnishedRoom, size.into());
+    let before = h.get_by_label("Ouvrir…").rect();
+    h.input_mut().safe_area_insets = Some(egui::SafeAreaInsets(egui::epaint::MarginF32 {
+        left: 0.0,
+        right: 0.0,
+        top: 32.0,
+        bottom: 25.0,
+    }));
+    h.run_steps(4);
+    look(&mut h, "ipad-edges");
+    let after = h.get_by_label("Ouvrir…").rect();
+    assert_eq!(after.min - before.min, egui::vec2(0.0, 32.0));
+    let below = h.get_by_label_contains("Œil à").rect();
+    assert!(below.bottom() <= size.y - 25.0, "{below:?}");
+}
