@@ -1,6 +1,6 @@
 {
   "name": "PERSPECTIVA",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "requires": "0.3.15",
   "author": "PERSPECTIVA",
   "description": "Perspectives construites avec PERSPECTIVA : place une caméra à hauteur d'œil en deux clics, et demande le dessin d'une scène sur une feuille. PERSPECTIVA est un logiciel à part, gratuit : github.com/EncoreZaan/PERSPECTIVA",
