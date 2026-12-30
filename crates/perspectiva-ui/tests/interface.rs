@@ -626,3 +626,31 @@ fn the_plan_is_put_on_the_drawing_or_not() {
         assert!(!lock(&session).document().shows(Layer::PlanView));
     }
 }
+
+#[test]
+fn views_are_proposed_and_opened() {
+    let _alone = alone();
+    let (mut h, session) = open(Template::FurnishedRoom, [1440.0, 900.0]);
+    h.get_by_label("Proposer des points de vue").click();
+    h.run_steps(4);
+    let best = lock(&session).document().suggest_views().unwrap().remove(0);
+    look(&mut h, "desktop-suggested");
+    h.get_by_label(&format!("{} ({} objets sur {})", best.name, best.shown, best.of))
+        .click();
+    h.run_steps(4);
+    {
+        let s = lock(&session);
+        let d = s.document();
+        assert_eq!((d.views.len(), &d.views[1].name), (2, &best.name));
+        let mut expected = Document::new(Template::FurnishedRoom);
+        expected.compose(best.request);
+        assert_eq!(d.observer, expected.observer);
+    }
+    h.get_by_label("Exporter").click();
+    h.run_steps(4);
+    h.get_by_label_contains("Exercice avec corrigé (PDF)").click();
+    h.run_steps(4);
+    // In the panel of the model, and among what can be set up.
+    assert_eq!(h.query_all_by_label("Canapé").count(), 2);
+    look(&mut h, "desktop-exercises");
+}

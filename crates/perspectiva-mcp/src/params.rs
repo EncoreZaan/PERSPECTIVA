@@ -3,7 +3,8 @@
 use perspectiva_construction::{Color, Group, Layer, Level, Palette};
 use perspectiva_export::{Fit, Format, Paper};
 use perspectiva_project::{
-    LightSource, Opening, OpeningKind, Orientation, PlacedCircle, Program, Shape, Template, View, Volume,
+    ExerciseKind, LightSource, Opening, OpeningKind, Orientation, PlacedCircle, Program, Shape, Template,
+    View, Volume,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -564,6 +565,18 @@ pub struct ExportBoards {
     /// Those of every view, and not only of the one drawn. False by default.
     #[serde(default)]
     pub all_views: bool,
+    /// Replace the file if there is one. False by default.
+    #[serde(default)]
+    pub overwrite: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct ExportExercise {
+    /// Absolute path ending in .pdf.
+    pub path: String,
+    pub exercise: ExerciseKind,
+    /// The object to set up, for `placing`; the first one of the view by default.
+    pub object: Option<String>,
     /// Replace the file if there is one. False by default.
     #[serde(default)]
     pub overwrite: bool,

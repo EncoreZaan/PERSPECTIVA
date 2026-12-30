@@ -184,6 +184,9 @@ pub fn problem(e: &ProjectError) -> String {
         ProjectError::Undrawable(name) => {
             format!("la caméra {name} ne se dessine pas : elle regarde trop vers le haut ou le bas, de trop haut, ou son angle est hors de 10 à 120°")
         }
+        ProjectError::NoExercise => {
+            "cette vue ne se prête pas à cet exercice : prenez une vue à 45°, sans regarder vers le haut ni vers le bas, d'une pièce avec des objets".into()
+        }
         ProjectError::Missing(path) => format!("le fichier n'est plus là : {path}"),
         ProjectError::Newer { .. } => "ce projet vient d'une version plus récente de PERSPECTIVA".into(),
         ProjectError::Format(_) | ProjectError::Archive(_) => "ce n'est pas un projet PERSPECTIVA".into(),

@@ -52,6 +52,9 @@ pub struct SheetOptions {
     /// Millimetres left free on each side.
     pub margin: f64,
     pub fit: Fit,
+    /// The part of the drawing that fills the sheet, picture millimetres, when it is not what `fit`
+    /// says.
+    pub area: Option<Rect2>,
     /// The layers drawn, and how.
     pub layers: BTreeMap<Layer, LineStyle>,
     /// Resolution of PNG pictures.
@@ -124,6 +127,9 @@ fn chained(strokes: impl Iterator<Item = [Point2; 2]>) -> Vec<Vec<Point2>> {
 
 /// What of the drawing goes on the sheet.
 fn shown_of(drawing: &Drawing, options: &SheetOptions) -> Rect2 {
+    if let Some(area) = options.area {
+        return area;
+    }
     match options.fit {
         Fit::Frame => drawing.framed(|l| options.layers.contains_key(&l)),
         Fit::Construction => drawing.extent(|l| options.layers.contains_key(&l)),

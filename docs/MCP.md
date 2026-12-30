@@ -32,10 +32,10 @@ Clients : `claude-code`, `claude-desktop`, `antigravity`, `opencode`, `codex`, `
 | iPad | `show_on_tablet` |
 | Vues et caméras | `list_views` `place_camera` `frame_room` `orient_view` `duplicate_view` `open_view` `rename_view` `remove_view` |
 | Modèle fait ici | `set_volume` `list_objects` `add_objects` `update_object` `duplicate_object` `remove_objects` `add_openings` `update_opening` `remove_opening` `set_visibility` |
-| Observateur | `compose_view` `set_observer` `move_observer` `look_at` |
+| Observateur | `suggest_views` `compose_view` `set_observer` `move_observer` `look_at` |
 | Dessin | `cut_view` `update_cut` `set_construction` `set_line_style` `set_light` `set_sheet` |
 | Par-dessus | `list_corners` `add_dimensions` `add_notes` `add_circles` `draw_stroke` `erase` `list_annotations` `remove_annotation` `clear_annotations` |
-| Résultat | `render_drawing` `drawing_report` `hand_drawing_guide` `construction_stages` `render_construction_board` `export_construction_boards` `project_points` `vanishing_point` `export_drawing` `export_all_views` |
+| Résultat | `render_drawing` `drawing_report` `hand_drawing_guide` `construction_stages` `render_construction_board` `export_construction_boards` `export_exercise` `project_points` `vanishing_point` `export_drawing` `export_all_views` |
 
 Plus deux modèles de demande et trois ressources. Exemples de demande : « Ouvre `C:\projets\maison.bimc`, fais une vue à 45° de chaque pièce à 1,60 m et exporte-les en PDF » ; « Fais une chambre de 4 × 3,5 m avec un lit et une fenêtre à l'est, vue à deux points à 45°, puis exporte le PDF dans tel dossier. »
 

@@ -88,7 +88,7 @@ fn list(lengths: &[f64]) -> String {
     }
 }
 
-fn placing(s: &Setting, name: &str) -> String {
+pub(crate) fn placing(s: &Setting, name: &str) -> String {
     let [x, y] = &s.lengths;
     let turned = if s.turned {
         " Il est tourné par rapport aux murs : chacun de ses quatre angles se place à part."
@@ -102,7 +102,7 @@ fn placing(s: &Setting, name: &str) -> String {
     )
 }
 
-fn raising(s: &Setting) -> String {
+pub(crate) fn raising(s: &Setting) -> String {
     let [w, d, h] = s.size.map(metres);
     let heights = if s.heights.is_empty() {
         String::new()
@@ -276,6 +276,7 @@ impl Document {
         let panel = |drawing, fit, title: &str, text: &str| Panel {
             drawing,
             fit,
+            area: None,
             title: title.into(),
             text: text.into(),
         };
@@ -328,6 +329,7 @@ impl Document {
             panels.push(Panel {
                 drawing: stages.at(i, 1.0, false),
                 fit,
+                area: None,
                 title: format!("{}. {}", i + 1, step.title),
                 text: step.text.clone(),
             });

@@ -65,6 +65,10 @@ Le dessin terminé est repris dans l'ordre où on le ferait à la main (`Stages`
 
 Sur le plan et la vue de côté (`setup_plan`, `setup_profile`), les endroits où les rayons coupent le tableau, mesurés à la règle, redonnent le dessin : c'est ce que vérifient les essais, à un, deux et trois points de fuite.
 
+## Exercices
+
+« Exporter », « Exercice avec corrigé (PDF) » : l'énoncé sur une page, la réponse sur l'autre à la même échelle, pour les superposer. Trois sujets : retrouver l'horizon et les points de fuite ; mesurer la pièce avec les points de mesure (vue horizontale à deux points de fuite) ; mettre un objet en place dans la pièce donnée sans lui. Une vue qui ne s'y prête pas est refusée : points de fuite à plus de cinq largeurs de cadre, regard penché pour les mesures.
+
 ## Plans inclinés
 
 Toits, rampes et escaliers sont trouvés dans la maquette : faces ni horizontales ni verticales, et nez de marches alignés. Pour chaque pente :

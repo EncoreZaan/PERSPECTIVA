@@ -9,6 +9,8 @@ use perspectiva_geometry::{Point2, Rect2};
 pub struct Panel {
     pub drawing: Drawing,
     pub fit: Fit,
+    /// See [`SheetOptions::area`].
+    pub area: Option<Rect2>,
     pub title: String,
     pub text: String,
 }
@@ -67,6 +69,10 @@ pub fn boards(
         1 => 1.0,
         _ => 0.6,
     };
+    // Alone on their sheets, pictures of one scale can be laid over each other.
+    let alone = panels.iter().filter(|_| across * down == 1);
+    let lines = alone.map(|p| wrapped(&p.text, TEXT, cell.x).len());
+    let tallest = lines.max().unwrap_or(0);
     let sheets = panels.chunks(across * down);
     let count = sheets.len();
     sheets
@@ -75,7 +81,7 @@ pub fn boards(
             // Pictures of a sheet have one size: that which leaves room for the longest text.
             let texts_below: Vec<Vec<String>> =
                 panels.iter().map(|p| wrapped(&p.text, TEXT, cell.x)).collect();
-            let longest = texts_below.iter().map(Vec::len).max().unwrap_or(0);
+            let longest = texts_below.iter().map(Vec::len).max().unwrap_or(0).max(tallest);
             let below = (TITLE + longest as f64 * TEXT) * LEADING + 1.0;
             let mut out: Option<Sheet> = None;
             let mut texts = Vec::new();
@@ -110,6 +116,7 @@ pub fn boards(
                         },
                         margin: 0.0,
                         fit: p.fit,
+                        area: p.area,
                         ..options.clone()
                     },
                 )?;

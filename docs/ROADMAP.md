@@ -30,4 +30,4 @@ PERSPECTIVA s'ouvre à la demande de leurs boutons et garde les feuilles à jour
 
 ## Phase 6 — Pédagogie et diffusion
 
-Mode pas à pas et planches de construction ✅. Exercices, points de vue proposés, synchronisation facultative, programme d'installation signé, versions Mac et Linux prêtes à l'emploi.
+Mode pas à pas et planches de construction ✅, exercices avec corrigé ✅, points de vue proposés ✅. Synchronisation facultative, programme d'installation signé, versions Mac et Linux prêtes à l'emploi.

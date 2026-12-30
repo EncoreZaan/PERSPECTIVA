@@ -55,6 +55,7 @@ fn options(fit: Fit) -> SheetOptions {
         paper: Paper::A4Landscape,
         margin: 10.0,
         fit,
+        area: None,
         layers: styled(Palette::Colour),
         dpi: 100.0,
     }

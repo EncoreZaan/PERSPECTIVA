@@ -105,7 +105,7 @@ fn every_tool_is_described() {
         .as_array()
         .unwrap()
         .clone();
-    assert!(tools.len() >= 64, "{}", tools.len());
+    assert!(tools.len() >= 66, "{}", tools.len());
     for t in &tools {
         assert!(t["description"].as_str().unwrap().len() > 20, "{}", t["name"]);
         assert_eq!(t["inputSchema"]["type"], "object", "{}", t["name"]);
@@ -223,6 +223,18 @@ fn files_are_written_where_asked_and_never_over_others() {
     );
     let pdf = std::fs::read(folder.join("boards.pdf")).unwrap();
     assert!(pdf.starts_with(b"%PDF-"));
+    c.call("new_project", json!({ "template": "furnished_room" }));
+    let views = c.call("suggest_views", json!({}))["views"].clone();
+    c.call("compose_view", views[0]["request"].clone());
+    c.call("compose_view", json!({ "view": "two_point", "wall": 1 }));
+    let exercise = json!({ "path": file("exercise.pdf"), "exercise": "placing", "object": "sofa" });
+    let made = c.call("export_exercise", exercise);
+    assert!(made["question"].as_str().unwrap().contains("2,00 m"));
+    assert!(
+        std::fs::read(folder.join("exercise.pdf"))
+            .unwrap()
+            .starts_with(b"%PDF-")
+    );
     let board = c.raw("render_construction_board", json!({ "board": 2, "dpi": 40 }));
     assert_eq!(board["content"][0]["mimeType"], "image/png");
     assert!(
@@ -243,6 +255,7 @@ fn files_are_written_where_asked_and_never_over_others() {
         .contains(".svg")
     );
 
+    c.call("new_project", json!({ "template": "simple_room" }));
     let project = file("p.perspectiva.json");
     c.call("save_project", json!({ "path": project }));
     c.call("new_project", json!({ "template": "cube" }));

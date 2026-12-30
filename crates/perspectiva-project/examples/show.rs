@@ -1,7 +1,9 @@
 //! Draws the templates at every level, for a look: `cargo run --release -p perspectiva-project --example show -- <folder>`.
 use perspectiva_construction::{Group, Level, Palette};
-use perspectiva_export::{Fit, Format};
-use perspectiva_project::{Document, LightSetup, LightSource, PlacedCircle, Template, View, ViewRequest};
+use perspectiva_export::{Fit, Format, picture_of};
+use perspectiva_project::{
+    Document, ExerciseKind, LightSetup, LightSource, PlacedCircle, Template, View, ViewRequest,
+};
 use std::error::Error;
 use std::path::PathBuf;
 
@@ -25,6 +27,26 @@ fn main() -> Result<(), Box<dyn Error>> {
             let (png, _) = d.board_picture(page, 110.0)?;
             std::fs::write(folder.join(format!("{name}-board-{page}.png")), png)?;
         }
+        for (i, kind) in [
+            ExerciseKind::VanishingPoints,
+            ExerciseKind::Measuring,
+            ExerciseKind::Placing,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let Ok(e) = d.exercise(kind, None) else {
+                println!("{name}: no {kind:?}");
+                continue;
+            };
+            for (k, s) in e.sheets.iter().enumerate() {
+                std::fs::write(
+                    folder.join(format!("{name}-exercise-{i}-{k}.png")),
+                    picture_of(s, 110.0)?,
+                )?;
+            }
+        }
+        println!("{name}: {:#?}", d.suggest_views()?);
         d.level = Level::Simplified;
         // Framed, with the plan over it; then looking down.
         let mut plan = d.clone();

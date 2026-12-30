@@ -1237,6 +1237,7 @@ impl Document {
             paper: self.sheet.paper,
             margin: self.sheet.margin,
             fit: self.sheet.fit,
+            area: None,
             layers: Layer::ALL
                 .into_iter()
                 .filter(|l| self.shows(*l))

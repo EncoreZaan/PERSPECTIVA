@@ -4,6 +4,7 @@
 mod boards;
 mod cameras;
 mod document;
+mod exercises;
 #[cfg(not(target_arch = "wasm32"))]
 mod files;
 #[cfg(not(target_arch = "wasm32"))]
@@ -18,6 +19,7 @@ mod mirror;
 mod model;
 mod section;
 mod session;
+mod suggest;
 
 pub use boards::{Making, category_name, object_name};
 pub use cameras::Reading;
@@ -25,6 +27,7 @@ pub use document::{
     Annotation, Document, Observer, Orientation, PlacedCircle, Report, SCHEMA, SavedView, SheetSetup,
     VanishingReport, View, ViewRequest, file_name,
 };
+pub use exercises::{Exercise, ExerciseKind};
 #[cfg(not(target_arch = "wasm32"))]
 pub use files::{Recent, folder, keeps_sheets, read_model, recent_models, remember_link, remembered_link};
 #[cfg(not(target_arch = "wasm32"))]
@@ -49,6 +52,7 @@ pub use perspectiva_programs::{
 };
 pub use section::Section;
 pub use session::{Session, SharedSession, lock, share};
+pub use suggest::Suggestion;
 
 use perspectiva_camera::CameraError;
 use perspectiva_export::ExportError;
@@ -77,6 +81,10 @@ pub enum ProjectError {
         "the camera `{0}` cannot be drawn: it looks too steeply, too wide or too narrow, or from too high"
     )]
     Undrawable(String),
+    #[error(
+        "this view does not lend itself to this exercise: take a level view at 45° to the walls, of a room with objects"
+    )]
+    NoExercise,
     #[error("the model `{0}` is not there any more")]
     Missing(String),
     #[error("this archive cannot be read: {0}")]

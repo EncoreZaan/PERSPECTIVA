@@ -1,7 +1,7 @@
 use crate::params::*;
 use base64::Engine;
 use perspectiva_construction::{Layer, LineStyle, Note, Palette, Retouch, RetouchKind, TEXT_HEIGHT};
-use perspectiva_export::Format;
+use perspectiva_export::{Format, export_sheets};
 use perspectiva_geometry::{Point2, Point3, Vector3};
 use perspectiva_project::{
     Adjustment, Annotation, Document, Folders, Item, Opening, Origin, Program, ProjectError, Reading, SCHEMA,
@@ -1083,6 +1083,14 @@ impl Server {
         )
     }
 
+    #[tool(annotations(read_only_hint = true, open_world_hint = false))]
+    /// Points of view worth trying: every side and every corner is drawn, and those that show the most
+    /// objects the most clearly come first. Give the request of one to compose_view.
+    async fn suggest_views(&self) -> Outcome {
+        let views = || Ok(json!({ "views": self.document().suggest_views()? }));
+        answer(views())
+    }
+
     #[tool(annotations(destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
     /// Set the observer's position, eye height, direction, inclination, field of view, framing or
     /// cutting plane. Only the fields given change.
@@ -1558,6 +1566,26 @@ impl Server {
             let bytes = self.document().export_boards(p.all_views)?;
             write_file(&path, &bytes, p.overwrite)?;
             Ok(json!({ "written": path, "bytes": bytes.len() }))
+        };
+        answer(write())
+    }
+
+    #[tool(annotations(destructive_hint = true, open_world_hint = false))]
+    /// Write an exercise on the view drawn to a PDF, for students: what is given on the first page, the
+    /// answer on the second at the same scale. Also gives both texts, in French. Ask the question
+    /// before telling the answer.
+    async fn export_exercise(&self, Parameters(p): Parameters<ExportExercise>) -> Outcome {
+        let write = || {
+            let path = checked_path(&p.path, &[".pdf"])?;
+            let made = self.document().exercise(p.exercise, p.object.as_deref())?;
+            let bytes = export_sheets(&made.sheets);
+            write_file(&path, &bytes, p.overwrite)?;
+            Ok(json!({
+                "written": path,
+                "title": made.title,
+                "question": made.question,
+                "answer": made.answer,
+            }))
         };
         answer(write())
     }

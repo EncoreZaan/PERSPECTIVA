@@ -859,3 +859,99 @@ fn the_plan_is_laid_over_the_drawing_when_asked_for() {
     let d = Document::from_json(&old.to_string()).unwrap();
     assert!(d.shows(Layer::PlanView) && !d.shows(Layer::SightLines));
 }
+
+#[test]
+fn an_exercise_gives_what_is_needed_and_answers_at_the_same_scale() {
+    let mut d = Document::new(Template::FurnishedRoom);
+    let measuring = d.exercise(ExerciseKind::Measuring, None);
+    assert!(
+        matches!(measuring, Err(ProjectError::NoExercise)),
+        "one point alone"
+    );
+    d.compose(ViewRequest::new(View::TwoPoint, 1));
+    let has = |s: &Sheet, l: Layer| s.strokes.iter().any(|t| t.layer == l);
+    for (kind, asked, told) in [
+        (
+            ExerciseKind::VanishingPoints,
+            Layer::Horizon,
+            ["PF1, PF2", "1,60 m"],
+        ),
+        (ExerciseKind::Measuring, Layer::Station, ["5,00 m", "4,00 m"]),
+        (
+            ExerciseKind::Placing,
+            Layer::ObjectBoxes,
+            ["2,00 m × 0,90 m", "0,80 m"],
+        ),
+    ] {
+        let before = d.clone();
+        let object = (kind == ExerciseKind::Placing).then_some("sofa");
+        let e = d.exercise(kind, object).unwrap();
+        let [question, answer] = &e.sheets[..] else {
+            panic!("two sheets")
+        };
+        assert_eq!((question.frame, question.scale), (answer.frame, answer.scale));
+        assert!(!has(question, asked) && has(answer, asked), "{kind:?}");
+        assert!(has(question, Layer::PrimaryContours));
+        assert!(told.iter().all(|t| e.answer.contains(t)), "{}", e.answer);
+        assert_eq!(d, before);
+        let pdf = d.export_exercise(kind, object).unwrap();
+        assert_eq!(String::from_utf8_lossy(&pdf).matches("/Type /Page\n").count(), 2);
+    }
+    // The object is not in the question: it has the lines of the room without it.
+    let e = d.exercise(ExerciseKind::Placing, Some("sofa")).unwrap();
+    let mut without = d.clone();
+    without.hidden.insert("sofa".into());
+    let count = without.drawing().unwrap().layer(Layer::PrimaryContours).count();
+    let given = e.sheets[0].strokes.iter();
+    assert_eq!(given.filter(|s| s.layer == Layer::PrimaryContours).count(), count);
+    assert!(matches!(
+        d.exercise(ExerciseKind::Placing, Some("piano")),
+        Err(ProjectError::UnknownObject(_))
+    ));
+    let names = d.placeable(&d.scene_of(d.world()), &d.drawing().unwrap());
+    assert!(names.iter().any(|n| n.0 == "sofa" && n.1 == "Canapé"));
+}
+
+#[test]
+fn views_proposed_are_those_that_show_the_most() {
+    let d = Document::new(Template::FurnishedRoom);
+    let before = d.clone();
+    let all = d.suggest_views().unwrap();
+    assert!(all.len() == 3 && d == before);
+    // Counted again from the drawing of every view: objects with lines that nothing hides.
+    let shown = |r: ViewRequest| {
+        let mut d = d.clone();
+        d.compose(r);
+        let scene = d.scene_of(d.world());
+        let drawing = d.drawing().unwrap();
+        let length = |i: usize, hidden: bool| -> f64 {
+            let own = drawing
+                .lines
+                .iter()
+                .filter(|l| l.object == Some(i) && !l.layer.group().is_construction());
+            let own = own.filter(|l| (l.layer == Layer::Hidden) == hidden);
+            own.map(|l| l.a.distance(l.b)).sum()
+        };
+        let objects = scene.objects.iter().enumerate();
+        let things = objects.filter(|(_, o)| !["Sol", "Plafond"].contains(&&*o.name));
+        let things = things.filter(|(_, o)| !o.name.starts_with("Mur"));
+        things
+            .filter(|(i, _)| length(*i, false) > 0.25 * (length(*i, false) + length(*i, true)))
+            .count()
+    };
+    let mut every: Vec<usize> = (0..4)
+        .flat_map(|w| {
+            [
+                ViewRequest::new(View::OnePoint, w),
+                ViewRequest::new(View::TwoPoint, w),
+            ]
+        })
+        .map(shown)
+        .collect();
+    every.sort_by(|a, b| b.cmp(a));
+    assert_eq!(all.iter().map(|s| s.shown).collect::<Vec<_>>(), every[..3]);
+    assert!(
+        all.iter()
+            .all(|s| shown(s.request) == s.shown && s.of >= s.shown && s.clear <= 1.0)
+    );
+}

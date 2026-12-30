@@ -3,7 +3,7 @@ use egui::{CollapsingHeader, ComboBox, DragValue, RichText, ScrollArea, Slider, 
 use perspectiva_construction::Layer;
 use perspectiva_export::{Fit, Paper};
 use perspectiva_project::{
-    Adjustment, Document, Item, LightSetup, Opening, OpeningKind, Orientation, Shape, Step, View,
+    Adjustment, Document, Item, LightSetup, Opening, OpeningKind, Orientation, Shape, Step, Suggestion, View,
     ViewRequest, Volume,
 };
 use perspectiva_scene::{Category, Scene};
@@ -72,6 +72,8 @@ pub struct Chosen<'a> {
     pub light: &'a mut Option<LightSetup>,
     /// Set when a line to cut along is to be drawn on the plan.
     pub cutting: &'a mut bool,
+    /// Views proposed, once asked for.
+    pub suggested: &'a mut Option<Vec<Suggestion>>,
 }
 
 /// Everything about the view and its drawing. `room` tells whether a room is drawn, rather than a
@@ -88,12 +90,16 @@ pub fn settings(
         layer,
         light,
         cutting,
+        suggested,
     } = chosen;
     ScrollArea::vertical()
         .id_salt("settings")
         .auto_shrink(false)
         .show(ui, |ui| {
-            section(ui, "Vue", true, |ui| compose(ui, d, view, room));
+            section(ui, "Vue", true, |ui| {
+                compose(ui, d, view, room);
+                suggestions(ui, d, suggested);
+            });
             section(ui, "Traits de construction", true, |ui| {
                 layers::show(ui, d, layer)
             });
@@ -219,6 +225,38 @@ fn compose(ui: &mut Ui, d: &mut Document, view: &mut ViewRequest, room: bool) {
             view.inside = false;
             d.compose(*view);
         }
+    }
+}
+
+/// Points of view worth trying, each opened as a view of its own.
+fn suggestions(ui: &mut Ui, d: &mut Document, suggested: &mut Option<Vec<Suggestion>>) {
+    let Some(all) = suggested else {
+        if ui
+            .button("Proposer des points de vue")
+            .on_hover_text(
+                "Essaie chaque côté et chaque angle, et garde ceux qui montrent le mieux les objets",
+            )
+            .clicked()
+        {
+            *suggested = Some(d.suggest_views().unwrap_or_default());
+        }
+        return;
+    };
+    ui.label("Points de vue proposés");
+    for s in all.iter() {
+        let open = ui
+            .button(format!("{} ({} objets sur {})", s.name, s.shown, s.of))
+            .on_hover_text(format!(
+                "{:.0} % des traits de ces objets se voient. Ouvre une nouvelle vue",
+                s.clear * 100.0
+            ));
+        if open.clicked() {
+            d.add_view(Some(s.name.clone()));
+            d.compose(s.request);
+        }
+    }
+    if ui.button("Fermer la liste").clicked() {
+        *suggested = None;
     }
 }
 

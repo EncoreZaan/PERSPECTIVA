@@ -49,10 +49,10 @@ Le site se met à jour à chaque envoi sur `main`, si toutes les vérifications 
 - Points de fuite des toits, rampes et escaliers ; cercles en perspective.
 - Cotes, textes, crayon, ligne, cercle et gomme par-dessus le dessin.
 - Export SVG, PDF, DXF et PNG à l'échelle du papier, d'une vue ou de toutes ; étapes cotées pour refaire le dessin à la main.
-- Plan de construction posé sur le dessin ou non ; construction refaite pas à pas à l'écran, étape par étape et objet par objet, ou en planches PDF.
+- Plan de construction posé sur le dessin ou non ; construction refaite pas à pas à l'écran, étape par étape et objet par objet, ou en planches PDF ; exercices avec corrigé ; points de vue proposés.
 - Annuler/rétablir, sauvegarde automatique, fichier de projet versionné (`.perspectiva`, maquette comprise).
 - Montré en direct sur un iPad du même Wi-Fi ([détail](docs/IPAD.md)).
-- 64 outils MCP pour Claude, Antigravity, OpenCode, Codex, Gemini CLI, Cursor, VS Code.
+- 66 outils MCP pour Claude, Antigravity, OpenCode, Codex, Gemini CLI, Cursor, VS Code.
 
 **Limites** : IFC et Revit passent par BIMCraft, sur ordinateur. Suite dans la [feuille de route](docs/ROADMAP.md).
 

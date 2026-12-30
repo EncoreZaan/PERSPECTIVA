@@ -10,8 +10,8 @@ use perspectiva_export::Format;
 use perspectiva_geometry::UprightBox;
 use perspectiva_platform::{Computer, Event, File, Inbox, Model};
 use perspectiva_project::{
-    Adjustment, Document, LightSetup, Mirror, Origin, ProjectError, Session, SharedSession, Step, Taken,
-    Template, View, ViewRequest, file_name, lock, tenths,
+    Adjustment, Document, ExerciseKind, LightSetup, Mirror, Origin, ProjectError, Session, SharedSession,
+    Step, Suggestion, Taken, Template, View, ViewRequest, file_name, lock, tenths,
 };
 use perspectiva_projection::Projector;
 use perspectiva_scene::{Plan, Scene};
@@ -162,6 +162,8 @@ enum Action {
     ExportViews(Format),
     /// How the view is made, or every view, told on paper.
     ExportBoards(bool),
+    /// A question on the view and its answer; the object to set up, if that is what it asks.
+    ExportExercise(ExerciseKind, Option<String>),
     /// Reads the model again with another unit or upright axis.
     Adjust(Adjustment),
     Follow(bool),
@@ -258,6 +260,10 @@ pub struct App {
     live: Option<perspectiva_project::Program>,
     recalling: bool,
     steps: Option<(u64, Vec<Step>)>,
+    /// Objects that can be asked for in an exercise, of a revision.
+    placeable: Option<(u64, Vec<(String, String)>)>,
+    /// Views proposed for a state of the building.
+    suggested: Option<(u64, Vec<Suggestion>)>,
     /// Revision kept for the next start.
     kept: u64,
     /// What the computer that gave this page shows, and whether it answers.
@@ -349,6 +355,8 @@ impl App {
             live: None,
             recalling: storage.is_some(),
             steps: None,
+            placeable: None,
+            suggested: None,
             kept,
             mirror: Mirror::default(),
             computer: computer.then_some(true),
@@ -673,6 +681,9 @@ impl App {
                     action = Some(Action::ExportBoards(false));
                     ui.close();
                 }
+                if let Some(asked) = self.exercises(ui) {
+                    action = Some(asked);
+                }
                 if d.views.len() > 1 {
                     ui.separator();
                     ui.weak(format!("Les {} vues d'un coup", d.views.len()));
@@ -725,6 +736,48 @@ impl App {
             }
         });
         action
+    }
+
+    /// Exercises on the view drawn, each with its answer on a second page.
+    fn exercises(&mut self, ui: &mut Ui) -> Option<Action> {
+        let mut asked = None;
+        ui.menu_button("Exercice avec corrigé (PDF)", |ui| {
+            for (kind, name) in [
+                (
+                    ExerciseKind::VanishingPoints,
+                    "Retrouver l'horizon et les points de fuite",
+                ),
+                (ExerciseKind::Measuring, "Mesurer la pièce sur le dessin"),
+            ] {
+                if ui.button(name).clicked() {
+                    asked = Some(Action::ExportExercise(kind, None));
+                }
+            }
+            let built = &self.built;
+            if self.placeable.as_ref().is_none_or(|p| p.0 != built.revision) && !built.late {
+                let all = built.drawing.as_ref().map_or(Vec::new(), |drawing| {
+                    let scene = built.document.scene_of(built.world.clone());
+                    built.document.placeable(&scene, drawing)
+                });
+                self.placeable = Some((built.revision, all));
+            }
+            let all = self.placeable.iter().flat_map(|p| &p.1);
+            if all.clone().next().is_some() {
+                ui.separator();
+                ui.weak("Mettre en place un objet");
+            }
+            egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                for (id, name) in all {
+                    if ui.button(name).clicked() {
+                        asked = Some(Action::ExportExercise(ExerciseKind::Placing, Some(id.clone())));
+                    }
+                }
+            });
+            if asked.is_some() {
+                ui.close();
+            }
+        });
+        asked
     }
 
     /// What BIMCraft and SketchCraft have open or had lately, and what is sent to them.
@@ -1051,6 +1104,8 @@ impl App {
     fn settings(&mut self, ui: &mut Ui, d: &mut Document) {
         let built = &self.built;
         let mut cutting = false;
+        // Another building has other views.
+        let mut suggested = self.suggested.take().filter(|s| s.0 == built.state).map(|s| s.1);
         let steps = &mut self.steps;
         let steps = || {
             if steps.as_ref().is_none_or(|s| s.0 != built.revision) && !built.late {
@@ -1063,8 +1118,10 @@ impl App {
             layer: &mut self.layer,
             light: &mut self.light,
             cutting: &mut cutting,
+            suggested: &mut suggested,
         };
         panels::settings(ui, d, chosen, built.room.is_some(), steps);
+        self.suggested = suggested.map(|s| (self.built.state, s));
         if cutting {
             self.plan.tool = Tool::Cut(None);
             (self.flat, self.large, self.pane) = (true, false, Pane::Plan);
@@ -1387,6 +1444,13 @@ impl App {
                 let name = format!("{base} - construction.pdf");
                 self.inbox.save(&name, "pdf", bytes, wake);
             }),
+            Action::ExportExercise(kind, object) => {
+                let made = session.document().export_exercise(kind, object.as_deref());
+                made.map(|bytes| {
+                    let name = format!("{base} - exercice.pdf");
+                    self.inbox.save(&name, "pdf", bytes, wake);
+                })
+            }
             Action::ExportViews(f) => session
                 .document()
                 .export_views(f, 300.0)

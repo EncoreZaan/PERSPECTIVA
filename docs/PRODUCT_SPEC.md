@@ -45,4 +45,6 @@ Le nombre de points de fuite affiché est **compté** dans la projection, pas d�
 
 Le plan de construction, avec l'observateur et ses rayons, se met sur le dessin ou non par une case à part. « Pas à pas » refait le dessin étape par étape à l'écran ; les planches de construction le font sur papier.
 
+« Proposer des points de vue » dessine la vue vers chaque côté et chaque angle, compte les objets dont au moins un quart des traits se voient, et garde les trois meilleures.
+
 Les 38 calques se règlent ensuite un par un ou par groupe : visibilité, opacité, couleur, épaisseur, tirets. Liste et méthode : [CONSTRUCTION](CONSTRUCTION.md).
