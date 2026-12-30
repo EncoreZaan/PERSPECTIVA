@@ -46,7 +46,9 @@ Puis joindre `bimc.js`, `bimc_bg.wasm` et les notices de licence dans `bimc-web.
 
 ## SketchUp
 
-`.skp` de SketchUp, lu sans SketchUp par la caisse `vendor/skp` (origine et licence dans son `README`). Groupes et composants deviennent des objets, avec le nom du groupe ou de sa balise ; ce qui est masqué dans SketchUp l'est ici. Pas repris : matières, textes, cotes et plans de coupe. Un vitrage n'est donc reconnu que si son groupe ou sa balise le dit (« vitre », « glass »…).
+`.skp` de SketchUp, lu sans SketchUp par la caisse `vendor/skp` (origine et licence dans son `README`). Groupes et composants deviennent des objets, avec le nom du groupe ou de sa balise ; ce qui est masqué dans SketchUp l'est ici. Une face peinte d'une matière opaque à moins de 75 %, ou dont la matière, le groupe ou la balise dit « vitre », « glass »…, laisse passer la lumière ; une face sans matière prend celle de son groupe, comme dans SketchUp. Pas repris : couleurs et textures, car le dessin est au trait, textes, cotes et plans de coupe.
+
+**Limite** : un fichier de SketchUp 2019 ou 2020 dont une balise a un type de trait (pointillés) n'est pas lu ; l'enregistrer en version 2021 ou plus récente. Essayé sur les 137 fichiers d'essai d'OpenSKP : 117 lus, les autres sont vides, très anciens ou fabriqués pour échouer, et ces trois-là.
 
 ## OBJ
 

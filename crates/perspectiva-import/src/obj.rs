@@ -2,13 +2,10 @@
 //! both are guessed, and can be put right in the project.
 
 use crate::ImportError;
-use crate::category::is_glass;
+use crate::category::{CLEAR, is_glass};
 use crate::parts::{Node, Tree, guess};
 use perspectiva_geometry::{LengthUnit, Point3, UpAxis};
 use std::collections::HashMap;
-
-/// A material less opaque than this lets light through.
-const CLEAR: f64 = 0.75;
 
 struct Face<'a> {
     /// The names given by `o` and by `g` before it.

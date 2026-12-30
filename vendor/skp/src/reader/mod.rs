@@ -86,8 +86,8 @@ struct Parsed {
     layer_hidden: BTreeMap<Vec<u8>, bool>,
     layer_id_to_name: BTreeMap<i64, Vec<u8>>,
     material_id_to_name: BTreeMap<i64, Vec<u8>>,
-    /// Every material read, as `[r, g, b]` before the `uint8_t` conversion.
-    materials: Vec<[i32; 3]>,
+    /// Every material read, as `[r, g, b]` before the `uint8_t` conversion, and its opacity.
+    materials: Vec<([i32; 3], f64)>,
     materials_by_name: BTreeMap<Vec<u8>, usize>,
     materials_by_folder: BTreeMap<Vec<u8>, usize>,
 }
@@ -120,6 +120,15 @@ fn parse(data: &[u8]) -> Result<Parsed, String> {
         return legacy::parse(data).map_err(|_| "legacy .skp parse failed | stage=legacy_walk".to_owned());
     }
     vff::parse(data)
+}
+
+/// The opacity a file means: it writes a transparency, which counts only when it is switched on.
+fn opacity(transparency: f64, used: bool) -> f64 {
+    if used && transparency.is_finite() {
+        1.0 - transparency.clamp(0.0, 1.0)
+    } else {
+        1.0
+    }
 }
 
 /// `valid_header`.

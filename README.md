@@ -52,7 +52,7 @@ Le site se met à jour à chaque envoi sur `main`, si toutes les vérifications 
 - Annuler/rétablir, sauvegarde automatique, fichier de projet versionné (`.perspectiva`, maquette comprise).
 - 58 outils MCP pour Claude, Antigravity, OpenCode, Codex, Gemini CLI, Cursor, VS Code.
 
-**Limites** : IFC et Revit passent par BIMCraft, sur ordinateur ; un navigateur ne peut pas suivre une maquette tout seul ; les matières de SketchUp ne sont pas lues. Suite dans la [feuille de route](docs/ROADMAP.md).
+**Limites** : IFC et Revit passent par BIMCraft, sur ordinateur ; un navigateur ne peut pas suivre une maquette tout seul . Suite dans la [feuille de route](docs/ROADMAP.md).
 
 ## Documentation
 

@@ -16,7 +16,7 @@
 use super::bytes::{f64_at, slice, u32_at, varint, varint_all};
 use super::xml::{attr, find_tag};
 use super::zip::Zip;
-use super::{Builder, CoEdge, Definition, MAX_TLV_DEPTH, Parsed, RawFace, RawInstance, stoi};
+use super::{Builder, CoEdge, Definition, MAX_TLV_DEPTH, Parsed, RawFace, RawInstance, opacity, stoi};
 
 /// A record that `full_parse` would have failed with "Failed while processing record".
 struct Bad;
@@ -459,8 +459,8 @@ fn zip_offset(d: &[u8]) -> Option<usize> {
     (0..d.len().min(4096)).find(|&i| d.get(i..i + 4) == Some(b"PK\x03\x04"))
 }
 
-/// A material's name and `[r, g, b]`.
-type Material = (Vec<u8>, [i32; 3]);
+/// A material's name, `[r, g, b]` and opacity.
+type Material = (Vec<u8>, [i32; 3], f64);
 
 /// One `material.xml` (`material_xml`): its name and colour. The texture lookups only matter
 /// for the ZIP size checks they trigger.
@@ -478,6 +478,11 @@ fn material_xml(zip: &Zip<'_>, path: &[u8], xml: &[u8]) -> Result<Option<Materia
         channel(b"colorGreen"),
         channel(b"colorBlue"),
     ];
+    let written = attr(a, b"trans");
+    let transparency = std::str::from_utf8(&written)
+        .ok()
+        .and_then(|t| t.trim().parse().ok());
+    let opacity = opacity(transparency.unwrap_or(0.0), attr(a, b"useTrans") == b"1");
     if let Some(ta) = find_tag(xml, b"texture", true) {
         let filename = attr(ta, b"textureFilename");
         let folder = path
@@ -508,7 +513,7 @@ fn material_xml(zip: &Zip<'_>, path: &[u8], xml: &[u8]) -> Result<Option<Materia
             }
         }
     }
-    Ok(Some((name, colour)))
+    Ok(Some((name, colour, opacity)))
 }
 
 /// `full_parse` for a 2021+ file.
@@ -523,7 +528,7 @@ pub(super) fn parse(data: &[u8]) -> Result<Parsed, String> {
         let Some(bytes) = zip.get(n)? else {
             continue;
         };
-        let Some((name, colour)) = material_xml(&zip, n, &bytes)? else {
+        let Some((name, colour, opacity)) = material_xml(&zip, n, &bytes)? else {
             continue;
         };
         let rest = n.get(10..).unwrap_or(&[]);
@@ -531,7 +536,7 @@ pub(super) fn parse(data: &[u8]) -> Result<Parsed, String> {
             .get(..rest.iter().position(|&c| c == b'/').unwrap_or(rest.len()))
             .unwrap_or(&[]);
         let index = p.materials.len();
-        p.materials.push(colour);
+        p.materials.push((colour, opacity));
         p.materials_by_name.insert(name.clone(), index);
         p.materials_by_folder.insert(folder.to_vec(), index);
         if let Some(layer) = name.strip_prefix(b"Layer_") {

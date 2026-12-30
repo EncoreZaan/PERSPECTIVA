@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use super::bytes::{f64_at, slice, u16_at, u32_at};
-use super::{Builder, CoEdge, Definition, Parsed, RawFace, RawInstance};
+use super::{Builder, CoEdge, Definition, Parsed, RawFace, RawInstance, opacity};
 
 /// Any failure; see the module comment.
 pub(super) struct Fail;
@@ -103,6 +103,7 @@ enum V {
     Material {
         name: Vec<u8>,
         rgb: [i32; 3],
+        opacity: f64,
     },
 }
 
@@ -142,6 +143,13 @@ impl V {
         match self {
             V::Layer { rgb, .. } | V::Material { rgb, .. } => *rgb,
             _ => [128; 3],
+        }
+    }
+
+    fn opacity(&self) -> f64 {
+        match self {
+            V::Material { opacity, .. } => *opacity,
+            _ => 1.0,
         }
     }
 
@@ -744,8 +752,8 @@ impl<'a> Archive<'a> {
     }
 
     /// `texture_block`: the texture of a material or a colour-by-layer layer. Returns its
-    /// average colour.
-    fn texture_block(&mut self) -> Res<[i32; 3]> {
+    /// average colour and its opacity.
+    fn texture_block(&mut self) -> Res<([i32; 3], f64)> {
         if self.ver < FIRST_DIB_OBJECT {
             self.u32()?;
             let z = self.u32()?;
@@ -778,9 +786,8 @@ impl<'a> Archive<'a> {
         let rgb = [0, 1, 2].map(|i| c.get(i).map_or(0, |&v| i32::from(v)));
         self.skip_utf16()?;
         self.skip(8)?;
-        self.f64()?;
-        self.u8()?;
-        Ok(rgb)
+        let transparency = self.f64()?;
+        Ok((rgb, opacity(transparency, self.u8()? != 0)))
     }
 
     /// `Archive::read`: one object's body, by class name.
@@ -839,18 +846,17 @@ impl<'a> Archive<'a> {
             b"CMaterial" => {
                 self.early_preamble()?;
                 let name = self.utf16()?;
-                let rgb = if self.u16()? == 0 {
+                let (rgb, opacity) = if self.u16()? == 0 {
                     let c = self.raw(4)?;
                     let rgb = [0, 1, 2].map(|i| c.get(i).map_or(0, |&v| i32::from(v)));
                     self.skip_utf16()?;
                     self.skip(8)?;
-                    self.f64()?;
-                    self.u8()?;
-                    rgb
+                    let transparency = self.f64()?;
+                    (rgb, opacity(transparency, self.u8()? != 0))
                 } else {
                     self.texture_block()?
                 };
-                Ok(V::Material { name, rgb })
+                Ok(V::Material { name, rgb, opacity })
             }
             b"CDib" => {
                 self.u32()?;
@@ -1068,7 +1074,7 @@ impl<'a> Archive<'a> {
         let flags = self.u16()?;
         let rgb = if flags & 0x00ff != 0 {
             // Colour by layer with a textured material.
-            let rgb = self.texture_block()?;
+            let (rgb, _) = self.texture_block()?;
             self.skip(4)?;
             rgb
         } else {
@@ -1607,7 +1613,7 @@ pub(super) fn parse(d: &[u8]) -> Res<Parsed> {
             continue;
         };
         let index = p.materials.len();
-        p.materials.push(v.rgb());
+        p.materials.push((v.rgb(), v.opacity()));
         p.materials_by_name.insert(v.name().to_vec(), index);
         p.material_id_to_name.insert(slot as i64, v.name().to_vec());
     }

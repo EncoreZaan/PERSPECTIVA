@@ -64,6 +64,14 @@ pub struct Tag {
     pub visible: bool,
 }
 
+/// What a face is painted with.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct Material {
+    pub name: String,
+    /// 1 when nothing is seen through it, 0 when it is invisible.
+    pub opacity: f64,
+}
+
 /// The geometry read from one SketchUp file.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 pub struct Model {
@@ -76,6 +84,11 @@ pub struct Model {
     /// sRGB face colors by face ID.
     #[serde(default, deserialize_with = "map_or_empty_array")]
     pub face_colors: BTreeMap<u64, [u8; 3]>,
+    /// Faces painted with a material: its place in `materials`.
+    #[serde(default, deserialize_with = "map_or_empty_array")]
+    pub face_materials: BTreeMap<u64, usize>,
+    #[serde(default)]
+    pub materials: Vec<Material>,
     #[serde(default, deserialize_with = "map_or_empty_array")]
     pub objects: BTreeMap<u64, Object>,
     /// Entities hidden directly; their children are hidden too.
@@ -278,6 +291,28 @@ mod tests {
         .unwrap();
         assert_eq!(triangle.faces.len(), 1);
         assert_eq!(triangle.edges.len(), 3);
+    }
+
+    /// Files SketchUp's own library wrote, with a material that lets 70 % of the light through.
+    #[test]
+    fn materials_keep_their_opacity() {
+        for bytes in [
+            &include_bytes!("../tests/fixtures/glass-2017.skp")[..],
+            &include_bytes!("../tests/fixtures/glass-2021.skp")[..],
+        ] {
+            let model = import_skp(bytes, "Glass").unwrap();
+            let clear: Vec<_> = model.materials.iter().filter(|m| m.opacity < 1.0).collect();
+            assert!(!clear.is_empty(), "{:?}", model.materials);
+            for m in clear {
+                assert_eq!(m.name, "Glass30");
+                assert!((m.opacity - 0.3).abs() < 1e-9, "{m:?}");
+            }
+            let glazed = model
+                .face_materials
+                .values()
+                .filter(|m| model.materials[**m].opacity < 1.0);
+            assert!(glazed.count() > 0);
+        }
     }
 
     #[test]

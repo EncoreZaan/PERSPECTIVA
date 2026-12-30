@@ -1,6 +1,6 @@
 //! SketchUp files, of all versions the reader of SketCraft knows. Everything is in metres, Z up.
 
-use crate::category::is_glass;
+use crate::category::{CLEAR, is_glass};
 use crate::parts::{Node, Tree};
 use crate::{ImportError, category_of};
 use perspectiva_geometry::Point3;
@@ -51,7 +51,11 @@ pub fn read(bytes: &[u8]) -> Result<Tree, ImportError> {
                 tree.nodes.len() - 1
             }))
         });
-        let glass = node
+        let paint = model.face_materials.get(&f.id);
+        let glass = match paint.and_then(|m| model.materials.get(*m)) {
+            Some(m) => m.opacity < CLEAR || is_glass(&m.name),
+            None => false,
+        } || node
             .and_then(|n| tree.nodes.get(n))
             .is_some_and(|n| is_glass(&n.name));
         tree.face(node, glass, &outline, &holes)?;

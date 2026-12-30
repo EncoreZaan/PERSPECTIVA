@@ -10,6 +10,8 @@ application. Ce qui a été changé :
 
 - le lecteur C++ d'origine, qui ne servait qu'à comparer les deux dans les tests, n'est pas repris :
   il ne reste que du Rust ;
+- l'opacité et le nom des matières sont lus en plus (`Model::materials`, `face_materials`), dans les
+  deux formats. `glass-2017.skp` et `glass-2021.skp` viennent des essais d'OpenSKP ;
 - `Cargo.toml` suit les versions de cet espace de travail.
 
 Pour le mettre à jour : recopier `src/` et `tests/fixtures/`, retirer le module `parity`, et lancer

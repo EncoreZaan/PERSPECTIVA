@@ -120,6 +120,31 @@ fn sketchup_files_are_read() {
     );
 }
 
+#[test]
+fn glass_painted_in_sketchup_lets_light_through() {
+    for bytes in [
+        &include_bytes!("../../../vendor/skp/tests/fixtures/glass-2017.skp")[..],
+        &include_bytes!("../../../vendor/skp/tests/fixtures/glass-2021.skp")[..],
+    ] {
+        let objects = read(bytes, "skp");
+        let all: usize = objects.iter().map(|o| o.mesh.triangles.len()).sum();
+        let stops: usize = objects
+            .iter()
+            .map(|o| o.opaque.as_ref().unwrap_or(&o.mesh).triangles.len())
+            .sum();
+        // Counted by the reader's materials, not by the way they became glass.
+        let model = sketcraft_skp::import_skp(bytes, "Glass").unwrap();
+        let clear: usize = model
+            .face_materials
+            .iter()
+            .filter(|(_, m)| model.materials[**m].name == "Glass30")
+            .map(|(f, _)| model.face_triangles(&model.faces[f]).len())
+            .sum();
+        assert!(clear > 0);
+        assert_eq!(all - stops, clear);
+    }
+}
+
 const SKETCH: &str = r#"{
   "format": 1, "next_id": 99,
   "vertices": {

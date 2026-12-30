@@ -16,7 +16,7 @@ Reste : choisir ce que BIMCraft exporte quand sa vue 3D masque des éléments ; 
 
 Tous les traits de construction, réglables un par un ; plans inclinés, cercles, ombres ; ligne où deux objets se traversent.
 
-Reste : coupes libres ; matières de SketchUp.
+Reste : coupes libres.
 
 ## Phase 4 — Édition et liens ✅
 

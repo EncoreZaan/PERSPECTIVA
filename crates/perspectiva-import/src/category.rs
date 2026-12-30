@@ -103,6 +103,9 @@ pub fn word_for(category: Category) -> Option<&'static str> {
     WORDS.iter().find(|(_, c)| *c == category).map(|(w, _)| *w)
 }
 
+/// A material less opaque than this lets light through.
+pub const CLEAR: f64 = 0.75;
+
 /// Whether a material or an object of this name is seen through.
 pub fn is_glass(name: &str) -> bool {
     let name = name.to_lowercase();

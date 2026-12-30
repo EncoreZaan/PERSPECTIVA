@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use glam::DVec3;
 
 use super::{Definition, Parsed, parse};
-use crate::{Edge, Face, Model, Object, Vertex};
+use crate::{Edge, Face, Material, Model, Object, Vertex};
 
 /// Reads a SketchUp file. The root group is named `name`.
 pub(crate) fn import(bytes: &[u8], name: &str) -> Result<Model, String> {
@@ -25,6 +25,9 @@ struct Import<'a> {
     parsed: &'a Parsed,
     /// `SkpModel::materials_by_id`, as sRGB.
     colors: BTreeMap<i64, [u8; 3]>,
+    /// The place of a material in `materials`, by the same IDs.
+    painted: BTreeMap<i64, usize>,
+    materials: Vec<Material>,
     hidden_layers: BTreeSet<&'a [u8]>,
     active: BTreeSet<i64>,
     next: u64,
@@ -40,6 +43,7 @@ struct Output {
     edges: Vec<(u64, Edge)>,
     faces: Vec<(u64, Face)>,
     face_colors: Vec<(u64, [u8; 3])>,
+    face_materials: Vec<(u64, usize)>,
     objects: Vec<(u64, Object)>,
     hidden: Vec<u64>,
 }
@@ -61,6 +65,7 @@ impl Output {
             edges,
             faces,
             face_colors,
+            face_materials,
             objects,
             hidden,
         } = self;
@@ -71,6 +76,7 @@ impl Output {
         model.edges = edges.into_iter().collect();
         model.faces = faces.into_iter().collect();
         model.face_colors = face_colors.into_iter().collect();
+        model.face_materials = face_materials.into_iter().collect();
         model.objects = objects.into_iter().collect();
         model.hidden = hidden.into_iter().collect();
         model
@@ -82,18 +88,26 @@ impl<'a> Import<'a> {
         // build_model: a material ID resolves through its name, then its folder, to a material
         // that is still listed by name (a later material with the same name replaces it).
         let listed: BTreeSet<usize> = parsed.materials_by_name.values().copied().collect();
-        let colors = parsed
-            .material_id_to_name
-            .iter()
-            .filter_map(|(&id, name)| {
+        let mut colors = BTreeMap::new();
+        let mut painted = BTreeMap::new();
+        let mut materials = Vec::new();
+        for (&id, name) in &parsed.material_id_to_name {
+            let found = (|| {
                 let index = parsed
                     .materials_by_name
                     .get(name)
                     .or_else(|| parsed.materials_by_folder.get(name))?;
-                let [r, g, b] = *parsed.materials.get(*index).filter(|_| listed.contains(index))?;
-                Some((id, [r as u8, g as u8, b as u8]))
-            })
-            .collect();
+                parsed.materials.get(*index).filter(|_| listed.contains(index))
+            })();
+            if let Some(&([r, g, b], opacity)) = found {
+                colors.insert(id, [r as u8, g as u8, b as u8]);
+                painted.insert(id, materials.len());
+                materials.push(Material {
+                    name: String::from_utf8_lossy(name).into_owned(),
+                    opacity,
+                });
+            }
+        }
         let hidden_layers = parsed
             .layer_order
             .iter()
@@ -103,6 +117,8 @@ impl<'a> Import<'a> {
         Self {
             parsed,
             colors,
+            painted,
+            materials,
             hidden_layers,
             active: BTreeSet::new(),
             next: 0,
@@ -248,8 +264,12 @@ impl<'a> Import<'a> {
             if f.hidden || self.on_hidden_layer(f.layer) {
                 self.out.hidden.push(id);
             }
-            if let Some(color) = f.material.or(inherited).and_then(|m| self.colors.get(&m)) {
+            let material = f.material.or(inherited);
+            if let Some(color) = material.and_then(|m| self.colors.get(&m)) {
                 self.out.face_colors.push((id, *color));
+            }
+            if let Some(at) = material.and_then(|m| self.painted.get(&m)) {
+                self.out.face_materials.push((id, *at));
             }
         }
         for instance in &b.instances {
@@ -299,7 +319,9 @@ impl<'a> Import<'a> {
             return Err("This SketchUp file contains no importable edges or faces".into());
         }
         self.group(name.to_owned(), entities)?;
-        Ok(self.out.into_model())
+        let mut model = self.out.into_model();
+        model.materials = self.materials;
+        Ok(model)
     }
 }
 
