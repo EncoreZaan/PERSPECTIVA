@@ -1,0 +1,36 @@
+--- a/crates/core/src/cloud/copc.rs
++++ b/crates/core/src/cloud/copc.rs
+@@ -10,7 +10,7 @@
+ 
+ use std::collections::{HashSet, VecDeque};
+ use std::fs::File;
+-use std::io::{Read, SeekFrom};
++use std::io::{Read, Seek, SeekFrom};
+ use std::path::Path;
+ 
+ use super::index::{MAX_DEPTH, MAX_NODE_POINTS, MAX_NODES, NodePoints};
+--- a/crates/core/src/model.rs
++++ b/crates/core/src/model.rs
+@@ -21824,6 +21824,10 @@
+ }
+ 
+ fn fresh_uid() -> u64 {
++    let mut random = [0u8; 8];
++    if getrandom::fill(&mut random).is_ok() {
++        return u64::from_le_bytes(random);
++    }
+     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+     mix(nanos ^ u64::from(std::process::id()).rotate_left(32))
+ }
+--- a/crates/core/src/revisions.rs
++++ b/crates/core/src/revisions.rs
+@@ -361,6 +361,9 @@
+ 
+ /// Today's year, month and day, in UTC.
+ pub fn today() -> (i64, u32, u32) {
++    if cfg!(target_arch = "wasm32") {
++        return (1970, 1, 1);
++    }
+     let days = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 86_400);
+     civil(i64::try_from(days).unwrap_or(0))
+ }
