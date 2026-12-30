@@ -2,3 +2,4 @@
 /apps/perspectiva-web/dist
 *.log
 /converters/bimc/target
+/apps/perspectiva-ipad/target

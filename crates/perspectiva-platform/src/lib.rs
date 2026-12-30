@@ -1,14 +1,24 @@
-//! What differs between a computer and a browser: opening and saving files, reading models, and
+//! What differs between a computer, a browser and the application of an iPad: opening and saving files, reading models, and
 //! keeping the project left last. Nothing here blocks the interface;
 //! outcomes are collected later from an [`Inbox`].
 
 #[cfg(not(target_arch = "wasm32"))]
+mod arrivals;
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 mod desktop;
+#[cfg(target_os = "ios")]
+mod ipad;
+#[cfg(not(target_arch = "wasm32"))]
+mod memory;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 use desktop as host;
+#[cfg(target_os = "ios")]
+use ipad as host;
+#[cfg(target_os = "ios")]
+pub use ipad::{Reader, set_reader};
 #[cfg(target_arch = "wasm32")]
 use web as host;
 
@@ -59,10 +69,10 @@ pub enum Event {
     Saved(String, Option<PathBuf>),
     Failed(String),
     /// The models BIMCraft and SketchCraft have open.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     Open(Vec<perspectiva_project::OpenModel>),
     /// What was to be opened live is what is followed already.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     Followed,
     /// What the computer that gave this page does.
     Computer(Computer),
@@ -93,6 +103,10 @@ impl Default for Inbox {
         Self { sender, receiver }
     }
 }
+
+/// Tells the interface to look at its [`Inbox`].
+pub trait Wake: Fn() + Clone + Send + 'static {}
+impl<F: Fn() + Clone + Send + 'static> Wake for F {}
 
 /// Something done in the background: on another thread on a computer, between frames in a browser.
 #[cfg(target_arch = "wasm32")]
@@ -175,7 +189,7 @@ impl Inbox {
     }
 
     /// Does something with BIMCraft or SketchCraft away from the interface, which waits for neither.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     pub fn ask(&self, work: impl FnOnce() -> Event + Send + 'static, wake: impl FnOnce() + Send + 'static) {
         let sender = self.sender.clone();
         std::thread::spawn(move || {
@@ -212,7 +226,8 @@ impl Inbox {
     }
 
     /// Lets the person choose a file with one of these extensions. `wake` is called when done.
-    pub fn open(&self, kind: &str, extensions: &[&str], wake: impl FnOnce() + Send + 'static) {
+    #[cfg(not(target_os = "ios"))]
+    pub fn open(&self, kind: &str, extensions: &[&str], wake: impl Wake) {
         let dialog = rfd::AsyncFileDialog::new()
             .add_filter(kind, extensions)
             .pick_file();
@@ -227,7 +242,8 @@ impl Inbox {
     }
 
     /// Lets the person choose where to write a file: a download, in a browser.
-    pub fn save(&self, name: &str, extension: &str, bytes: Vec<u8>, wake: impl FnOnce() + Send + 'static) {
+    #[cfg(not(target_os = "ios"))]
+    pub fn save(&self, name: &str, extension: &str, bytes: Vec<u8>, wake: impl Wake) {
         let dialog = rfd::AsyncFileDialog::new()
             .set_file_name(name)
             .add_filter(extension, &[extension])
@@ -243,6 +259,24 @@ impl Inbox {
             }
             wake();
         });
+    }
+
+    /// Lets the person choose a file with one of these extensions. `wake` is called when done.
+    #[cfg(target_os = "ios")]
+    pub fn open(&self, kind: &str, extensions: &[&str], wake: impl Wake) {
+        host::open(kind, extensions, self.sender.clone(), wake);
+    }
+
+    /// Lets the person choose where to write a file.
+    #[cfg(target_os = "ios")]
+    pub fn save(&self, name: &str, _extension: &str, bytes: Vec<u8>, wake: impl Wake) {
+        host::save(name, bytes, self.sender.clone(), wake);
+    }
+
+    /// Opens what other applications of the iPad give to this one.
+    #[cfg(target_os = "ios")]
+    pub fn follow_arrivals(&self, wake: impl Wake) {
+        host::follow_arrivals(self.sender.clone(), wake);
     }
 }
 

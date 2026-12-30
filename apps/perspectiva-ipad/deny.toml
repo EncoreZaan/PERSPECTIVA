@@ -1,0 +1,23 @@
+# As in the workspace of the rest, for the application of the iPad: `cargo deny --config deny.toml check licenses bans sources`.
+[graph]
+targets = ["aarch64-apple-ios"]
+
+[licenses]
+allow = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib", "Unicode-3.0", "CC0-1.0", "OFL-1.1", "Ubuntu-font-1.0"]
+exceptions = [
+    { crate = "jpeg-encoder", allow = ["IJG"] },
+    # Unmodified; its source is named in the licences that go with the application.
+    { crate = "smartstring", allow = ["MPL-2.0"] },
+]
+
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "allow"
+wildcards = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-git = ["https://github.com/IPedrax/BIMCraft"]

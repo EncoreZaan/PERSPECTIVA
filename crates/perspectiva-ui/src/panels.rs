@@ -18,7 +18,7 @@ pub fn metres(value: &mut f64, range: std::ops::RangeInclusive<f64>) -> DragValu
 }
 
 /// An address for a camera to read, dark on light whatever the colours of the window.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 pub fn squares(ui: &mut Ui, rows: &[Vec<bool>]) {
     const SIDE: f32 = 6.0;
     /// Cameras want this much of light around it, in squares.

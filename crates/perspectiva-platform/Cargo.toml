@@ -11,11 +11,18 @@ workspace = true
 
 [dependencies]
 perspectiva-project.workspace = true
-rfd.workspace = true
 tracing.workspace = true
 
-[target.'cfg(target_arch = "wasm32")'.dependencies]
+[target.'cfg(any(target_arch = "wasm32", target_os = "ios"))'.dependencies]
 perspectiva-import.workspace = true
+
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+rfd.workspace = true
+
+[target.'cfg(target_os = "ios")'.dependencies]
+robius-file-picker.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
 serde_json.workspace = true
 js-sys = "0.3"
 wasm-bindgen = "0.2"

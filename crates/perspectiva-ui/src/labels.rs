@@ -102,9 +102,7 @@ pub fn opening(k: OpeningKind) -> &'static str {
 /// Files that can be opened: models, and projects too if `projects`.
 pub fn openable(projects: bool) -> Vec<&'static str> {
     let mut all = READ_EXTENSIONS.to_vec();
-    // The BIMCraft of a computer reads these two; its engine for browsers does not.
-    let here = |e: &&str| cfg!(not(target_arch = "wasm32")) || !["ifc", "rvt"].contains(e);
-    all.extend(BIMCRAFT_EXTENSIONS.into_iter().filter(here));
+    all.extend(BIMCRAFT_EXTENSIONS);
     if projects {
         all.extend(["perspectiva", "json"]);
     }
@@ -130,7 +128,7 @@ pub fn floor(floors: &[f64], z: f64) -> String {
 }
 
 /// What went wrong, in French when it can happen to anyone.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 fn link_problem(e: &perspectiva_project::LinkError) -> String {
     use perspectiva_project::LinkError;
     match e {
@@ -176,7 +174,7 @@ pub fn problem(e: &ProjectError) -> String {
             "BIMCraft n'est pas installé sur cet ordinateur, et lui seul sait lire ses projets. Exportez plutôt la maquette en .glb depuis BIMCraft".into()
         }
         ProjectError::Import(ImportError::Bimcraft(said)) => format!("BIMCraft répond : {said}"),
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
         ProjectError::Program(e) => link_problem(e),
         ProjectError::NotOpen(name) => {
             format!("{name} n'est pas ce qui est ouvert dans BIMCraft ou SketchCraft : ouvrez-le là-bas, puis ici par « Ouvrir en direct »")
@@ -195,7 +193,7 @@ pub fn problem(e: &ProjectError) -> String {
 }
 
 /// Why the project cannot be shown on a tablet.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 pub fn not_shown(e: &perspectiva_share::ShareError) -> String {
     use perspectiva_share::ShareError;
     match e {

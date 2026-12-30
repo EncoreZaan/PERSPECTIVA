@@ -18,7 +18,7 @@ const FAR: f64 = 0.8;
 /// The usual size of these pictures on paper, millimetres, to keep names apart.
 const PICTURE: Point2 = Point2::new(200.0, 140.0);
 /// Half lines a name may go down to be alone.
-const MOST_MOVES: usize = 40;
+const MOST_MOVES: usize = 24;
 
 /// Something to place: its rank in the scene and its name.
 pub type Named = (usize, String);
@@ -61,12 +61,16 @@ impl Flat<'_> {
         self.line(Layer::GroundLine, at - half, at + half, None);
     }
 
-    /// Moves names down until none lies on another, as they fall on a picture of usual size.
+    /// Moves names down until none lies on another, as they fall on a picture of usual size. Where too
+    /// many stand together, the last are left out: the stages name each object anyway.
     fn spread_names(&mut self, shown: Rect2) {
         let fitted = shown.size() * SCALE / PICTURE;
         let paper = fitted.x.max(fitted.y);
         let mut placed: Vec<Rect2> = Vec::new();
-        for m in self.marks.iter_mut().filter(|m| m.layer == Layer::Notes) {
+        self.marks.retain_mut(|m| {
+            if m.layer != Layer::Notes {
+                return true;
+            }
             let height = m.height * paper;
             let size = Point2::new(m.label.chars().count() as f64 * height * 0.7, height * 1.3);
             for _ in 0..MOST_MOVES {
@@ -76,15 +80,16 @@ impl Flat<'_> {
                     gap.x < reach && gap.y < size.y
                 };
                 if !placed.iter().any(on) {
-                    break;
+                    placed.push(Rect2 {
+                        min: m.at,
+                        max: m.at + size,
+                    });
+                    return true;
                 }
                 m.at.y -= size.y * 0.5;
             }
-            placed.push(Rect2 {
-                min: m.at,
-                max: m.at + size,
-            });
-        }
+            false
+        });
     }
 
     fn finish(mut self, shown: Rect2) -> Drawing {

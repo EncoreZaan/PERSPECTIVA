@@ -63,7 +63,7 @@ fn variable(name: &str) -> Option<PathBuf> {
 fn settings() -> [Option<PathBuf>; 2] {
     if cfg!(windows) {
         [variable("APPDATA"), variable("LOCALAPPDATA")]
-    } else if cfg!(target_os = "macos") {
+    } else if cfg!(any(target_os = "macos", target_os = "ios")) {
         let folder = variable("HOME").map(|h| h.join("Library/Application Support"));
         [folder.clone(), folder]
     } else {

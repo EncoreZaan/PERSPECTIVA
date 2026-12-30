@@ -170,16 +170,16 @@ enum Action {
     /// Goes back to what the computer that gave this page shows.
     ComeBack,
     /// Shows the project on a tablet, or no more.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     Share(bool),
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     KeepSheets(bool),
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     Programs(Programs),
 }
 
 /// What is done with BIMCraft and SketchCraft.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 enum Programs {
     OpenPath(std::path::PathBuf),
     /// Opens what one has open, and follows it.
@@ -195,7 +195,7 @@ enum Programs {
 }
 
 /// What the menu of BIMCraft and SketchCraft lists, looked for while it is open.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 #[derive(Default)]
 struct Listed {
     at: Option<web_time::Instant>,
@@ -253,10 +253,10 @@ pub struct App {
     placed: usize,
     /// What the panel of the model asks for.
     adjusting: Option<Adjustment>,
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     listed: Listed,
     /// To be opened live once the project left last is back.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     live: Option<perspectiva_project::Program>,
     recalling: bool,
     steps: Option<(u64, Vec<Step>)>,
@@ -270,10 +270,10 @@ pub struct App {
     mirror: Mirror,
     computer: Option<bool>,
     /// Shows the project on tablets.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     pub share: perspectiva_share::Share,
     /// Whether the window that tells how to join is open.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     inviting: bool,
     /// Address of the MCP server, when this window has one.
     pub mcp: Option<String>,
@@ -284,6 +284,11 @@ impl App {
         let mut message = None;
         let inbox = Inbox::default();
         let mut recalled = None;
+        #[cfg(target_os = "ios")]
+        {
+            let context = cc.egui_ctx.clone();
+            inbox.follow_arrivals(move || context.request_repaint());
+        }
         #[cfg(target_arch = "wasm32")]
         let computer = {
             let context = cc.egui_ctx.clone();
@@ -349,9 +354,9 @@ impl App {
             renewed: 0,
             placed: 0,
             adjusting: None,
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
             listed: Listed::default(),
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
             live: None,
             recalling: storage.is_some(),
             steps: None,
@@ -360,9 +365,9 @@ impl App {
             kept,
             mirror: Mirror::default(),
             computer: computer.then_some(true),
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
             share: perspectiva_share::Share::default(),
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
             inviting: false,
             mcp: None,
         }
@@ -376,7 +381,7 @@ impl App {
     }
 
     /// Follows what a program has open, once the project left last is back.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     pub fn open_live(&mut self, program: perspectiva_project::Program) {
         self.live = Some(program);
     }
@@ -391,7 +396,7 @@ impl App {
                 return;
             }
             session.unlink();
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
             if let Some(model) = file.path.and_then(|p| perspectiva_project::remembered_link(&p)) {
                 // Read again at once: it may have changed since.
                 session.link_to(Origin::unread(model));
@@ -557,19 +562,19 @@ impl App {
                 Event::Computer(news) => self.hear(news, session),
                 Event::Saved(name, path) => {
                     self.message = Some((format!("{name} est enregistré"), false));
-                    #[cfg(not(target_arch = "wasm32"))]
+                    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
                     if let Some(p) = path.filter(|_| name.to_lowercase().ends_with(".perspectiva")) {
                         let model = session.link().and_then(|l| l.origin.path.as_deref());
                         if let Err(e) = perspectiva_project::remember_link(&p, model) {
                             tracing::warn!("the model of {name} is not remembered: {e}");
                         }
                     }
-                    #[cfg(target_arch = "wasm32")]
+                    #[cfg(any(target_arch = "wasm32", target_os = "ios"))]
                     drop(path);
                 }
-                #[cfg(not(target_arch = "wasm32"))]
+                #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
                 Event::Open(models) => self.listed.open = models,
-                #[cfg(not(target_arch = "wasm32"))]
+                #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
                 Event::Followed => self.reading = None,
                 Event::Done(done) => {
                     self.message = Some(match done {
@@ -580,7 +585,7 @@ impl App {
                 Event::Failed(e) => self.message = Some((format!("L'enregistrement a échoué : {e}"), true)),
             }
         }
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
         if !self.recalling
             && self.reading.is_none()
             && let Some(program) = self.live.take()
@@ -614,7 +619,7 @@ impl App {
             {
                 action = Some(Action::Open);
             }
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
             if let Some(asked) = self.programs(ui, session) {
                 action = Some(asked);
             }
@@ -650,7 +655,7 @@ impl App {
                     action = Some(Action::Save);
                     ui.close();
                 }
-                #[cfg(not(target_arch = "wasm32"))]
+                #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
                 {
                     ui.separator();
                     if ui
@@ -781,7 +786,7 @@ impl App {
     }
 
     /// What BIMCraft and SketchCraft have open or had lately, and what is sent to them.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     fn programs(&mut self, ui: &mut Ui, session: &Session) -> Option<Action> {
         use perspectiva_project::{Folders, Program, open_models, recent_models};
         const FRESH: Duration = Duration::from_secs(3);
@@ -1129,7 +1134,7 @@ impl App {
     }
 
     /// How a tablet joins, while the project is shown.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     fn invitation(&mut self, ctx: &egui::Context) -> Option<Action> {
         let invitation = self.share.invitation().filter(|_| self.inviting)?;
         let (mut open, mut action) = (true, None);
@@ -1188,7 +1193,7 @@ impl App {
                 }
                 ui.separator();
             }
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
             if self.share.invitation().is_some() {
                 let text = match self.share.watching() {
                     0 => "Montré sur le Wi-Fi".to_owned(),
@@ -1260,7 +1265,7 @@ impl App {
         action
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     fn work_with(&mut self, ctx: &egui::Context, session: &Session, asked: Programs) {
         use perspectiva_project::{has_open, read_open, send_camera, send_sheet};
         let wake = {
@@ -1383,7 +1388,7 @@ impl App {
                 self.show_whole(&d);
                 session.replace(*d, None).map(|()| session.unlink())
             }
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
             Action::Programs(asked) => {
                 self.work_with(ctx, session, asked);
                 return;
@@ -1397,13 +1402,13 @@ impl App {
                 self.show_whole(&session.document().clone());
                 done
             }
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
             Action::Share(false) => {
                 self.share.stop();
                 self.inviting = false;
                 Ok(())
             }
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
             Action::Share(true) => {
                 self.message = self.share.start(&self.session).err().map(|e| {
                     self.inviting = false;
@@ -1411,7 +1416,7 @@ impl App {
                 });
                 return;
             }
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
             Action::KeepSheets(keep) => session.keep_sheets(keep),
             Action::Adjust(adjustment) => match &session.document().maquette {
                 Some(m) if self.reading.is_none() => m.glb().map(|glb| {
@@ -1508,7 +1513,7 @@ impl eframe::App for App {
         Panel::bottom("status").show(ui, |ui| {
             action = self.status(ui, &d, &session).or(action.take());
         });
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
         {
             action = self.invitation(&ctx).or(action.take());
         }

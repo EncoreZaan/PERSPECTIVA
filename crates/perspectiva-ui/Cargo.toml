@@ -27,7 +27,8 @@ tracing.workspace = true
 # The clock of a browser too; egui brings it already.
 web-time = "1"
 
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Only a computer shows its project to a tablet.
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "ios")))'.dependencies]
 perspectiva-share.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]

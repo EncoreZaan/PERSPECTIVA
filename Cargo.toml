@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "apps/*", "vendor/*"]
+exclude = ["apps/perspectiva-ipad"]
 
 [workspace.package]
 version = "0.4.0"
@@ -69,6 +70,8 @@ skrifa = "0.49"
 egui = "0.38.1"
 eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "persistence", "wgpu"] }
 rfd = { version = "0.18" }
+# The same for an iPad, which rfd does not know.
+robius-file-picker = "0.3"
 egui_kittest = { version = "0.38.1", features = ["eframe", "wgpu", "snapshot"] }
 wgpu = { version = "30", default-features = false, features = ["std", "wgsl"] }
 

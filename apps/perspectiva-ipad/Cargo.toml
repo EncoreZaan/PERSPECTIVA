@@ -1,0 +1,41 @@
+# PERSPECTIVA as an application of the iPad.
+#
+# A workspace of its own: it carries BIMCraft's engine, which takes a lot of time and memory to compile,
+# and nothing else here should wait for it. Without it (`--no-default-features`), BIMCraft, IFC and
+# Revit files are the only thing missing. See docs/IPAD.md.
+[package]
+name = "perspectiva-ipad"
+version = "0.4.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+
+[workspace]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[features]
+default = ["engine"]
+# Reads BIMCraft projects, IFC and Revit files.
+engine = ["dep:perspectiva-bimc"]
+
+[target.'cfg(target_os = "ios")'.dependencies]
+# As in the workspace of the rest.
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "persistence", "wgpu"] }
+perspectiva-bimc = { path = "../../converters/bimc", optional = true }
+perspectiva-platform = { path = "../../crates/perspectiva-platform" }
+perspectiva-project = { path = "../../crates/perspectiva-project" }
+perspectiva-ui = { path = "../../crates/perspectiva-ui" }
+
+[patch.crates-io]
+ring = { path = "../../converters/ring" }
+
+[profile.release]
+lto = "thin"
+strip = true
