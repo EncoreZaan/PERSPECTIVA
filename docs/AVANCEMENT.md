@@ -1,6 +1,6 @@
 # Avancement
 
-État au 30 décembre 2026 : version 0.5.0. Ce document suffit pour reprendre le projet sans l'historique des discussions. À mettre à jour à chaque chantier fini.
+État au 30 décembre 2026 : version 0.5.0, publiée pour Windows, Mac, Linux et iPad. Ce document suffit pour reprendre le projet sans l'historique des discussions. À mettre à jour à chaque chantier fini.
 
 ## En une phrase
 
