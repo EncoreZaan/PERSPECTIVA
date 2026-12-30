@@ -618,6 +618,11 @@ impl Tools {
                     r.request_focus();
                     return false;
                 }
+                // The key that ends it is only known to have at the next frame, which on a tablet nothing
+                // else brings.
+                if ui.input(|i| !i.events.is_empty()) {
+                    ui.ctx().request_repaint();
+                }
                 r.lost_focus()
             });
             if done.inner

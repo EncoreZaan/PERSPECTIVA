@@ -54,6 +54,10 @@ if command -v idb > /dev/null; then
   touch 203,56 263,289
   sleep 5
   look saving
+  # Save, in the window of the iPad.
+  touch 866,400
+  sleep 3
+  look saved
 fi
 # Lying down, as the menu of the simulator does it. Not all computers let a script press its keys.
 start landscape
