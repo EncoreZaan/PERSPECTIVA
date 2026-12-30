@@ -33,7 +33,7 @@ Clients : `claude-code`, `claude-desktop`, `antigravity`, `opencode`, `codex`, `
 | Vues et caméras | `list_views` `place_camera` `frame_room` `orient_view` `duplicate_view` `open_view` `rename_view` `remove_view` |
 | Modèle fait ici | `set_volume` `list_objects` `add_objects` `update_object` `duplicate_object` `remove_objects` `add_openings` `update_opening` `remove_opening` `set_visibility` |
 | Observateur | `compose_view` `set_observer` `move_observer` `look_at` |
-| Dessin | `set_construction` `set_line_style` `set_light` `set_sheet` |
+| Dessin | `cut_view` `update_cut` `set_construction` `set_line_style` `set_light` `set_sheet` |
 | Par-dessus | `list_corners` `add_dimensions` `add_notes` `add_circles` `draw_stroke` `erase` `list_annotations` `remove_annotation` `clear_annotations` |
 | Résultat | `render_drawing` `drawing_report` `hand_drawing_guide` `project_points` `vanishing_point` `export_drawing` `export_all_views` |
 

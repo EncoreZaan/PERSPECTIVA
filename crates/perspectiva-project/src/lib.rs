@@ -15,6 +15,7 @@ mod live;
 mod maquette;
 mod mirror;
 mod model;
+mod section;
 mod session;
 
 pub use cameras::Reading;
@@ -44,6 +45,7 @@ pub use perspectiva_import::{
 pub use perspectiva_programs::{
     Attendant, Extension, Folders, LinkError, Placed, Startup, be_attendant, be_present, is_present,
 };
+pub use section::Section;
 pub use session::{Session, SharedSession, lock, share};
 
 use perspectiva_camera::CameraError;

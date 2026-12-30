@@ -105,7 +105,7 @@ fn every_tool_is_described() {
         .as_array()
         .unwrap()
         .clone();
-    assert!(tools.len() >= 59, "{}", tools.len());
+    assert!(tools.len() >= 61, "{}", tools.len());
     for t in &tools {
         assert!(t["description"].as_str().unwrap().len() > 20, "{}", t["name"]);
         assert_eq!(t["inputSchema"]["type"], "object", "{}", t["name"]);
@@ -424,7 +424,7 @@ fn an_ai_can_light_measure_write_and_retouch() {
         json!({ "level": "complete", "strength": 0.4, "palette": "graphite" }),
     );
     let layers = all["layers"].as_object().unwrap();
-    assert_eq!(layers.len(), 33);
+    assert_eq!(layers.len(), 38);
     assert!(layers.values().all(|l| l["shown"] == true));
     let fewer = c.call(
         "set_construction",
@@ -489,6 +489,34 @@ fn an_ai_can_light_measure_write_and_retouch() {
         ),
         (1, 1, 2)
     );
+    let one = c.call(
+        "set_construction",
+        json!({ "level": "simplified", "objects": ["table"] }),
+    );
+    assert_eq!(one["only_objects"], json!(["table"]));
+    assert_eq!(one["layers"]["object_heights"]["shown"], json!(true));
+    let none = c.call("set_construction", json!({ "objects": [] }));
+    assert_eq!(none["only_objects"], Value::Null);
+    assert!(
+        c.refusal("set_construction", json!({ "objects": ["nothing"] }))
+            .contains("nothing")
+    );
+
+    let cut = c.call(
+        "cut_view",
+        json!({ "along": [[0.0, 1.0], [5.0, 1.0]], "height": 2.0 }),
+    );
+    assert_eq!(count(&cut["cuts"]), 2);
+    let moved = c.call("update_cut", json!({ "index": 0, "slide": 0.5, "turn": true }));
+    assert_eq!(moved["cuts"][0]["through"][1], json!(1.5));
+    assert_eq!(moved["cuts"][0]["kept"][1], json!(-1.0));
+    c.call("update_cut", json!({ "index": 0, "remove": true }));
+    assert_eq!(count(&c.call("cut_view", json!({}))["cuts"]), 1);
+    assert!(
+        c.refusal("update_cut", json!({ "index": 1 }))
+            .contains("cut_view")
+    );
+
     let left = c.call("remove_annotation", json!({ "kind": "retouches", "index": 1 }));
     assert_eq!(count(&left["retouches"]), 1);
     assert!(

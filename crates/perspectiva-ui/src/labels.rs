@@ -46,6 +46,7 @@ pub fn group(g: Group) -> &'static str {
         Group::Shadows => "Ombres",
         Group::References => "Repères",
         Group::Vanishing => "Fuyantes",
+        Group::Objects => "Construction des objets",
         Group::Measures => "Mesures et quadrillages",
         Group::Plan => "Construction depuis le plan",
         Group::Shapes => "Cercles et diagonales",

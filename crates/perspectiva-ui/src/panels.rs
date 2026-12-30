@@ -70,6 +70,8 @@ pub struct Chosen<'a> {
     pub layer: &'a mut Option<Layer>,
     /// The light put out, to light it again as it was.
     pub light: &'a mut Option<LightSetup>,
+    /// Set when a line to cut along is to be drawn on the plan.
+    pub cutting: &'a mut bool,
 }
 
 /// Everything about the view and its drawing. `room` tells whether a room is drawn, rather than a
@@ -81,7 +83,12 @@ pub fn settings(
     room: bool,
     steps: impl FnOnce() -> Vec<Step>,
 ) {
-    let Chosen { view, layer, light } = chosen;
+    let Chosen {
+        view,
+        layer,
+        light,
+        cutting,
+    } = chosen;
     ScrollArea::vertical()
         .id_salt("settings")
         .auto_shrink(false)
@@ -90,6 +97,7 @@ pub fn settings(
             section(ui, "Traits de construction", true, |ui| {
                 layers::show(ui, d, layer)
             });
+            section(ui, "Coupes", false, |ui| cuts(ui, d, cutting));
             section(ui, "Lumière et ombres", false, |ui| layers::light(ui, d, light));
             section(ui, "Réglages fins", false, |ui| observer(ui, d));
             section(ui, "Feuille", false, |ui| sheet(ui, d));
@@ -211,6 +219,62 @@ fn compose(ui: &mut Ui, d: &mut Document, view: &mut ViewRequest, room: bool) {
             view.inside = false;
             d.compose(*view);
         }
+    }
+}
+
+/// The planes the view is cut open by.
+fn cuts(ui: &mut Ui, d: &mut Document, cutting: &mut bool) {
+    ui.horizontal_wrapped(|ui| {
+        *cutting = ui
+            .button("Le long d'une ligne")
+            .on_hover_text("Touchez deux points sur le plan : ce qui est devant la ligne disparaît")
+            .clicked();
+        if ui
+            .button("À une hauteur")
+            .on_hover_text("Enlève ce qui est au-dessus, comme sur un plan")
+            .clicked()
+        {
+            d.cut_at_height(d.observer.floor + 1.2);
+        }
+    });
+    let eye = d.observer.eye().extend(d.observer.floor + d.observer.eye_height);
+    let shown: Vec<usize> = d.cuts().map(|(i, _)| i).collect();
+    let mut gone = None;
+    for (rank, i) in shown.into_iter().enumerate() {
+        let Some(c) = d.sections.get_mut(i) else {
+            continue;
+        };
+        ui.push_id(i, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                if c.is_level() {
+                    let label = ui.label(format!("{}. À la hauteur", rank + 1)).id;
+                    ui.add(metres(&mut c.through[2], -60_000.0..=60_000.0))
+                        .labelled_by(label);
+                } else if let Some(plane) = c.plane() {
+                    let label = ui.label(format!("{}. À", rank + 1)).id;
+                    let before = -plane.signed_distance(eye);
+                    let mut far = before;
+                    ui.add(metres(&mut far, -60_000.0..=60_000.0)).labelled_by(label);
+                    ui.label("de l'œil");
+                    if far != before {
+                        c.slide(far - before);
+                    }
+                }
+                if ui
+                    .button("Inverser")
+                    .on_hover_text("Garde l'autre côté")
+                    .clicked()
+                {
+                    c.turn();
+                }
+                if ui.button("Retirer").clicked() {
+                    gone = Some(i);
+                }
+            });
+        });
+    }
+    if let Some(i) = gone {
+        d.sections.remove(i);
     }
 }
 
@@ -423,6 +487,7 @@ fn parts(ui: &mut Ui, d: &mut Document, world: &Scene, selected: &mut Option<Str
         } else if ui.button("Masquer cet objet").clicked() {
             d.hidden.insert(o.id.clone());
         }
+        layers::alone(ui, d, &o.id);
     } else {
         ui.label("Touchez un objet dans la vue 3D pour le masquer.");
     }
@@ -508,6 +573,7 @@ fn objects(ui: &mut Ui, d: &mut Document, scene: &Scene, selected: &mut Option<S
         });
     }
     let Some(id) = selected.clone() else { return };
+    layers::alone(ui, d, &id);
     let Some(index) = d.model.items.iter().position(|i| i.id == id) else {
         return;
     };

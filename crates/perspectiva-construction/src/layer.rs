@@ -28,8 +28,18 @@ pub enum Layer {
     ProjectionGuides,
     /// Diagonals and middles of the volume's faces.
     FaceDiagonals,
-    /// Visible level edges of every object, carried on to their vanishing points.
+    /// Diagonals and middles of the boxes around the objects.
+    ObjectDiagonals,
+    /// Every edge of every object, carried on to its vanishing point.
     ObjectVanishing,
+    /// Where each object stands, from lengths marked on the ground line.
+    ObjectMeasures,
+    /// Heights of each object, brought along the walls from the upright where they read true.
+    ObjectHeights,
+    /// The plan of each object on the floor, and the uprights that raise it.
+    ObjectFootprints,
+    /// The box each object is drawn in.
+    ObjectBoxes,
     /// Slopes (roofs, stairs, ramps) carried on to their vanishing points, and their vanishing lines.
     Slopes,
     /// Edges of the volume carried on to their vanishing points.
@@ -85,6 +95,8 @@ pub enum Group {
     References,
     /// Lines running to vanishing points.
     Vanishing,
+    /// How each object is set up: its place, its box, its heights, its edges.
+    Objects,
     /// Grids, scales, distance and measuring points.
     Measures,
     /// Construction from the plan: eye folded, sight lines.
@@ -95,11 +107,12 @@ pub enum Group {
 }
 
 impl Group {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Drawing,
         Self::Shadows,
         Self::References,
         Self::Vanishing,
+        Self::Objects,
         Self::Measures,
         Self::Plan,
         Self::Shapes,
@@ -171,7 +184,7 @@ struct Facts {
 }
 
 impl Layer {
-    pub const ALL: [Self; 33] = [
+    pub const ALL: [Self; 38] = [
         Self::Shade,
         Self::CastShadow,
         Self::FloorGrid,
@@ -183,7 +196,12 @@ impl Layer {
         Self::Measuring,
         Self::ProjectionGuides,
         Self::FaceDiagonals,
+        Self::ObjectDiagonals,
         Self::ObjectVanishing,
+        Self::ObjectMeasures,
+        Self::ObjectHeights,
+        Self::ObjectFootprints,
+        Self::ObjectBoxes,
         Self::Slopes,
         Self::VanishingLines,
         Self::VerticalGuides,
@@ -234,7 +252,13 @@ impl Layer {
             Self::VisionCone => facts("vision_cone", G::References, Complete, ([140, 90, 190], 0.18, 0.60, 0.35, FINE)),
 
             Self::VanishingLines => facts("vanishing_lines", G::Vanishing, Intermediate, ([215, 50, 45], 0.15, 0.90, 0.45, None)),
-            Self::ObjectVanishing => facts("object_vanishing", G::Vanishing, Complete, ([215, 90, 80], 0.10, 0.35, 0.15, None)),
+            Self::ObjectVanishing => facts("object_vanishing", G::Objects, Complete, ([215, 90, 80], 0.11, 0.50, 0.22, None)),
+            Self::ObjectBoxes => facts("object_boxes", G::Objects, Complete, ([225, 110, 20], 0.22, 0.95, 0.60, None)),
+            Self::ObjectFootprints => facts("object_footprints", G::Objects, Complete, ([120, 85, 45], 0.18, 0.90, 0.50, FINE)),
+            Self::ObjectHeights => facts("object_heights", G::Objects, Complete, ([30, 130, 70], 0.15, 0.80, 0.40, None)),
+            Self::ObjectMeasures => facts("object_measures", G::Objects, Complete, ([40, 150, 140], 0.15, 0.75, 0.35, None)),
+            Self::ObjectDiagonals => facts("object_diagonals", G::Objects, Complete, ([150, 120, 200], 0.13, 0.65, 0.28, FINE)),
+
             Self::Slopes => facts("slopes", G::Vanishing, Complete, ([190, 40, 140], 0.15, 0.75, 0.40, None)),
 
             Self::FloorGrid => facts("floor_grid", G::Measures, Intermediate, ([185, 185, 185], 0.13, 1.0, 0.30, None)),

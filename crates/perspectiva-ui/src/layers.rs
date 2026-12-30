@@ -41,6 +41,17 @@ pub fn show(ui: &mut Ui, d: &mut Document, selected: &mut Option<Layer>) {
         let label = ui.label("Maille du quadrillage").id;
         ui.add(metres(&mut d.grid, 0.1..=10.0)).labelled_by(label);
     });
+    if let Some(count) = d.constructed.as_ref().map(|c| c.len()) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(match count {
+                1 => "Un seul objet est construit.".to_owned(),
+                _ => format!("{count} objets sont construits."),
+            });
+            if ui.button("Tous les objets").clicked() {
+                d.construct_only(None);
+            }
+        });
+    }
     ui.add_space(4.0);
     // What was just touched on the drawing shows where it is set.
     let id = ui.make_persistent_id("layer-shown");
@@ -52,6 +63,25 @@ pub fn show(ui: &mut Ui, d: &mut Document, selected: &mut Option<Layer>) {
     }
     if !d.styles.0.is_empty() && ui.button("Rétablir tous les styles").clicked() {
         d.styles.0.clear();
+    }
+}
+
+/// Asks for the construction of one object without that of the others.
+pub fn alone(ui: &mut Ui, d: &mut Document, id: &str) {
+    let only = d
+        .constructed
+        .as_ref()
+        .is_some_and(|c| c.len() == 1 && c.contains(id));
+    if only {
+        if ui.button("Construire tous les objets").clicked() {
+            d.construct_only(None);
+        }
+    } else if ui
+        .button("Construire cet objet seul")
+        .on_hover_text("Montre comment il a été dessiné, sans les traits de construction des autres objets")
+        .clicked()
+    {
+        d.construct_only(Some([id.to_owned()].into()));
     }
 }
 

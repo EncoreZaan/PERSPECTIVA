@@ -17,18 +17,18 @@ PERSPECTIVA transforme une maquette d'architecture en dessin de perspective exac
 | Lien avec BIMCraft et SketchCraft | [LINKS](LINKS.md) |
 | Montrer sur un iPad | [IPAD](IPAD.md) |
 | Outils pour les IA | [MCP](MCP.md) |
-| Format des projets, `SCHEMA` 4 | [FILE_FORMAT](FILE_FORMAT.md) |
+| Format des projets, `SCHEMA` 5 | [FILE_FORMAT](FILE_FORMAT.md) |
 
 ## Fait
 
 | Chantier | Contenu |
 | --- | --- |
-| Moteur | perspectives à 1, 2 et 3 points, parties cachées, ombres, cercles, 33 calques de construction |
+| Moteur | perspectives à 1, 2 et 3 points, parties cachées, ombres, cercles, 38 calques de construction, chaque objet construit à part |
 | Maquettes | BIMCraft, SketchUp, SketchCraft, OBJ, GLB ; IFC et Revit par BIMCraft, sur ordinateur |
 | Caméras | placées sur le plan comme dans Revit, de face, à 45° ou libres, hauteur d'œil réglable, vues multiples |
 | Par-dessus le dessin | cotes, textes, crayon, ligne, cercle, gomme |
 | Sorties | PDF, SVG, DXF, PNG à l'échelle, une vue ou toutes |
-| IA | 59 outils MCP, seuls ou dans la fenêtre ouverte (port 7979) |
+| IA | 61 outils MCP, seuls ou dans la fenêtre ouverte (port 7979) |
 | Diffusion | web hors ligne, installateur Windows, vérifications automatiques à chaque `push` |
 | 0.3.0 : BIMCraft et SketchCraft | extensions officielles dans les deux, projet ouvert suivi en direct, caméras devenues vues, dessin posé sur une feuille |
 | 0.4.0 : à la demande | PERSPECTIVA s'ouvre quand un bouton de BIMCraft ou SketchCraft le demande ; feuilles gardées à jour. Deux cases à cocher |
@@ -41,6 +41,9 @@ PERSPECTIVA transforme une maquette d'architecture en dessin de perspective exac
 | Grands dessins | 13 000 traits dans BIMCraft, 40 000 dans SketchCraft, traits réunis bout à bout ([LINKS](LINKS.md)) | dessin complet d'une maquette de 949 objets dans une vraie fenêtre BIMCraft, 16 s, remplacé en 15 s ; 384 objets dans SketchCraft, 0,7 s |
 | Verre de SketchUp | reconnu par la transparence ou le nom de sa matière ([IMPORT_PIPELINE](IMPORT_PIPELINE.md)) | deux fichiers écrits par le moteur de SketchUp, 2017 et 2021 ; 117 fichiers d'essai sur 137 lus, une villa de 1 006 objets |
 | Montrer sur un iPad | l'ordinateur donne la page et le projet sur le Wi-Fi, avec un code ; l'iPad suit en direct ([IPAD](IPAD.md)) | par l'adresse du Wi-Fi, avec WebKit, le moteur de Safari, réglé comme un iPad Pro : affichage, changement reçu, vues gardées une fois touché, retour, coupure. **Pas sur un vrai iPad** |
+| Construction de chaque objet | mise en place mesurée, empreinte au sol, hauteurs reportées, boîte, diagonales, fuyantes de toutes les arêtes ; tous les objets ou un seul ([CONSTRUCTION](CONSTRUCTION.md)) | la construction refaite à la règle dans les essais ; images de la pièce modèle, d'une maison et d'une villa de 1 006 objets, 28 000 traits en 40 ms |
+| Coupes libres | bouton « Couper » du plan, ou « Coupes » dans les réglages : le long d'une ligne ou à une hauteur ; murs coupés pleins ([GEOMETRY](GEOMETRY.md)) | 60 coupes au hasard contre un autre calcul ; dans la fenêtre, sur une maison |
+| Mac et Linux | l'application se fabrique sur GitHub avec celle de Windows, à chaque étiquette `v…` | ouverte sur un Mac et un Linux de GitHub, fenêtre photographiée. **Pas encore publiée** ; sur Mac elle n'est pas signée : au premier lancement, macOS la refuse, il faut l'autoriser dans Réglages, Confidentialité et sécurité, « Ouvrir quand même » |
 | Textes inclinés | tracés en lettres dans SketchCraft | deux cotes inclinées dans SketchCraft, regardées |
 
 **Essayé pour la 0.4.0**, sur Windows : demande écrite dans un modèle par le moteur de SketchCraft, puis dans une vraie fenêtre BIMCraft ; PERSPECTIVA s'ouvre et pose le dessin en 2 à 3 secondes ; caméra déplacée dans BIMCraft ou SketchCraft, feuille refaite seule 12 à 13 secondes après. **Pas essayé** : le redémarrage de Windows, le relais du veilleur à une nouvelle version pendant une installation.
@@ -59,9 +62,8 @@ Rien n'est bloquant. Dans l'ordre d'utilité :
 4. **Relier les IA voulues** au MCP : `perspectiva-mcp config` donne le réglage de chacune, rien n'est écrit tout seul.
 5. Signer le programme d'installation (certificat payant) pour supprimer l'avertissement de Windows.
 6. Proposer les extensions aux catalogues de BIMCraft et SketchCraft : à décider, rien n'a été envoyé.
-7. Coupes libres.
+7. **Planches de construction** (demandé le 30 décembre 2026, en cours) : pour chaque vue, le plan avec l'observateur et les rayons, puis chaque étape et chaque objet dans l'ordre ; à l'écran et en PDF.
 8. Pédagogie : construction pas à pas animée, exercices, points de vue proposés.
-9. Versions Mac et Linux prêtes à l'emploi : seul le web les sert aujourd'hui.
 
 ## Limites connues
 

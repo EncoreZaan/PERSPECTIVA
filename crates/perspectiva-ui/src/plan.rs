@@ -1,11 +1,12 @@
 use egui::{Align2, Color32, CursorIcon, FontId, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2};
 use perspectiva_geometry::{Point2, UprightBox};
-use perspectiva_project::{Document, Observer};
+use perspectiva_project::{Document, Observer, Section};
 use perspectiva_scene::Plan;
 
 const CAMERA: Color32 = Color32::from_rgb(210, 50, 40);
 const OTHERS: Color32 = Color32::from_rgb(110, 120, 135);
 const ROOM: Color32 = Color32::from_rgb(60, 120, 200);
+const CUT: Color32 = Color32::from_rgb(190, 95, 0);
 /// How near a finger has to be to take a handle, points.
 const REACH: f32 = 20.0;
 
@@ -18,12 +19,16 @@ pub enum Tool {
     Camera(Option<Point2>),
     /// Frames the room clicked.
     Room,
+    /// Cuts the building open along a line, given by its two ends. Holds the first once given.
+    Cut(Option<Point2>),
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Handle {
     Eye,
     Target,
+    /// A cut, by its rank in the project.
+    Cut(usize),
 }
 
 pub enum Change {
@@ -33,6 +38,9 @@ pub enum Change {
     Move(Point2, Point2),
     Frame(Point2),
     Open(String),
+    Cut(Point2, Point2),
+    /// A cut to bring to a point.
+    Slide(usize, Point2),
 }
 
 /// The plan of a storey, with the cameras on it.
@@ -100,7 +108,7 @@ impl PlanView {
         let pointer = response.interact_pointer_pos().or(response.hover_pos());
         let change = match self.tool {
             Tool::Look => self.move_handles(ui, &response, &map, d),
-            Tool::Camera(from) => self.place(ui, &response, &map, from, d),
+            Tool::Camera(from) | Tool::Cut(from) => self.place(ui, &response, &map, from, d),
             Tool::Room => {
                 ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
                 pointer.filter(|_| response.clicked()).map(|p| {
@@ -134,6 +142,9 @@ impl PlanView {
                 OTHERS,
             );
         }
+        for (_, c) in d.cuts() {
+            cut(&painter, &map, c, CUT);
+        }
         let placing = matches!(self.tool, Tool::Camera(_));
         active(&painter, &map, o, !placing);
         if let (Tool::Camera(Some(from)), Some(p)) = (self.tool, pointer) {
@@ -142,11 +153,20 @@ impl PlanView {
             next.aim(from, d.aligned(from, map.point(p)));
             active(&painter, &map, &next, true);
         }
+        if let (Tool::Cut(Some(from)), Some(p)) = (self.tool, pointer) {
+            let to = d.aligned(from, map.point(p));
+            if let Ok(c) = d.section_along(from, to) {
+                cut(&painter, &map, &c, CUT.gamma_multiply(0.6));
+            }
+            painter.line_segment([map.at(from), map.at(to)], Stroke::new(2.5, CUT));
+        }
         let hint = match self.tool {
             Tool::Look => None,
             Tool::Camera(None) => Some("Touchez l'endroit où se tient l'observateur"),
             Tool::Camera(Some(_)) => Some("Touchez maintenant ce qu'il regarde"),
             Tool::Room => Some("Touchez la pièce à cadrer"),
+            Tool::Cut(None) => Some("Touchez un point de la ligne de coupe"),
+            Tool::Cut(Some(_)) => Some("Touchez un autre point de la ligne"),
         };
         if let Some(text) = hint {
             let at = view.center_top() + Vec2::new(0.0, 12.0);
@@ -205,6 +225,16 @@ impl PlanView {
                 .filter(|(_, far)| *far < REACH)
                 .min_by(|a, b| a.1.total_cmp(&b.1))
                 .map(|(h, _)| h)
+                .or_else(|| {
+                    let at = map.point(p);
+                    let reach = f64::from(REACH) / 2.0 / map.k;
+                    let near = |c: &Section| {
+                        c.plane()
+                            .is_some_and(|q| q.signed_distance(at.extend(0.0)).abs() < reach)
+                    };
+                    let mut cuts = d.cuts().filter(|(_, c)| !c.is_level());
+                    cuts.find(|(_, c)| near(c)).map(|(i, _)| Handle::Cut(i))
+                })
         };
         if response.drag_started()
             && let Some(p) = ui.input(|i| i.pointer.press_origin())
@@ -232,10 +262,11 @@ impl PlanView {
         match self.grabbed? {
             Handle::Eye => Some(Change::Move(map.point(p), target)),
             Handle::Target => Some(Change::Move(eye, d.aligned(eye, map.point(p)))),
+            Handle::Cut(i) => Some(Change::Slide(i, map.point(p))),
         }
     }
 
-    /// Two clicks, or one stroke from the eye to the target.
+    /// Two clicks, or one stroke from the eye to the target, or from an end of a cut to the other.
     fn place(
         &mut self,
         ui: &Ui,
@@ -247,13 +278,21 @@ impl PlanView {
         ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
         let p = response.interact_pointer_pos()?;
         let origin = ui.input(|i| i.pointer.press_origin()).unwrap_or(p);
+        let cutting = matches!(self.tool, Tool::Cut(_));
+        let started = |at| {
+            if cutting {
+                Tool::Cut(Some(at))
+            } else {
+                Tool::Camera(Some(at))
+            }
+        };
         if response.drag_started() && from.is_none() {
-            self.tool = Tool::Camera(Some(map.point(origin)));
+            self.tool = started(map.point(origin));
             return None;
         }
         let from = match from {
             None if response.clicked() => {
-                self.tool = Tool::Camera(Some(map.point(p)));
+                self.tool = started(map.point(p));
                 return None;
             }
             None => return None,
@@ -262,7 +301,12 @@ impl PlanView {
         let far = map.at(from).distance(p) > 12.0;
         if far && (response.clicked() || response.drag_stopped()) {
             self.tool = Tool::Look;
-            return Some(Change::Place(from, d.aligned(from, map.point(p))));
+            let to = d.aligned(from, map.point(p));
+            return Some(if cutting {
+                Change::Cut(from, to)
+            } else {
+                Change::Place(from, to)
+            });
         }
         None
     }
@@ -309,6 +353,30 @@ fn active(painter: &egui::Painter, map: &Map, o: &Observer, whole: bool) {
         painter.circle(at, 7.0, Color32::WHITE, Stroke::new(2.0, color));
         painter.circle(t, 7.0, Color32::WHITE, Stroke::new(2.0, color));
         painter.circle_filled(t, 2.5, color);
+    }
+}
+
+/// A standing cut, all across the plan, with arrows towards what is kept.
+fn cut(painter: &egui::Painter, map: &Map, c: &Section, color: Color32) {
+    let kept = Vec2::new(c.kept[0] as f32, -c.kept[1] as f32);
+    if c.is_level() || kept.length() < 1e-6 {
+        return;
+    }
+    let kept = kept.normalized();
+    let along = kept.rot90();
+    let through = map.at(Point2::new(c.through[0], c.through[1]));
+    // The point of the line nearest to the middle, from where it goes out of sight both ways.
+    let from = through + along * (map.view.center() - through).dot(along);
+    let reach = map.view.size().length();
+    painter.extend(Shape::dashed_line(
+        &[from - along * reach, from + along * reach],
+        Stroke::new(2.0, color),
+        12.0,
+        5.0,
+    ));
+    let side = 0.3 * map.view.size().min_elem();
+    for at in [from - along * side, from + along * side] {
+        painter.arrow(at, kept * 22.0, Stroke::new(2.0, color));
     }
 }
 

@@ -10,6 +10,7 @@ mod annotate;
 mod build;
 mod layer;
 mod names;
+mod objects;
 mod shadows;
 mod shapes;
 mod station;

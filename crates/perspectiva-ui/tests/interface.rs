@@ -274,7 +274,18 @@ fn every_kind_of_line_is_set_on_its_own() {
     assert!(d().shows(Layer::Horizon));
     h.get_by_label("Fuyantes").click();
     h.run_steps(3);
-    assert!(d().shows(Layer::ObjectVanishing));
+    assert!(d().shows(Layer::VanishingLines) && d().shows(Layer::ObjectVanishing));
+
+    // How one piece of furniture is set up, without the others.
+    h.get_by_label("Table basse").click();
+    h.run_steps(3);
+    h.get_by_label("Construire cet objet seul").click();
+    h.run_steps(3);
+    assert_eq!(d().constructed, Some(["table".to_owned()].into()));
+    look(&mut h, "layers-table");
+    h.get_by_label("Tous les objets").click();
+    h.run_steps(3);
+    assert_eq!(d().constructed, None);
 
     h.get_by_label("Crayon noir").click();
     h.run_steps(3);
@@ -507,4 +518,40 @@ fn a_tablet_is_invited_from_the_menu_of_the_project() {
     h.run_steps(3);
     assert!(share.invitation().is_none());
     assert!(h.query_by_label("Montré sur le Wi-Fi").is_none());
+}
+
+#[test]
+fn a_building_is_cut_open_along_a_line_of_the_plan() {
+    let _alone = alone();
+    let (mut h, session) = show(house(), [1440.0, 1000.0]);
+    let d = || lock(&session).document().clone();
+    let whole = d().drawing().unwrap();
+    h.get_by_label("Couper").click();
+    h.run_steps(2);
+    // Across the view, a little askew: it is drawn straight.
+    stroke(&mut h, egui::pos2(290.0, 520.0), egui::pos2(620.0, 523.0));
+    assert_eq!(d().sections.len(), 1);
+    assert!(!is_on(&h, "Couper"));
+    let c = d().sections[0].clone();
+    assert!(c.kept[0].abs() < 1e-9 && c.kept[1].abs() > 0.99, "{c:?}");
+    assert_ne!(d().drawing().unwrap(), whole);
+    look(&mut h, "cut");
+
+    // It is taken by the hand and moved.
+    stroke(&mut h, egui::pos2(300.0, 521.0), egui::pos2(300.0, 480.0));
+    let moved = d().sections[0].through[1] - c.through[1];
+    assert!(moved > 0.2, "{moved}");
+
+    h.get_by_label("Coupes").click();
+    h.run_steps(10);
+    h.get_by_label("À une hauteur").click();
+    h.run_steps(3);
+    assert_eq!(d().sections.len(), 2);
+    look(&mut h, "cuts");
+    h.get_all_by_label("Retirer").next().unwrap().click();
+    h.run_steps(3);
+    assert!(d().sections.len() == 1 && d().sections[0].is_level());
+    h.get_by_label("Annuler").click();
+    h.run_steps(3);
+    assert_eq!(d().sections.len(), 2);
 }

@@ -1,6 +1,8 @@
 //! The normalised scene every source of models is converted to: geometry plus, when known, what
 //! each object is. World coordinates: Z up, metres.
 
+mod caps;
+mod enclose;
 mod features;
 mod mesh;
 mod plan;
@@ -124,6 +126,8 @@ pub struct Scene {
     pub interior: bool,
     /// Where the scene was cut open: segments, and the object each belongs to.
     pub section: Vec<(usize, [Point3; 2])>,
+    /// The faces cutting gave to the solids. They only hide what is behind them.
+    pub caps: Vec<(usize, [Point3; 3])>,
 }
 
 impl Scene {
@@ -133,7 +137,14 @@ impl Scene {
             volume,
             interior: false,
             section: Vec::new(),
+            caps: Vec::new(),
         }
+    }
+
+    /// The faces of the cut of the objects shown.
+    pub fn shown_caps(&self) -> impl Iterator<Item = [Point3; 3]> + '_ {
+        let shown = |i: usize| self.objects.get(i).is_some_and(|o| o.visible);
+        self.caps.iter().filter(move |c| shown(c.0)).map(|c| c.1)
     }
 
     pub fn visible(&self) -> impl Iterator<Item = (usize, &Object)> {
@@ -210,6 +221,9 @@ impl Scene {
             };
         }
         for p in out.section.iter_mut().flat_map(|(_, s)| s) {
+            *p = m.transform_point3(*p);
+        }
+        for p in out.caps.iter_mut().flat_map(|(_, t)| t) {
             *p = m.transform_point3(*p);
         }
         out.volume.origin = m.transform_point3(self.volume.origin);

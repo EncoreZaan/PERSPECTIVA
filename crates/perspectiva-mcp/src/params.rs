@@ -367,6 +367,9 @@ pub struct SetConstruction {
     pub layers: BTreeMap<Layer, bool>,
     /// Show this one kind of construction alone with the drawing itself: to explain it, for instance.
     pub only: Option<Layer>,
+    /// Draw how these objects alone are set up (box, plan on the floor, heights, vanishing lines), by
+    /// their ids from list_objects. An empty list: every object again.
+    pub objects: Option<Vec<String>>,
     /// Forget the layers turned on or off before. False by default.
     #[serde(default)]
     pub reset_layers: bool,
@@ -390,6 +393,29 @@ pub struct SetLight {
     /// In a room, let the sun in from above and through the walls cut away. Otherwise it only enters
     /// by the windows.
     pub open: Option<bool>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct CutView {
+    /// Two points of the plan, metres: the building is cut along their line, from floor to roof, and
+    /// what is on the observer's side of it goes.
+    pub along: Option<[[f64; 2]; 2]>,
+    /// Or a height, metres: what is above goes, as in a plan.
+    pub height: Option<f64>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct UpdateCut {
+    /// As cut_view gives it.
+    pub index: usize,
+    /// Moves it by this much towards the part it keeps, metres.
+    pub slide: Option<f64>,
+    /// Keeps the other part.
+    #[serde(default)]
+    pub turn: bool,
+    /// Takes it away.
+    #[serde(default)]
+    pub remove: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]

@@ -10,7 +10,7 @@ Tout est calculé, rien n'est décoratif : une fuyante passe par son point de fu
 
 - **Windows** : [télécharger PERSPECTIVA-installation.exe](https://github.com/EncoreZaan/PERSPECTIVA/releases/latest/download/PERSPECTIVA-installation.exe), l'ouvrir, cliquer « Installer ». Sans droits d'administrateur. Le programme n'est pas signé : Windows peut demander une confirmation (« Informations complémentaires », puis « Exécuter quand même »).
 - **iPad** : ouvrir https://encorezaan.github.io/PERSPECTIVA/ dans Safari, puis Partager → Sur l'écran d'accueil. L'application s'ouvre ensuite sans réseau.
-- **Mac, Linux** : la même adresse, ou compiler (plus bas).
+- **Mac, Linux** : la même adresse, ou l'application, jointe aux versions à partir de la 0.5.0.
 
 Les projets restent sur l'appareil : rien n'est envoyé.
 
@@ -43,15 +43,15 @@ Le site se met à jour à chaque envoi sur `main`, si toutes les vérifications 
 - Caméras sur le plan, plusieurs vues par projet, murs de devant coupés.
 - Pièce paramétrique, portes, fenêtres, sept formes de mobilier ; cube d'étude.
 - Vues composées : frontale (pièce coupée ou observateur dedans), oblique (45° ou angle libre), plongeante.
-- Hauteur d'œil libre, champ de vision indépendant de l'orientation, décentrement, plan de coupe.
-- Parties cachées exactes. 33 calques, réglables un par un : visibilité, opacité, couleur, épaisseur, tirets ; force d'ensemble et palette « crayon noir ». Un trait touché sur le dessin se règle sur place.
+- Hauteur d'œil libre, champ de vision indépendant de l'orientation, décentrement. Coupes placées sur le plan ou à une hauteur : perspective coupée, murs pleins.
+- Parties cachées exactes. 38 calques, réglables un par un : visibilité, opacité, couleur, épaisseur, tirets ; force d'ensemble et palette « crayon noir ». Un trait touché sur le dessin se règle sur place.
 - Ombres propres et portées, au soleil ou à la lampe, avec leurs rayons.
 - Points de fuite des toits, rampes et escaliers ; cercles en perspective.
 - Cotes, textes, crayon, ligne, cercle et gomme par-dessus le dessin.
 - Export SVG, PDF, DXF et PNG à l'échelle du papier, d'une vue ou de toutes ; étapes cotées pour refaire le dessin à la main.
 - Annuler/rétablir, sauvegarde automatique, fichier de projet versionné (`.perspectiva`, maquette comprise).
 - Montré en direct sur un iPad du même Wi-Fi ([détail](docs/IPAD.md)).
-- 59 outils MCP pour Claude, Antigravity, OpenCode, Codex, Gemini CLI, Cursor, VS Code.
+- 61 outils MCP pour Claude, Antigravity, OpenCode, Codex, Gemini CLI, Cursor, VS Code.
 
 **Limites** : IFC et Revit passent par BIMCraft, sur ordinateur. Suite dans la [feuille de route](docs/ROADMAP.md).
 

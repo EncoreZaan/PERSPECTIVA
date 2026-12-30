@@ -48,3 +48,7 @@ Dans `perspectiva-scene`, module `survey`, à partir des triangles seuls :
 - **Liste des pièces** : la même recherche des deux côtés de chaque mur et sur une trame, les plus vastes d'abord ; couloirs, pièces en partie masquées et pièces sans sol modelé passent après.
 
 Quand l'œil est hors de la pièce, `Scene::cut` coupe les maillages par les plans des murs tournés vers lui, à leur nu intérieur. Les triangles sont vraiment coupés : le trait de coupe est leur intersection avec le plan.
+
+Les coupes libres sont les mêmes plans, placés par la personne (`Section`) : debout, le long d'une ligne du plan, ou de niveau, à une hauteur.
+
+Une maquette n'a que des surfaces : coupé, un mur serait ouvert et montrerait son intérieur. `Scene::caps` le bouche. Le contour laissé sur le plan est découpé en bandes entre les hauteurs de ses extrémités ; dans une bande, on est tour à tour dehors et dedans d'un segment au suivant. Une bande au nombre impair de segments est celle d'une surface qui n'enferme rien : elle reste ouverte. Les morceaux séparés d'un objet sont remplis chacun de leur côté. Ces faces cachent ce qui est derrière et ne tracent rien. Essai : 60 coupes au hasard comparées à des rayons lancés dans les solides.

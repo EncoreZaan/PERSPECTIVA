@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use perspectiva_construction::{Layer, Level, Note, Palette, Retouch, RetouchKind, Touched};
 use perspectiva_export::Format;
+use perspectiva_geometry::Point2;
 use perspectiva_import::{Camera, Sight};
 use perspectiva_project::*;
 
@@ -83,7 +84,7 @@ fn documents_survive_a_round_trip() {
 fn bad_files_are_refused() {
     let good = Document::new(Template::SimpleRoom).to_json().unwrap();
     assert!(matches!(Document::from_json("{}"), Err(ProjectError::Format(_))));
-    let newer = good.replacen("\"schema\": 4", "\"schema\": 99", 1);
+    let newer = good.replacen("\"schema\": 5", "\"schema\": 99", 1);
     assert!(matches!(
         Document::from_json(&newer),
         Err(ProjectError::Newer { found: 99, .. })
@@ -431,11 +432,113 @@ fn a_fixture_of_format_4_still_opens() {
     d.take_cameras(Program::Bimcraft, &[camera("a", 1.0), camera("b", 4.0)]);
     d.remove_view("view-3").unwrap();
     let text = include_str!("../../../fixtures/format-4/cameras.perspectiva.json");
+    assert_eq!(Document::from_json(text).unwrap(), d);
+}
+
+/// Written by format 5: see `fixtures_of_format_2_still_open`.
+#[test]
+fn a_fixture_of_format_5_still_opens() {
+    let mut d = dressed();
+    d.cut_along(Point2::new(0.0, 1.0), Point2::new(5.0, 1.0)).unwrap();
+    d.cut_at_height(2.25);
+    d.construct_only(Some(["table".to_owned()].into()));
     if let Some(to) = std::env::var_os("PERSPECTIVA_FIXTURE") {
         std::fs::write(to, d.to_json().unwrap() + "\n").unwrap();
     }
+    let text = include_str!("../../../fixtures/format-5/cuts.perspectiva.json");
     assert_eq!(Document::from_json(text).unwrap(), d);
     assert_eq!(d.to_json().unwrap(), text.trim_end());
+}
+
+#[test]
+fn a_view_is_cut_open_where_one_wants() {
+    let mut d = Document::new(Template::FurnishedRoom);
+    let nearest = |d: &Document| {
+        let scene = d.scene();
+        let seen = scene
+            .visible()
+            .flat_map(|(_, o)| o.mesh.positions.iter().map(|p| p.y));
+        seen.fold(f64::INFINITY, f64::min)
+    };
+    // The eye is south of the room, looking north: the south goes.
+    let whole = d.drawing().unwrap();
+    d.cut_along(Point2::new(0.0, 1.5), Point2::new(5.0, 1.5)).unwrap();
+    assert!((nearest(&d) - 1.5).abs() < 1e-9);
+    assert_ne!(d.drawing().unwrap(), whole);
+    // Drawn from the other end, the line keeps the same side.
+    let kept = d.sections[0].kept;
+    d.sections.clear();
+    d.cut_along(Point2::new(5.0, 1.5), Point2::new(0.0, 1.5)).unwrap();
+    assert_eq!(d.sections[0].kept, kept);
+    d.sections[0].slide(0.5);
+    assert!((nearest(&d) - 2.0).abs() < 1e-9);
+    d.sections[0].turn();
+    assert!(nearest(&d) < 0.01);
+
+    d.sections.clear();
+    d.cut_at_height(1.0);
+    assert!(d.sections[0].is_level() && d.sections[0].kept[2] < 0.0);
+    let top = d.scene().bounds().unwrap()[1].z;
+    assert!((top - 1.0).abs() < 1e-9, "{top}");
+
+    // A cut belongs to its view, is copied with it and goes with it.
+    let first = d.view.clone();
+    let copy = d.duplicate_view(None);
+    assert_eq!(d.sections.len(), 2);
+    d.remove_view(&copy).unwrap();
+    assert_eq!((d.sections.len(), d.sections[0].view.clone()), (1, first));
+    assert!(d.cut_along(Point2::ZERO, Point2::ZERO).is_err());
+    d.sections[0].kept = [0.0; 3];
+    assert!(d.check().is_err());
+}
+
+/// Cut through, a wall shows where it was cut and nothing of its inside.
+#[test]
+fn one_does_not_look_into_a_wall_cut_open() {
+    let mut d = Document::new(Template::Cube);
+    let block = |id: &str, position: [f64; 3], size: [f64; 3]| Item {
+        id: id.into(),
+        name: id.into(),
+        shape: Shape::Block,
+        position,
+        size,
+        rotation: 0.0,
+    };
+    // A wall running north, and a pipe in it; the volume is out of the way.
+    d.model.size = [0.2, 0.2, 0.2];
+    d.model.items = vec![
+        block("wall", [1.0, 2.0, 0.0], [0.6, 4.0, 2.5]),
+        block("pipe", [1.0, 3.0, 1.0], [0.2, 0.2, 0.2]),
+    ];
+    d.observer = Observer {
+        x: 1.0,
+        y: -4.0,
+        target: Some([1.0, 3.0]),
+        ..Document::new(Template::SimpleRoom).observer
+    };
+    d.cut_along(Point2::new(-3.0, 1.0), Point2::new(3.0, 1.0))
+        .unwrap();
+    let scene = d.scene();
+    let rank = |id: &str| scene.objects.iter().position(|o| o.id == id).unwrap();
+    let lines = |d: &Document, id: &str| {
+        let i = Some(rank(id));
+        d.drawing()
+            .unwrap()
+            .lines
+            .iter()
+            .filter(|l| {
+                l.object == i
+                    && (l.layer == Layer::PrimaryContours
+                        || l.layer == Layer::SecondaryContours
+                        || l.layer == Layer::Section)
+            })
+            .count()
+    };
+    assert_eq!(lines(&d, "pipe"), 0);
+    assert!(lines(&d, "wall") >= 4);
+    // Cut through the pipe too, one sees it.
+    d.sections[0].slide(2.0);
+    assert!(lines(&d, "pipe") >= 4);
 }
 
 #[test]

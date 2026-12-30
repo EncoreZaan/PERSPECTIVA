@@ -59,7 +59,7 @@ the camera of a building modeller) add views, orient_view turns them square or a
 With a room made here: new_project, set_volume, add_openings, add_objects, compose_view, render_drawing to look at the \
 result, set_construction, export_drawing. \
 Every kind of construction line is a layer with its own style: set_construction shows them by level, by group or \
-one by one, set_line_style sets colour, width, dashes and opacity. set_light draws shadows; add_dimensions, \
+one by one, set_line_style sets colour, width, dashes and opacity. cut_view cuts the building open; set_light draws shadows; add_dimensions, \
 add_notes, add_circles, draw_stroke and erase work over the drawing. Every change can be undone. When the window of the application is \
 connected, the person sees each change live.";
 
@@ -291,12 +291,21 @@ fn construction(d: &Document) -> Value {
         "level": d.level,
         "palette": d.palette,
         "strength": d.strength,
+        "only_objects": d.constructed,
         "grid": d.grid,
         "layers": layers,
     })
 }
 
 /// What was added by hand on the view drawn, each with its place in its list.
+fn cuts(d: &Document) -> Value {
+    let list: Vec<Value> = d
+        .cuts()
+        .map(|(index, c)| json!({ "index": index, "through": c.through, "kept": c.kept }))
+        .collect();
+    json!({ "cuts": list })
+}
+
 fn annotations(d: &Document) -> Value {
     fn here<T: serde::Serialize>(d: &Document, all: &[T], view: impl Fn(&T) -> &str) -> Vec<Value> {
         all.iter()
@@ -1153,6 +1162,13 @@ impl Server {
                 for (l, shown) in p.layers {
                     d.show_layer(l, shown);
                 }
+                if let Some(ids) = p.objects {
+                    let known = d.world().objects;
+                    if let Some(id) = ids.iter().find(|id| known.iter().all(|o| o.id != **id)) {
+                        return Err(ProjectError::Invalid(format!("there is no object {id}")));
+                    }
+                    d.construct_only((!ids.is_empty()).then(|| ids.into_iter().collect()));
+                }
                 set(&mut d.grid, p.grid);
                 set(&mut d.palette, p.palette);
                 set(&mut d.strength, p.strength);
@@ -1227,6 +1243,52 @@ impl Server {
                 Ok(())
             },
             |d| Ok(json!({ "light": d.light })),
+        )
+    }
+
+    #[tool(annotations(destructive_hint = false, open_world_hint = false))]
+    /// Cut the current view open, along a line of the plan or at a height: a perspective section. What
+    /// is cut through is outlined heavily. Several cuts add up. Without any field, lists them.
+    async fn cut_view(&self, Parameters(p): Parameters<CutView>) -> Outcome {
+        if p.along.is_none() && p.height.is_none() {
+            return answer(Ok(cuts(&self.document())));
+        }
+        self.change(
+            |d| {
+                if let Some([a, b]) = p.along {
+                    d.cut_along(Point2::from_array(a), Point2::from_array(b))?;
+                }
+                if let Some(h) = p.height {
+                    d.cut_at_height(h);
+                }
+                Ok(())
+            },
+            |d| Ok(cuts(d)),
+        )
+    }
+
+    #[tool(annotations(destructive_hint = false, open_world_hint = false))]
+    /// Move, turn round or take away a cut of the current view.
+    async fn update_cut(&self, Parameters(p): Parameters<UpdateCut>) -> Outcome {
+        self.change(
+            |d| {
+                let here = d.cuts().any(|(i, _)| i == p.index);
+                let Some(c) = d.sections.get_mut(p.index).filter(|_| here) else {
+                    return Err(ProjectError::Invalid(format!(
+                        "this view has no cut {}: cut_view lists them",
+                        p.index
+                    )));
+                };
+                c.slide(p.slide.unwrap_or(0.0));
+                if p.turn {
+                    c.turn();
+                }
+                if p.remove {
+                    d.sections.remove(p.index);
+                }
+                Ok(())
+            },
+            |d| Ok(cuts(d)),
         )
     }
 

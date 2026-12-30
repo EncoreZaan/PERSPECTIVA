@@ -1,5 +1,5 @@
 //! Draws the templates at every level, for a look: `cargo run --release -p perspectiva-project --example show -- <folder>`.
-use perspectiva_construction::{Level, Palette};
+use perspectiva_construction::{Group, Level, Palette};
 use perspectiva_export::{Fit, Format};
 use perspectiva_project::{Document, LightSetup, LightSource, PlacedCircle, Template, View, ViewRequest};
 use std::error::Error;
@@ -21,6 +21,22 @@ fn main() -> Result<(), Box<dyn Error>> {
             d.export(Format::Png, 150.0)?,
         )?;
         d.level = Level::Simplified;
+        // Each part of how objects are set up on its own, then one object with all of it.
+        let mut own = d.clone();
+        own.sheet.fit = Fit::Frame;
+        for l in Group::Objects.layers() {
+            own.layers = [(l, true)].into();
+            std::fs::write(
+                folder.join(format!("{name}-{}.png", l.key())),
+                own.export(Format::Png, 110.0)?,
+            )?;
+        }
+        own.layers = Group::Objects.layers().map(|l| (l, true)).collect();
+        own.constructed = Some(["table".to_owned()].into());
+        std::fs::write(
+            folder.join(format!("{name}-table.png")),
+            own.export(Format::Png, 150.0)?,
+        )?;
         d.sheet.fit = Fit::Frame;
         d.light = Some(d.default_light());
         d.palette = Palette::Graphite;

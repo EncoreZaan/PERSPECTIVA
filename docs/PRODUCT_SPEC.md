@@ -43,4 +43,4 @@ Le nombre de points de fuite affiché est **compté** dans la projection, pas d�
 | Intermédiaire | + fuyantes, ligne de terre, quadrillage du sol |
 | Complet | tous les traits : + points de distance et de mesure, œil rabattu, plan et rayons visuels, plans inclinés, cercles, hauteurs, axes, arêtes cachées… |
 
-Les 33 calques se règlent ensuite un par un ou par groupe : visibilité, opacité, couleur, épaisseur, tirets. Liste et méthode : [CONSTRUCTION](CONSTRUCTION.md).
+Les 38 calques se règlent ensuite un par un ou par groupe : visibilité, opacité, couleur, épaisseur, tirets. Liste et méthode : [CONSTRUCTION](CONSTRUCTION.md).

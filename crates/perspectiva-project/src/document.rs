@@ -1,11 +1,11 @@
 use crate::maquette::{bundle, pack, unpack};
-use crate::{LightSetup, Maquette, Model, ProjectError, Template, invalid, within};
+use crate::{LightSetup, Maquette, Model, ProjectError, Section, Template, invalid, within};
 use perspectiva_camera::{
     Camera, DEFAULT_EYE_HEIGHT, DEFAULT_FIELD_OF_VIEW, EYE_HEIGHT_RANGE, Lens, MIN_NEAR, Placement, Side,
     ViewPreset, compose, frame,
 };
 use perspectiva_construction::{
-    Circle, ConstructionOptions, Dimension, Drawing, Layer, Level, LineStyle, Note, Palette, Retouch,
+    Circle, ConstructionOptions, Dimension, Drawing, Group, Layer, Level, LineStyle, Note, Palette, Retouch,
     RetouchKind, Styles, Touched, build, natural_offset,
 };
 use perspectiva_export::{Fit, Format, Paper, SheetOptions, export, export_pages};
@@ -18,10 +18,11 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Version of the project format.
-pub const SCHEMA: u32 = 4;
+pub const SCHEMA: u32 = 5;
 
 /// Most views a project keeps.
 const MAX_VIEWS: usize = 500;
+const MAX_SECTIONS: usize = 1000;
 /// Most dimensions, notes, circles or strokes a project keeps, and points in all its strokes.
 const MAX_ANNOTATIONS: usize = 20_000;
 const MAX_POINTS: usize = 2_000_000;
@@ -258,6 +259,12 @@ pub struct Document {
     /// The light shadows are drawn for; none without it.
     #[serde(default)]
     pub light: Option<LightSetup>,
+    /// Objects whose own construction is drawn: every one of them when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub constructed: Option<BTreeSet<String>>,
+    /// Planes the views are cut open by.
+    #[serde(default)]
+    pub sections: Vec<Section>,
     #[serde(default)]
     pub circles: Vec<PlacedCircle>,
     #[serde(default)]
@@ -356,6 +363,8 @@ impl Document {
             palette: Palette::default(),
             strength: full(),
             light: None,
+            constructed: None,
+            sections: Vec::new(),
             circles: Vec::new(),
             dimensions: Vec::new(),
             notes: Vec::new(),
@@ -431,6 +440,8 @@ impl Document {
         (self.imported, self.adjustment) = (true, adjustment);
         (self.observer, self.views, self.view) = (new.observer, new.views, new.view);
         self.left_out.clear();
+        self.constructed = None;
+        self.sections.clear();
         self.circles.clear();
         self.dimensions.clear();
         self.notes.clear();
@@ -481,6 +492,7 @@ impl Document {
         }
         let from = self.view.clone();
         let id = self.add_view(name);
+        again(&mut self.sections, &from, &id, |c| &mut c.view);
         again(&mut self.circles, &from, &id, |c| &mut c.view);
         again(&mut self.dimensions, &from, &id, |c| &mut c.view);
         again(&mut self.notes, &from, &id, |c| &mut c.view);
@@ -590,6 +602,7 @@ impl Document {
         }
         let gone = self.views.remove(i);
         self.left_out.extend(gone.camera.map(|c| c.id));
+        self.sections.retain(|c| c.view != id);
         self.circles.retain(|c| c.view != id);
         self.dimensions.retain(|c| c.view != id);
         self.notes.retain(|c| c.view != id);
@@ -798,6 +811,10 @@ impl Document {
         if let Some(l) = &self.light {
             l.check()?;
         }
+        if self.sections.len() > MAX_SECTIONS {
+            return invalid(format!("a project holds at most {MAX_SECTIONS} cuts"));
+        }
+        self.sections.iter().try_for_each(Section::check)?;
         self.check_annotations()
     }
 
@@ -1074,12 +1091,24 @@ impl Document {
     /// [`Document::scene`], from what [`Document::world`] gave.
     pub fn scene_of(&self, world: Scene) -> Scene {
         let (volume, room) = self.subject(&world);
-        let planes = match &room {
+        let mut planes = match &room {
             Some(r) if self.observer.open_room => r.opened_to(self.camera().eye),
             _ => Vec::new(),
         };
         let opened = !planes.is_empty();
-        let mut scene = if opened { world.cut(&planes) } else { world };
+        planes.extend(
+            self.sections
+                .iter()
+                .filter(|s| self.is_on(&s.view))
+                .filter_map(Section::plane),
+        );
+        let mut scene = if planes.is_empty() {
+            world
+        } else {
+            let mut cut = world.cut(&planes);
+            cut.caps = world.caps(&planes);
+            cut
+        };
         if room.is_some() && opened {
             // The ground outside would run through a room below it.
             for o in scene.objects.iter_mut().filter(|o| o.category == Category::Site) {
@@ -1116,6 +1145,8 @@ impl Document {
             && self.grid == other.grid
             && self.light == other.light
             && self.hidden == other.hidden
+            && self.constructed == other.constructed
+            && self.sections == other.sections
             && self.circles == other.circles
             && self.dimensions == other.dimensions
             && self.notes == other.notes
@@ -1140,8 +1171,16 @@ impl Document {
                 radius: c.radius,
             })
             .collect();
+        let only: Option<BTreeSet<usize>> = self.constructed.as_ref().map(|ids| {
+            let ranks = scene.objects.iter().enumerate();
+            ranks
+                .filter(|(_, o)| ids.contains(&o.id))
+                .map(|(i, _)| i)
+                .collect()
+        });
         let options = ConstructionOptions {
             grid: self.grid,
+            only: only.as_ref(),
             lighting: self.light.as_ref().map(LightSetup::lighting),
             casters: opened.as_ref().or(whole.as_ref()),
             ground: self.ground(&scene),
@@ -1228,6 +1267,14 @@ impl Document {
             self.layers.insert(l, l == layer);
         }
         self.layers.insert(layer, true);
+    }
+
+    /// Draws how these objects alone are set up, or every one of them again.
+    pub fn construct_only(&mut self, ids: Option<BTreeSet<String>>) {
+        for l in Group::Objects.layers().filter(|_| ids.is_some()) {
+            self.show_layer(l, true);
+        }
+        self.constructed = ids;
     }
 
     /// Shows or hides a layer, whatever the level says.
@@ -1347,7 +1394,7 @@ impl Document {
         let mut d: Self = serde_json::from_str(text)?;
         // Format 1 had a single view, kept in `observer` alone; format 2 had no light, no
         // annotations and no opacities, whose absence means none and full; format 3 had no view that
-        // came from the camera of another program.
+        // came from the camera of another program; format 4 had no cuts.
         d.schema = SCHEMA;
         d.maquette = maquette;
         d.keep_view();

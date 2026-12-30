@@ -9,6 +9,8 @@ use perspectiva_renderer::{Vertex, Viewport};
 use perspectiva_scene::{Category, Scene};
 
 const BACKGROUND: [f64; 3] = [0.90, 0.92, 0.94];
+/// The inside of what is cut through.
+const CUT: [f32; 3] = [0.42, 0.44, 0.48];
 
 /// The 3D view of the scene and its observer.
 pub struct SpaceView {
@@ -100,6 +102,11 @@ impl SpaceView {
             }
             for e in o.edges.iter().filter(|e| e.is_crease()) {
                 lines.extend([e.a, e.b].map(|p| vertex(p, Vector3::ZERO, [0.28, 0.30, 0.33])));
+            }
+        }
+        for t in scene.shown_caps() {
+            if let Some(n) = triangle_normal(t) {
+                faces.extend(t.map(|p| vertex(p, n, CUT)));
             }
         }
         for (_, ends) in &scene.section {

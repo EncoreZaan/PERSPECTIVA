@@ -4,7 +4,7 @@ use perspectiva_geometry::{DVec2, LENGTH_TOLERANCE, Line2, Point2, Point3, Rect2
 use perspectiva_projection::{Projector, VanishingPoint};
 use perspectiva_scene::{Circle, Scene};
 use perspectiva_visibility::{DrawnEdge, EdgeRole, Sight};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// What is drawn beside the model itself.
 #[derive(Clone, Copy, Debug, Default)]
@@ -22,6 +22,8 @@ pub struct ConstructionOptions<'a> {
     pub dimensions: &'a [Dimension],
     pub notes: &'a [Note],
     pub retouches: &'a [Retouch],
+    /// The objects whose own construction is drawn, by rank: all of them when left out.
+    pub only: Option<&'a BTreeSet<usize>>,
 }
 
 /// More grid lines than this on a side are a mistake of scale, not a construction.
@@ -63,11 +65,11 @@ pub fn build(scene: &Scene, camera: &Camera, options: ConstructionOptions) -> Re
             b.run_to_vanishing_point(Layer::VanishingLines, p, q);
         }
     }
-    b.object_vanishing(&edges);
     b.vertical_guides(volume);
     b.grids(volume, scene.interior, options.grid);
     b.diagonals(volume);
     let (picture_plane, corner) = b.ground_line(volume, scene.interior);
+    b.objects(scene, &sight, &edges, corner, options.only);
     b.axes(volume);
     b.principal_lines();
     b.face_diagonals(volume, scene.interior);
@@ -256,6 +258,10 @@ impl Builder<'_> {
 
     /// Draws the segment `p`–`q` carried on to its vanishing point, or only itself when it has none.
     pub fn run_to_vanishing_point(&mut self, layer: Layer, p: Point3, q: Point3) {
+        self.run_on(layer, p, q, None);
+    }
+
+    pub fn run_on(&mut self, layer: Layer, p: Point3, q: Point3, object: Option<usize>) {
         let Some(VanishingPoint::Finite(v)) = self.projector.vanishing_point(q - p) else {
             return;
         };
@@ -273,7 +279,7 @@ impl Builder<'_> {
             return;
         }
         if let Some(s) = self.window.including(v).clip_segment([start, v]) {
-            self.line(layer, s, None);
+            self.line(layer, s, object);
         }
     }
 
@@ -371,32 +377,6 @@ impl Builder<'_> {
             self.line(Layer::PrincipalLines, s, None);
         }
         self.mark(Layer::PrincipalLines, Point2::ZERO, "P", Place::Below);
-    }
-
-    /// The level edges seen of every object, carried on to where they vanish. Edges on one line give
-    /// it once.
-    fn object_vanishing(&mut self, edges: &[DrawnEdge]) {
-        let mut known = HashSet::new();
-        for e in edges.iter().filter(|e| e.visible && e.crease) {
-            let d = e.b - e.a;
-            let length = d.length();
-            if length < 0.05 || d.z.abs() > 1e-3 * length {
-                continue;
-            }
-            let Some(VanishingPoint::Finite(v)) = self.projector.vanishing_point(d) else {
-                continue;
-            };
-            let Some(from) = self.projector.project(e.a) else {
-                continue;
-            };
-            // The vanishing point and the angle of the line there say which line it is.
-            let Some(way) = (from - v).try_normalize() else {
-                continue;
-            };
-            if known.insert(((v * 1e2).round().as_i64vec2(), (way * 1e4).round().as_i64vec2())) {
-                self.run_to_vanishing_point(Layer::ObjectVanishing, e.a, e.b);
-            }
-        }
     }
 
     /// The diagonals at 45° from the floor's corners, and the distance points they run to: the

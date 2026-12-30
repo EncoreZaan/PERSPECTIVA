@@ -1,7 +1,7 @@
 //! What is done with a finger or a pointer on the drawing: choosing a line, measuring, writing,
 //! drawing and rubbing out. Where things are and what they meet is asked of the drawing.
 
-use crate::layers::{ink, strokes};
+use crate::layers::{self, ink, strokes};
 use crate::paper::{Page, line};
 use crate::{labels, panels::metres};
 use egui::{Color32, DragValue, Key, Order, Pos2, RichText, Shape, Slider, Stroke, Ui, Vec2};
@@ -287,6 +287,7 @@ impl Tools {
         if let Some(o) = object {
             ui.separator();
             ui.label(labels::object(o));
+            layers::alone(ui, d, &o.id);
             if ui.button("Masquer l'objet").clicked() {
                 d.hidden.insert(o.id.clone());
                 self.touched = None;

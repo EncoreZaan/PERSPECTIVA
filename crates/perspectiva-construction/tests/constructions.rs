@@ -63,6 +63,12 @@ fn point(d: &Drawing, label: &str) -> Point2 {
     d.mark(label).unwrap_or_else(|| panic!("no {label}")).at
 }
 
+/// Where two lines cross.
+fn crossing(a: &Line2, b: &Line2) -> Option<Point2> {
+    let det = a.direction.perp_dot(b.direction);
+    (det.abs() > 1e-12).then(|| a.point + a.direction * ((b.point - a.point).perp_dot(b.direction) / det))
+}
+
 fn through(l: &Line) -> Line2 {
     Line2::through(l.a, l.b).unwrap()
 }
@@ -499,4 +505,171 @@ fn a_simplified_stroke_stays_on_its_points() {
     }
     assert!(simplified(&[], 1.0).is_empty());
     assert_eq!(simplified(&wave[..1], 1.0).len(), 1);
+}
+
+/// The room with a table turned 30° from the walls. Its corners are worked out here by hand.
+fn turned_table() -> (Scene, [Point3; 8]) {
+    let mut s = room();
+    let (at, size, turn) = (
+        Point2::new(4.3, 3.45),
+        Point2::new(1.0, 0.6),
+        30.0_f64.to_radians(),
+    );
+    let corner = |i: usize| {
+        let x = if i & 1 == 0 { -0.5 } else { 0.5 } * size.x;
+        let y = if i & 2 == 0 { -0.5 } else { 0.5 } * size.y;
+        let z = if i & 4 == 0 { 0.0 } else { 0.75 };
+        let (sin, cos) = turn.sin_cos();
+        Point3::new(at.x + x * cos - y * sin, at.y + x * sin + y * cos, z)
+    };
+    let table = shapes::standing(at.extend(0.0), size.extend(0.75), turn);
+    s.objects.pop();
+    s.objects
+        .push(object("table", Category::Furniture, shapes::block(&table)));
+    (s, std::array::from_fn(corner))
+}
+
+#[test]
+fn every_edge_of_an_object_runs_to_its_vanishing_point() {
+    let (s, corners) = turned_table();
+    for c in [oblique(&VOLUME, Side::Interior, 0.6), frontal()] {
+        let d = draw(&s, &c, Default::default());
+        let p = Projector::new(&c).unwrap();
+        let table = Some(s.objects.len() - 1);
+        for (i, a) in corners.iter().enumerate() {
+            for bit in [1, 2] {
+                let b = corners[i ^ bit];
+                let v = p.vanishing_point(b - *a).unwrap().finite().unwrap();
+                let ends = [p.project(*a).unwrap(), p.project(b).unwrap()];
+                // Seen or behind the table itself, it is drawn as far as the point.
+                let drawn = d.layer(Layer::ObjectVanishing).any(|l| {
+                    let line = through(l);
+                    l.object == table
+                        && ends.iter().all(|e| line.distance(*e) < 1e-6)
+                        && (l.a.distance(v) < 1e-6 || l.b.distance(v) < 1e-6)
+                });
+                assert!(drawn, "{i} {bit}");
+            }
+        }
+        // Neither of its directions is one of the walls: it has two points of its own.
+        let own = d.marks.iter().filter(|m| m.layer == Layer::ObjectVanishing);
+        let horizon = p.horizon().unwrap();
+        assert_eq!(own.filter(|m| horizon.distance(m.at) < 1e-6).count(), 2);
+    }
+}
+
+#[test]
+fn an_object_is_set_up_by_ruler_from_the_ground_line() {
+    let (s, corners) = turned_table();
+    let c = oblique(&VOLUME, Side::Interior, 0.6);
+    let d = draw(&s, &c, Default::default());
+    let p = Projector::new(&c).unwrap();
+    let start = VOLUME.corner(3);
+    let o = p.project(start).unwrap();
+    // The point the edge of the floor along each wall runs to, and the measuring point beside it: as
+    // far from it as the folded eye.
+    let eye = d.marks.iter().find(|m| m.layer == Layer::Station).unwrap().at;
+    let pf = |d: Vector3| p.vanishing_point(d).unwrap().finite().unwrap();
+    let points = [Vector3::X, Vector3::Y].map(pf);
+    let measuring = points.map(|v| {
+        let all = ["M1", "M2"].map(|m| point(&d, m));
+        let far = |m: &Point2| ((*m - v).length() - (eye - v).length()).abs();
+        *all.iter().min_by(|a, b| far(a).total_cmp(&far(b))).unwrap()
+    });
+    let measures: Vec<&Line> = d.layer(Layer::ObjectMeasures).collect();
+    for foot in &corners[..4] {
+        let lengths = [start.x - foot.x, start.y - foot.y];
+        // On paper alone: mark the length on the ground line, carry it to M as far as the edge.
+        let on_edge: [Point2; 2] = std::array::from_fn(|i| {
+            let edge = Line2::through(o, points[i]).unwrap();
+            [-1.0, 1.0]
+                .into_iter()
+                .filter_map(|side| {
+                    let mark = o + Point2::X * side * lengths[i] * d.scale;
+                    let at = Line2::through(mark, measuring[i])?;
+                    let at = crossing(&at, &edge)?;
+                    let drawn = |l: &&Line| {
+                        let ends = [l.a, l.b];
+                        ends.iter().any(|e| e.distance(mark) < 1e-6)
+                            && ends.iter().any(|e| e.distance(at) < 1e-6)
+                    };
+                    measures.iter().copied().find(drawn).map(|_| at)
+                })
+                .next()
+                .unwrap()
+        });
+        // Then the parallels to the walls from there cross at the corner.
+        let a = Line2::through(on_edge[0], points[1]).unwrap();
+        let b = Line2::through(on_edge[1], points[0]).unwrap();
+        let found = crossing(&a, &b).unwrap();
+        assert!(found.distance(p.project(*foot).unwrap()) < 1e-6);
+        for l in [a, b] {
+            assert!(
+                measures
+                    .iter()
+                    .any(|m| l.distance(m.a) < 1e-6 && l.distance(m.b) < 1e-6)
+            );
+        }
+    }
+    // Its height is read on the upright at the scale of the picture plane, and comes to it by two
+    // lines that run to the points of the walls.
+    let mark = o + Point2::Y * 0.75 * d.scale;
+    let heights: Vec<&Line> = d.layer(Layer::ObjectHeights).collect();
+    let next = |from: Point2, v: Point2| {
+        let mut out = heights.iter().filter_map(|l| {
+            let to = [(l.a, l.b), (l.b, l.a)]
+                .into_iter()
+                .find(|e| e.0.distance(from) < 1e-6)?
+                .1;
+            (through(l).distance(v) < 1e-6).then_some(to)
+        });
+        out.next().unwrap()
+    };
+    let end = next(next(mark, points[1]), points[0]);
+    assert!(
+        corners[4..]
+            .iter()
+            .any(|c| p.project(*c).unwrap().distance(end) < 1e-6)
+    );
+}
+
+#[test]
+fn an_object_has_its_box_its_plan_and_its_middles() {
+    let (s, corners) = turned_table();
+    let c = oblique(&VOLUME, Side::Interior, 0.6);
+    let d = draw(&s, &c, Default::default());
+    let p = Projector::new(&c).unwrap();
+    let image = |q: Point3| p.project(q).unwrap();
+    let has = |layer, a: Point3, b: Point3| {
+        let (a, b) = (image(a), image(b));
+        d.layer(layer).any(|l| {
+            let near = |u: Point2, v: Point2| u.distance(a) < 1e-6 && v.distance(b) < 1e-6;
+            near(l.a, l.b) || near(l.b, l.a)
+        })
+    };
+    for i in 0..8 {
+        for bit in [1, 2, 4] {
+            assert!(has(Layer::ObjectBoxes, corners[i], corners[i ^ bit]));
+        }
+    }
+    assert_eq!(d.layer(Layer::ObjectBoxes).count(), 12);
+    for i in 0..4 {
+        assert!(has(Layer::ObjectFootprints, corners[i], corners[i | 4]));
+    }
+    assert!(has(Layer::ObjectDiagonals, corners[4], corners[7]));
+    assert!(has(Layer::ObjectDiagonals, corners[5], corners[6]));
+
+    // One may ask for the construction of some objects only.
+    let none = std::collections::BTreeSet::new();
+    let options = ConstructionOptions {
+        only: Some(&none),
+        ..Default::default()
+    };
+    let bare = draw(&s, &c, options);
+    let own = |d: &Drawing| Group::Objects.layers().map(|l| d.layer(l).count()).sum::<usize>();
+    assert!(own(&bare) == 0 && own(&d) > 60);
+    assert_eq!(
+        bare.layer(Layer::PrimaryContours).count(),
+        d.layer(Layer::PrimaryContours).count()
+    );
 }

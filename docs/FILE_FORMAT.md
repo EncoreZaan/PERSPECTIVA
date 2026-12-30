@@ -9,7 +9,7 @@ Exemples dans [`fixtures/`](../fixtures).
 
 | Champ | Contenu |
 | --- | --- |
-| `schema` | version du format, actuellement 4 |
+| `schema` | version du format, actuellement 5 |
 | `name` | nom du projet |
 | `model` | pièce ou volume fait dans PERSPECTIVA : volume, ouvertures, objets, en mètres |
 | `imported` | vrai si le modèle est `maquette.glb` ; `model` ne sert alors pas |
@@ -45,4 +45,5 @@ Le projet ne dit pas d'où vient la maquette, pour ne pas donner les dossiers de
 - **1** : une seule vue, pas de maquette. Toujours lue ; sa vue devient « Vue 1 » et garde son dessin. Exemples dans `fixtures/format-1`.
 - **2** : vues multiples, maquette importée, archive `.perspectiva`, sol de l'observateur. Toujours lue. Exemples dans `fixtures/format-2`.
 - **3** : opacité et palette, lumière, cercles, cotes, textes, retouches, correction de la maquette. Un projet plus ancien s'ouvre sans rien de tout cela, avec les mêmes traits. Toujours lue. Exemple dans `fixtures/format-3`.
-- **4** : caméras des vues venues de BIMCraft et SketchCraft. Un projet plus ancien s'ouvre à l'identique, ses vues ne sont liées à aucune caméra. Exemple dans `fixtures/format-4`.
+- **4** : caméras des vues venues de BIMCraft et SketchCraft. Un projet plus ancien s'ouvre à l'identique, ses vues ne sont liées à aucune caméra. Toujours lue. Exemple dans `fixtures/format-4`.
+- **5** : `sections`, les coupes libres de chaque vue (un point du plan et la direction gardée), et `constructed`, les objets dont on montre la construction (absent : tous). Un projet plus ancien s'ouvre sans coupe, tous ses objets construits. Exemple dans `fixtures/format-5`.

@@ -4,7 +4,7 @@ Comment chaque trait est calculé. Le code est dans `perspectiva-construction` ;
 
 Règle : un trait est l'image d'une droite de l'espace, ou une figure dont la propriété est démontrée ci-dessous. Quand un point n'existe pas (parallèles au tableau, regard incliné), le trait n'est pas tracé.
 
-## Les 33 calques
+## Les 38 calques
 
 Chaque calque s'affiche ou non, avec sa couleur, son épaisseur, son opacité et ses tirets. « Force de la construction » multiplie l'opacité de tous les calques marqués ●. La palette « Crayon noir » met tout en noir : seules l'opacité et l'épaisseur distinguent alors les traits.
 
@@ -13,7 +13,8 @@ Chaque calque s'affiche ou non, avec sa couleur, son épaisseur, son opacité et
 | Le dessin | contours principaux, contours secondaires, coupe, arêtes cachées, cercles tracés |
 | Ombres | ombre propre, ombre portée, contours des ombres, rayons lumineux |
 | ● Repères | horizon (LH), points de fuite (PF), ligne de terre (LT), point principal (P), repères verticaux, axes, cercle de vision |
-| ● Fuyantes | du volume, des objets, plans inclinés |
+| ● Fuyantes | du volume, plans inclinés |
+| ● Construction des objets | boîtes, empreintes au sol, hauteurs reportées, mise en place au sol, diagonales des boîtes, fuyantes des objets |
 | ● Mesures et quadrillages | sol, murs, plafond, points de distance (D), points de mesure (M), échelle des hauteurs |
 | ● Construction depuis le plan | œil rabattu, plan au-dessus, rayons visuels |
 | ● Cercles et diagonales | diagonales et milieux, cercles en perspective |
@@ -34,6 +35,22 @@ Les points de distance sont le même procédé pour les diagonales à 45°.
 ## Plan au-dessus et rayons visuels
 
 Le plan est posé au-dessus du dessin à l'échelle `f / distance du tableau`. Chaque rayon visuel coupe alors la trace du tableau exactement à la verticale du point qu'il montre : il suffit de descendre. Les parallèles aux murs menées de l'œil coupent la trace au-dessus des points de fuite. Cette construction n'existe que pour un regard horizontal.
+
+## Construction des objets
+
+Chaque meuble, porte, fenêtre ou autre objet du dessin est construit comme on le ferait à la règle, même ses parties cachées. Dans l'ordre :
+
+1. **Mise en place au sol** : la distance de chaque angle à l'arête du tableau est portée sur LT, conduite vers M1 ou M2 jusqu'au bord du sol, puis les parallèles aux murs se croisent à l'angle cherché.
+2. **Empreinte au sol** : le plan de l'objet, toutes arêtes comprises, posé au sol, et les verticales qui en montent.
+3. **Hauteurs reportées** : chaque hauteur est lue sur l'arête du tableau, où elle est vraie, puis conduite à l'objet le long des murs, vers les points de fuite.
+4. **Boîte** : la plus petite boîte droite qui contient l'objet, tournée comme lui (`Object::enclosing`). Ses **diagonales** donnent les milieux de ses faces.
+5. **Fuyantes** : chaque arête, vue ou cachée, prolongée jusqu'à son point de fuite. Un objet tourné autrement que les murs a les siens, nommés F1, F2…
+
+Deux arêtes sur une même droite n'en donnent qu'une. Les murs, sols, plafonds et toits, d'où l'on mesure, n'ont que leurs fuyantes. Un objet entièrement caché hors de la pièce n'est pas construit. Au-delà de 24 hauteurs pour un objet, celles des plus longues arêtes sont gardées ; les arêtes de moins de 5 cm qui ne suivent pas les côtés de l'objet sont les facettes d'une forme ronde, que ses cercles construisent.
+
+Les essais refont cette construction sur le papier seul, avec des intersections de droites, et retombent sur la projection de l'objet.
+
+« Construire cet objet seul » laisse la construction d'un seul objet.
 
 ## Plans inclinés
 

@@ -447,7 +447,8 @@ impl Occluders {
 
     /// Every face of the scene's visible objects.
     pub fn of_scene(projector: &Projector, scene: &Scene) -> Self {
-        Self::new(projector, scene.visible().flat_map(|(_, o)| o.mesh.faces()))
+        let faces = scene.visible().flat_map(|(_, o)| o.mesh.faces());
+        Self::new(projector, faces.chain(scene.shown_caps()))
     }
 
     /// Only the faces that can hide something in the frame.
@@ -457,6 +458,7 @@ impl Occluders {
             .visible()
             .filter(|(_, o)| frame.may_show(o))
             .flat_map(|(_, o)| o.mesh.faces())
+            .chain(scene.shown_caps())
             .filter_map(|t| Some((Faces::occluder(projector, t)?, t)))
             .filter(|(f, _)| f.image.overlaps(&window))
             .unzip();

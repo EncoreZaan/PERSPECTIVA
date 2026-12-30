@@ -899,6 +899,16 @@ impl App {
             {
                 self.plan.tool = if room { Tool::Look } else { Tool::Room };
             }
+            let cut = matches!(self.plan.tool, Tool::Cut(_));
+            if ui
+                .add(egui::Button::new("Couper").selected(cut))
+                .on_hover_text(
+                    "Ouvre le bâtiment le long d'une ligne : ce qui est devant disparaît du dessin",
+                )
+                .clicked()
+            {
+                self.plan.tool = if cut { Tool::Look } else { Tool::Cut(None) };
+            }
             if let Some(m) = &d.maquette {
                 let floors = &m.survey().floors;
                 let label = ui.label("Niveau").id;
@@ -949,6 +959,16 @@ impl App {
                 // The list it comes from is that of this document.
                 let _ = d.open_view(&id);
             }
+            Some(Change::Cut(a, b)) => {
+                if let Err(e) = d.cut_along(a, b) {
+                    self.message = Some((labels::problem(&e), true));
+                }
+            }
+            Some(Change::Slide(i, to)) => {
+                if let Some(c) = d.sections.get_mut(i) {
+                    c.slide_to(to.extend(c.through[2]));
+                }
+            }
             None => {}
         }
     }
@@ -988,6 +1008,7 @@ impl App {
 
     fn settings(&mut self, ui: &mut Ui, d: &mut Document) {
         let built = &self.built;
+        let mut cutting = false;
         let steps = &mut self.steps;
         let steps = || {
             if steps.as_ref().is_none_or(|s| s.0 != built.revision) && !built.late {
@@ -999,8 +1020,13 @@ impl App {
             view: &mut self.view,
             layer: &mut self.layer,
             light: &mut self.light,
+            cutting: &mut cutting,
         };
         panels::settings(ui, d, chosen, built.room.is_some(), steps);
+        if cutting {
+            self.plan.tool = Tool::Cut(None);
+            (self.flat, self.large, self.pane) = (true, false, Pane::Plan);
+        }
     }
 
     /// How a tablet joins, while the project is shown.
