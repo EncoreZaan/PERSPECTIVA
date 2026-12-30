@@ -56,6 +56,23 @@ Rien n'est bloquant. Dans l'ordre d'utilité :
 - Un dessin posé sur une feuille n'est refait que sur demande.
 - Les autres limites du lien sont dans [LINKS](LINKS.md), celles du projet dans le [README](../README.md).
 
+## Lever les limites
+
+Pistes étudiées le 30 décembre 2026, rien n'est commencé. Dans l'ordre conseillé :
+
+| Limite | Comment la lever | Dépend de nous |
+| --- | --- | --- |
+| Les boutons n'ouvrent pas PERSPECTIVA | un petit veilleur de PERSPECTIVA, lancé avec Windows si l'on coche une case : il voit la demande écrite dans le projet et ouvre la fenêtre | oui |
+| Feuilles refaites sur demande | case « garder les feuilles à jour », qui attend une pause dans le travail pour ne pas remplir l'historique d'annulation | oui |
+| Objets qui se traversent : pas de ligne d'intersection | calculer l'intersection des triangles de deux objets, dans `geometry` puis `visibility` | oui |
+| 9 000 traits dans BIMCraft, 4 900 dans SketchCraft | BIMCraft compte par groupe : couper le dessin en plusieurs groupes. SketchCraft compte par feuille : réunir les traits bout à bout en lignes brisées, ce qui repousse la limite sans la supprimer | en partie |
+| Texte incliné impossible dans SketchCraft | tracer les lettres en traits, au prix du nombre de traits | oui |
+| Matières de SketchUp non lues | les lire à l'import | oui |
+| iPad sans suivi en direct | le PC sert la page et la maquette sur le Wi-Fi, avec un code d'accès : la page de GitHub n'a pas le droit de parler à un PC | oui, à essayer sur un vrai iPad |
+| IFC et Revit seulement sur ordinateur | étendre le convertisseur web au lecteur de BIMCraft : à vérifier, mémoire et poids sur iPad | à vérifier |
+| Cadrage décalé absent des caméras | BIMCraft et SketchCraft doivent l'ajouter ; le dessin posé sur la feuille est déjà juste | non, à leur proposer |
+| Avertissement de Windows à l'installation | signature : certificat payant, ou service gratuit pour logiciels libres une fois la licence choisie | non, décision et compte |
+
 ## Pour reprendre
 
 Les commandes à passer avant de rendre un travail sont dans [AGENTS.md](../AGENTS.md).
