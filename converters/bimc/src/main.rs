@@ -12,6 +12,11 @@ fn main() {
     let Ok(scope) = js_sys::global().dyn_into::<DedicatedWorkerGlobalScope>() else {
         return;
     };
+    // A panic ends this worker without a word: say first what happened, and where in the engine.
+    let port = scope.clone();
+    std::panic::set_hook(Box::new(move |why| {
+        let _ = port.post_message(&JsValue::from_str(&why.to_string()));
+    }));
     let port = scope.clone();
     let receive = Closure::<dyn Fn(MessageEvent)>::new(move |e: MessageEvent| {
         let answer = match convert(js_sys::Uint8Array::new(&e.data()).to_vec()) {

@@ -20,8 +20,10 @@ jobs:
     env:
       BINDGEN: "0.2.131"
       BINDGEN_SHA256: 98086fb6ceb07d67906c476c7d1ea86fa1a0c6b8ccf5d1023acdaf7088fec862
-      BINARYEN: version_134.a
-      BINARYEN_SHA256: 1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd
+      # What Safari reads since its version 16.4: with all that wasm-opt knows, it writes files that it does not.
+      FEATURES: --enable-bulk-memory --enable-bulk-memory-opt --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-reference-types --enable-multivalue
+      BINARYEN: version_131
+      BINARYEN_SHA256: b5bf1f0eaf17c63ee588ff7a5954dc8f6ce2c26989051c66f24dfe9ece3e46db
       ABOUT: "0.9.3"
       ABOUT_SHA256: 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
     defaults:
@@ -60,7 +62,7 @@ jobs:
       - name: Page
         run: |
           "$RUNNER_TEMP/bindgen/wasm-bindgen" --target no-modules --no-typescript --out-name bimc --out-dir out target/wasm32-unknown-unknown/release/perspectiva-bimc.wasm
-          "$RUNNER_TEMP/binaryen/bin/wasm-opt" -Oz --all-features out/bimc_bg.wasm -o out/bimc_bg.wasm
+          "$RUNNER_TEMP/binaryen/bin/wasm-opt" -Oz $FEATURES out/bimc_bg.wasm -o out/bimc_bg.wasm
           ls -l out
       - name: Licences
         run: |

@@ -32,6 +32,7 @@ perspectiva-bimc = { path = "../../converters/bimc", optional = true }
 perspectiva-platform = { path = "../../crates/perspectiva-platform" }
 perspectiva-project = { path = "../../crates/perspectiva-project" }
 perspectiva-ui = { path = "../../crates/perspectiva-ui" }
+tracing-subscriber = "0.3"
 
 [patch.crates-io]
 ring = { path = "../../converters/ring" }
