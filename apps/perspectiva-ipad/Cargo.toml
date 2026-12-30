@@ -39,3 +39,7 @@ ring = { path = "../../converters/ring" }
 [profile.release]
 lto = "thin"
 strip = true
+
+# Read once per file: small rather than fast, as in the browser.
+[profile.release.package.bimcraft-core]
+opt-level = "s"
