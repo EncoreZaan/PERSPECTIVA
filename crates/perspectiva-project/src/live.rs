@@ -2,7 +2,9 @@
 //! cameras. Every call waits on another program: none is to be made from the interface.
 
 use crate::link::Seen;
-use crate::{Adjustment, Document, Origin, ProjectError, Reading, SharedSession, lock, read_model};
+use crate::{Adjustment, Document, Link, Origin, ProjectError, Reading, SharedSession, lock, read_model};
+use perspectiva_construction::Drawing;
+use perspectiva_export::SheetOptions;
 use perspectiva_import::{BIMCRAFT_EXTENSIONS, Camera, Program};
 use perspectiva_programs::{LinkError, Placed, Sketch, Waiting, Window, bridge_file, live_model};
 use std::path::{Path, PathBuf};
@@ -48,6 +50,12 @@ pub fn open_models() -> Vec<OpenModel> {
         path: Some(p),
     });
     building.into_iter().chain(sketch).collect()
+}
+
+/// Whether what a program has open is this file.
+pub fn has_open(program: Program, path: &Path) -> bool {
+    let this = |m: &OpenModel| m.program == program && m.path.as_deref().is_some_and(|p| one_file(p, path));
+    open_models().iter().any(this)
 }
 
 /// The file's name says more than the project's, which few people fill in.
@@ -132,23 +140,57 @@ fn shown(document: &Document, view: &str) -> Result<(Document, String), ProjectE
     Ok((d, name.unwrap_or_default()))
 }
 
-pub(crate) fn draw_in_window(
-    window: &mut Window,
-    document: &Document,
-    view: &str,
-    waiting: Option<&Waiting>,
-) -> Result<Placed, ProjectError> {
-    let (d, name) = shown(document, view)?;
-    Ok(window.put_drawing(&name, &d.drawing()?, &d.sheet_options(300.0), waiting)?)
+/// The ink of a view as it was drawn there: when it is the same, there is nothing to draw again.
+pub(crate) type Sent = perspectiva_export::Sheet;
+
+/// A view ready to be drawn on a sheet of another program.
+pub(crate) struct Ready {
+    view: String,
+    /// What that program calls it.
+    name: String,
+    drawing: Drawing,
+    options: SheetOptions,
+    ink: Sent,
 }
 
-pub(crate) fn draw_in_sketch(
-    sketch: &mut Sketch,
-    document: &Document,
-    view: &str,
-) -> Result<Placed, ProjectError> {
-    let (d, name) = shown(document, view)?;
-    Ok(sketch.put_drawing(&name, &d.drawing()?, &d.sheet_options(300.0))?)
+impl Ready {
+    pub fn new(document: &Document, view: &str) -> Result<Self, ProjectError> {
+        let (d, name) = shown(document, view)?;
+        let (drawing, options) = (d.drawing()?, d.sheet_options(300.0));
+        Ok(Self {
+            view: view.into(),
+            name,
+            ink: Sent::lay_out(&drawing, &options)?,
+            drawing,
+            options,
+        })
+    }
+
+    pub fn is_drawn(&self, link: &Link) -> bool {
+        link.sent.get(&self.view) == Some(&self.ink)
+    }
+
+    /// Remembers what was drawn. One that was refused is not tried again either, until it changes.
+    pub fn note(self, session: &SharedSession) {
+        lock(session).note_link(|l| {
+            l.sent.insert(self.view, self.ink);
+        });
+    }
+
+    pub fn put(&self, window: &mut Window, waiting: Option<&Waiting>) -> Result<Placed, ProjectError> {
+        Ok(window.put_drawing(&self.name, &self.drawing, &self.options, waiting)?)
+    }
+
+    pub fn put_in_sketch(&self, sketch: &mut Sketch) -> Result<Placed, ProjectError> {
+        Ok(sketch.put_drawing(&self.name, &self.drawing, &self.options)?)
+    }
+}
+
+/// The views a program knows by these names.
+pub(crate) fn named(document: &Document, names: &[String]) -> Vec<String> {
+    let name = |v: &crate::SavedView| v.camera.as_ref().map_or(&v.name, |c| &c.name).clone();
+    let own = document.views.iter().filter(|v| names.contains(&name(v)));
+    own.map(|v| v.id.clone()).collect()
 }
 
 /// Draws a view on a sheet of the project its model comes from, in the program that has it open. A
@@ -158,10 +200,13 @@ pub fn send_sheet(session: &SharedSession, view: &str) -> Result<Placed, Project
         let s = lock(session);
         (s.document().clone(), s.link().map(|l| l.origin.clone()))
     };
-    match desk(origin.as_ref())? {
-        Desk::Building(mut w) => draw_in_window(&mut w, &document, view, None),
-        Desk::Sketch(mut s) => draw_in_sketch(&mut s, &document, view),
-    }
+    let ready = Ready::new(&document, view)?;
+    let placed = match desk(origin.as_ref())? {
+        Desk::Building(mut w) => ready.put(&mut w, None),
+        Desk::Sketch(mut s) => ready.put_in_sketch(&mut s),
+    }?;
+    ready.note(session);
+    Ok(placed)
 }
 
 /// Places the camera of a view in the program that has the model open, or moves the one the view comes

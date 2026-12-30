@@ -5,11 +5,13 @@
 //! Nothing here knows a PERSPECTIVA project. Every call may wait on another program: none is to be
 //! made from the interface.
 
+mod attendant;
 mod bimcraft;
 mod extensions;
 mod ink;
 mod sketchcraft;
 
+pub use attendant::{Attendant, Startup, be_attendant, be_present, is_present};
 pub use bimcraft::{State, Waiting, Window, bridge_file};
 pub use extensions::{Extension, Folders};
 pub use sketchcraft::{Sketch, live_model};

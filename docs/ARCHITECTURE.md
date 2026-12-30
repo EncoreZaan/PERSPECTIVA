@@ -32,7 +32,7 @@ graph TD
 | `visibility` | Parties cachées, vues de l'œil ou de la lumière, et rôle des arêtes | Choisir des couleurs |
 | `construction` | Le `Drawing` : lignes et repères par calque, ombres, cotes, retouches ([détail](CONSTRUCTION.md)) | Mettre en page |
 | `export` | Feuille, SVG, PDF, DXF, PNG | Recalculer la perspective |
-| `programs` | Parler aux fenêtres de BIMCraft et SketchCraft, y poser dessins et caméras, installer leurs boutons ([détail](LINKS.md)) | Calculer un dessin |
+| `programs` | Parler aux fenêtres de BIMCraft et SketchCraft, y poser dessins et caméras, installer leurs boutons et attendre leurs demandes ([détail](LINKS.md)) | Calculer un dessin |
 | `project` | Document, session annulable, bilan, étapes à la main, suivi de la maquette, caméras devenues vues | Afficher |
 | `mcp` | Outils pour les IA | Calculer quoi que ce soit |
 | `renderer` | Triangles et lignes vers la carte graphique | Calculer de l'architecture |

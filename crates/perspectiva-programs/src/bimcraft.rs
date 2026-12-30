@@ -58,6 +58,8 @@ pub struct State {
     pub path: Option<PathBuf>,
     /// Changes when the project does, but when [`State::blind`].
     pub mark: u64,
+    /// How many things there are to undo.
+    pub steps: usize,
     /// So much was done that a further change may not show in `mark`.
     pub blind: bool,
 }
@@ -67,7 +69,7 @@ pub struct State {
 pub struct Waiting {
     /// Name of the camera.
     pub camera: String,
-    note: String,
+    pub(crate) note: String,
     sheet: String,
 }
 
@@ -319,6 +321,7 @@ impl Window {
             name: brief.name,
             path: brief.path,
             mark: mark.finish(),
+            steps: brief.history.len(),
             blind: brief.history.len() >= HISTORY,
         })
     }
@@ -382,6 +385,13 @@ impl Window {
             })
         };
         Ok(self.list::<Note>("text")?.into_iter().filter_map(one).collect())
+    }
+
+    /// The views that have a drawing on a sheet, by the names they were drawn under.
+    pub fn drawn(&mut self) -> Result<Vec<String>, LinkError> {
+        let one = |g: Group| Some(g.r#type.strip_prefix(OURS)?.to_owned());
+        let all = self.list::<Group>("detailgroup")?;
+        Ok(all.into_iter().filter_map(one).collect())
     }
 
     /// Where the frame of a drawing already there stands now: it may have been moved since.

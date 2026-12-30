@@ -5,8 +5,8 @@ use perspectiva_export::Format;
 use perspectiva_geometry::{Point2, Point3, Vector3};
 use perspectiva_project::{
     Adjustment, Annotation, Document, Folders, Item, Opening, Origin, Program, ProjectError, Reading, SCHEMA,
-    Session, SharedSession, Template, View, ViewRequest, file_name, lock, open_models, read_model, read_open,
-    recent_models, remember_link, remembered_link, send_camera, send_sheet,
+    Session, SharedSession, Startup, Template, View, ViewRequest, file_name, lock, open_models, read_model,
+    read_open, recent_models, remember_link, remembered_link, send_camera, send_sheet,
 };
 use perspectiva_projection::{Projector, VanishingPoint};
 use perspectiva_scene::Object;
@@ -333,6 +333,7 @@ fn link(session: &Session) -> Value {
             "file": l.origin.path,
             "name": l.name(),
             "followed": l.follow,
+            "sheets_kept_up_to_date": l.keep_sheets,
             // Changes show here without being saved there.
             "open_in": l.origin.live.map(Program::name),
             "times_renewed": l.renewed,
@@ -500,12 +501,21 @@ impl Server {
 
     #[tool(annotations(destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
     /// Where the model comes from: the file, the program that has it open if its changes show without
-    /// being saved, whether it is followed, and to read it again now. Without any field, only tells.
+    /// being saved, whether it is followed, whether the drawings on its sheets are kept up to date, and
+    /// to read it again now. Without any field, only tells.
     async fn follow_model(&self, Parameters(p): Parameters<FollowModel>) -> Outcome {
         let (from, adjustment) = {
             let mut session = lock(&self.session);
             if let Some(f) = p.follow {
                 session.follow_link(f);
+            }
+            if let Some(k) = p.keep_sheets {
+                if !session.link().is_some_and(|l| l.origin.can_receive()) {
+                    return answer(fail("the model comes from no BIMCraft or SketchCraft project"));
+                }
+                if let Err(e) = session.keep_sheets(k) {
+                    return answer(Err(e.into()));
+                }
             }
             if !p.refresh {
                 return answer(Ok(link(&session)));
@@ -587,6 +597,13 @@ impl Server {
     async fn program_buttons(&self, Parameters(p): Parameters<ProgramButtons>) -> Outcome {
         let work = || {
             let mut all = Vec::new();
+            let startup = Startup::of_this_computer();
+            match (p.open_when_asked, &startup) {
+                (Some(true), Some(s)) => s.enable()?,
+                (Some(false), Some(s)) => s.disable()?,
+                (Some(true), None) => return fail("only PERSPECTIVA installed on Windows can do that"),
+                _ => {}
+            }
             for e in Folders::of_this_computer().extensions() {
                 if p.program.is_some_and(|w| w != e.program) {
                     continue;
@@ -600,7 +617,8 @@ impl Server {
                     "program": e.program, "folder": e.folder(), "installed": e.installed(), "up_to_date": e.current(),
                 }));
             }
-            Ok(json!({ "programs": all }))
+            let opens = startup.is_some_and(|s| s.enabled());
+            Ok(json!({ "programs": all, "opens_when_asked": opens }))
         };
         answer(work())
     }

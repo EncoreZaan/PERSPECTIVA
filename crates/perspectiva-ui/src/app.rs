@@ -163,6 +163,8 @@ enum Action {
     Adjust(Adjustment),
     Follow(bool),
     #[cfg(not(target_arch = "wasm32"))]
+    KeepSheets(bool),
+    #[cfg(not(target_arch = "wasm32"))]
     Programs(Programs),
 }
 
@@ -178,6 +180,8 @@ enum Programs {
     Camera,
     /// Adds our buttons to one, or takes them away.
     Buttons(perspectiva_project::Extension, bool),
+    /// Has PERSPECTIVA open by itself when a button there asks for a drawing, or no more.
+    Attend(perspectiva_project::Startup, bool),
 }
 
 /// What the menu of BIMCraft and SketchCraft lists, looked for while it is open.
@@ -188,6 +192,7 @@ struct Listed {
     recent: Vec<perspectiva_project::Recent>,
     open: Vec<perspectiva_project::OpenModel>,
     extensions: Vec<(perspectiva_project::Extension, bool)>,
+    startup: Option<(perspectiva_project::Startup, bool)>,
 }
 
 /// What to do with the model being read.
@@ -238,6 +243,10 @@ pub struct App {
     adjusting: Option<Adjustment>,
     #[cfg(not(target_arch = "wasm32"))]
     listed: Listed,
+    /// To be opened live once the project left last is back.
+    #[cfg(not(target_arch = "wasm32"))]
+    live: Option<perspectiva_project::Program>,
+    recalling: bool,
     steps: Option<(u64, Vec<Step>)>,
     /// Revision kept for the next start.
     kept: u64,
@@ -307,6 +316,9 @@ impl App {
             adjusting: None,
             #[cfg(not(target_arch = "wasm32"))]
             listed: Listed::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            live: None,
+            recalling: cc.storage.is_some(),
             steps: None,
             kept,
             mcp: None,
@@ -318,6 +330,12 @@ impl App {
     pub fn open_path(&self, ctx: &egui::Context, path: std::path::PathBuf) {
         let ctx = ctx.clone();
         self.inbox.load_path(path, move || ctx.request_repaint());
+    }
+
+    /// Follows what a program has open, once the project left last is back.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn open_live(&mut self, program: perspectiva_project::Program) {
+        self.live = Some(program);
     }
 
     /// Opens a project, or has a model read.
@@ -455,7 +473,8 @@ impl App {
                 }
                 // Someone who has begun something else meanwhile keeps it.
                 Event::Recalled(bytes) if session.revision() == 0 => {
-                    if let Ok(d) = Document::from_bytes(&bytes) {
+                    self.recalling = false;
+                    if let Some(Ok(d)) = bytes.map(|b| Document::from_bytes(&b)) {
                         self.show_whole(&d);
                         // It is where the work starts: there is nothing to undo before it.
                         if session.start_from(d).is_err() {
@@ -465,7 +484,7 @@ impl App {
                         }
                     }
                 }
-                Event::Recalled(_) => {}
+                Event::Recalled(_) => self.recalling = false,
                 Event::Saved(name, path) => {
                     self.message = Some((format!("{name} est enregistré"), false));
                     #[cfg(not(target_arch = "wasm32"))]
@@ -480,6 +499,8 @@ impl App {
                 }
                 #[cfg(not(target_arch = "wasm32"))]
                 Event::Open(models) => self.listed.open = models,
+                #[cfg(not(target_arch = "wasm32"))]
+                Event::Followed => self.reading = None,
                 Event::Done(done) => {
                     self.message = Some(match done {
                         Ok(said) => (said, false),
@@ -488,6 +509,13 @@ impl App {
                 }
                 Event::Failed(e) => self.message = Some((format!("L'enregistrement a échoué : {e}"), true)),
             }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if !self.recalling
+            && self.reading.is_none()
+            && let Some(program) = self.live.take()
+        {
+            self.work_with(ctx, session, Programs::OpenLive(program));
         }
         // Another thread takes what is done in BIMCraft and draws on its sheets; here it is only said.
         let (renewed, placed) = session.link().map_or((0, 0), |l| (l.renewed, l.placed.len()));
@@ -518,7 +546,7 @@ impl App {
             }
             #[cfg(not(target_arch = "wasm32"))]
             if let Some(asked) = self.programs(ui, session) {
-                action = Some(Action::Programs(asked));
+                action = Some(asked);
             }
             ui.menu_button("Projet", |ui| {
                 for t in Template::ALL {
@@ -612,14 +640,16 @@ impl App {
 
     /// What BIMCraft and SketchCraft have open or had lately, and what is sent to them.
     #[cfg(not(target_arch = "wasm32"))]
-    fn programs(&mut self, ui: &mut Ui, session: &Session) -> Option<Programs> {
+    fn programs(&mut self, ui: &mut Ui, session: &Session) -> Option<Action> {
         use perspectiva_project::{Folders, Program, open_models, recent_models};
         const FRESH: Duration = Duration::from_secs(3);
-        let mut asked = None;
+        let (mut asked, mut keep) = (None, None);
         ui.menu_button("BIMCraft et SketchCraft", |ui| {
             if self.listed.at.is_none_or(|t| t.elapsed() > FRESH) {
                 self.listed.at = Some(web_time::Instant::now());
                 self.listed.recent = recent_models();
+                let startup = perspectiva_project::Startup::of_this_computer();
+                self.listed.startup = startup.map(|s| (s.clone(), s.enabled()));
                 let all = Folders::of_this_computer().extensions();
                 self.listed.extensions = all.into_iter().map(|e| (e.clone(), e.installed())).collect();
                 let ctx = ui.ctx().clone();
@@ -647,6 +677,15 @@ impl App {
                     .clicked()
                 {
                     asked = Some(Programs::Sheet);
+                    ui.close();
+                }
+                let mut on = session.link().is_some_and(|l| l.keep_sheets);
+                if ui
+                    .checkbox(&mut on, "Garder les feuilles à jour")
+                    .on_hover_text("Les dessins déjà posés sont refaits quand ils changent, après 10 secondes sans rien faire. Chacun s'annule là-bas en un pas")
+                    .changed()
+                {
+                    keep = Some(Action::KeepSheets(on));
                     ui.close();
                 }
                 if ui
@@ -692,8 +731,19 @@ impl App {
                     ui.close();
                 }
             }
+            // Of use to the buttons only.
+            let buttons = self.listed.extensions.iter().any(|e| e.1);
+            if let Some((startup, on)) = self.listed.startup.as_mut().filter(|s| buttons || s.1)
+                && ui
+                    .checkbox(on, "Ouvrir PERSPECTIVA quand un bouton le demande")
+                    .on_hover_text("Une petite partie de PERSPECTIVA démarre avec Windows, sans fenêtre, et attend les demandes de dessin")
+                    .changed()
+            {
+                asked = Some(Programs::Attend(startup.clone(), *on));
+                ui.close();
+            }
         });
-        asked
+        asked.map(Action::Programs).or(keep)
     }
 
     fn drawing(&mut self, ui: &mut Ui, d: &mut Document) {
@@ -946,7 +996,7 @@ impl App {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn work_with(&mut self, ctx: &egui::Context, session: &Session, asked: Programs) {
-        use perspectiva_project::{read_open, send_camera, send_sheet};
+        use perspectiva_project::{has_open, read_open, send_camera, send_sheet};
         let wake = {
             let ctx = ctx.clone();
             move || ctx.request_repaint()
@@ -963,7 +1013,13 @@ impl App {
             }
             Programs::OpenLive(program) => {
                 self.reading = Some((program.name().into(), Reading::New));
+                let followed = session.link().filter(|l| l.follow);
+                let followed = followed.and_then(|l| l.origin.path.clone());
                 let work = move || {
+                    // The views and everything set on them stay.
+                    if followed.is_some_and(|p| has_open(program, &p)) {
+                        return Event::Followed;
+                    }
                     let (origin, read) = match read_open(program, Adjustment::default()) {
                         Ok((origin, reading)) => (Some(origin), Ok(reading)),
                         Err(e) => (None, Err(e)),
@@ -996,6 +1052,22 @@ impl App {
                     }))
                 };
                 self.inbox.ask(work, wake);
+            }
+            Programs::Attend(startup, wanted) => {
+                self.listed.at = None;
+                let done = if wanted {
+                    startup.enable()
+                } else {
+                    startup.disable()
+                };
+                self.message = Some(match done {
+                    Ok(()) if wanted => (
+                        "PERSPECTIVA s'ouvrira quand un bouton de BIMCraft ou SketchCraft le demande".into(),
+                        false,
+                    ),
+                    Ok(()) => ("PERSPECTIVA ne s'ouvrira plus tout seul".into(), false),
+                    Err(e) => (labels::problem(&e.into()), true),
+                });
             }
             Programs::Buttons(extension, wanted) => {
                 self.listed.at = None;
@@ -1054,6 +1126,8 @@ impl App {
                 session.follow_link(follow);
                 Ok(())
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            Action::KeepSheets(keep) => session.keep_sheets(keep),
             Action::Adjust(adjustment) => match &session.document().maquette {
                 Some(m) if self.reading.is_none() => m.glb().map(|glb| {
                     let name = session.document().name.clone();

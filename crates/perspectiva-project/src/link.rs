@@ -94,6 +94,8 @@ pub struct Link {
     pub origin: Origin,
     /// Take each new state as soon as it is there.
     pub follow: bool,
+    /// Draw again, on the sheets there, the views whose drawing is no longer the same.
+    pub keep_sheets: bool,
     /// Why the last state could not be taken, or the last drawing asked for not be made.
     pub problem: Option<ProjectError>,
     /// How many times it was taken anew.
@@ -104,6 +106,9 @@ pub struct Link {
     pub placed: Vec<String>,
     /// The models that came from it. When an undo brings back another, the origin is not its own.
     pub(crate) prints: BTreeSet<u64>,
+    /// What was last drawn there of each view, by its identifier.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) sent: std::collections::BTreeMap<String, crate::live::Sent>,
 }
 
 impl Link {
@@ -111,11 +116,14 @@ impl Link {
         Self {
             origin,
             follow: true,
+            keep_sheets: false,
             problem: None,
             renewed: 0,
             apart: Vec::new(),
             placed: Vec::new(),
             prints: BTreeSet::from([model.print()]),
+            #[cfg(not(target_arch = "wasm32"))]
+            sent: std::collections::BTreeMap::new(),
         }
     }
 

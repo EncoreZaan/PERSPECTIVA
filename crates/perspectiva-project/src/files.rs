@@ -4,7 +4,7 @@
 use crate::{ProjectError, Reading};
 use perspectiva_import::{Adjustment, BIMCRAFT_EXTENSIONS, Program, convert, sketchcraft_cameras, to_glb};
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -173,6 +173,35 @@ pub fn remembered_link(project: &Path) -> Option<PathBuf> {
     links(&folder()?).remove(project).filter(|m| m.is_file())
 }
 
+/// Models whose sheets are kept up to date, which the person chose for each.
+fn sheets(folder: &Path) -> BTreeSet<PathBuf> {
+    let text = std::fs::read(folder.join("sheets.json")).unwrap_or_default();
+    serde_json::from_slice(&text).unwrap_or_default()
+}
+
+fn remember_sheets_in(folder: &Path, model: &Path, keep: bool) -> Result<(), ProjectError> {
+    let mut all = sheets(folder);
+    let changed = if keep {
+        all.insert(model.into())
+    } else {
+        all.remove(model)
+    };
+    if changed {
+        std::fs::create_dir_all(folder)?;
+        std::fs::write(folder.join("sheets.json"), serde_json::to_vec_pretty(&all)?)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn remember_sheets(model: &Path, keep: bool) -> Result<(), ProjectError> {
+    folder().map_or(Ok(()), |f| remember_sheets_in(&f, model, keep))
+}
+
+/// Whether the drawings on the sheets of a model are to be kept up to date.
+pub fn keeps_sheets(model: &Path) -> bool {
+    folder().is_some_and(|f| sheets(&f).contains(model))
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
@@ -188,7 +217,7 @@ mod tests {
         let list = folder.join("list.json");
         std::fs::write(&list, serde_json::json!({ "files": [gone, a, a] }).to_string()).unwrap();
         let found: Vec<PathBuf> = bimcraft(&list).into_iter().map(|r| r.path).collect();
-        assert_eq!(found, [a]);
+        assert_eq!(found, std::slice::from_ref(&a));
         std::fs::write(&list, serde_json::json!([{ "path": gone, "at": 5 }]).to_string()).unwrap();
         let found = sketchcraft(&list, Some(b.clone()));
         assert_eq!((found.len(), &found[0].path), (1, &b));
@@ -201,6 +230,10 @@ mod tests {
         assert_eq!(links(&folder).get(&project), Some(&b));
         remember_in(&folder, &project, None).unwrap();
         assert!(links(&folder).is_empty());
+        remember_sheets_in(&folder, &b, true).unwrap();
+        remember_sheets_in(&folder, &a, true).unwrap();
+        remember_sheets_in(&folder, &a, false).unwrap();
+        assert_eq!(sheets(&folder), BTreeSet::from([b]));
         std::fs::remove_dir_all(folder).unwrap();
     }
 }

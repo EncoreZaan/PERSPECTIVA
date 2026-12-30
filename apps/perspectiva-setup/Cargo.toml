@@ -14,7 +14,7 @@ workspace = true
 eframe.workspace = true
 egui.workspace = true
 thiserror.workspace = true
-winreg = "0.56"
+winreg.workspace = true
 zip.workspace = true
 
 [build-dependencies]

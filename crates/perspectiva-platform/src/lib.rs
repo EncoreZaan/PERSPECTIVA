@@ -53,14 +53,17 @@ pub enum Event {
     Model(Box<Model>),
     /// A file that could not be read, and why.
     Unreadable(String, String),
-    /// The project left last time.
-    Recalled(Vec<u8>),
+    /// The project left last time, if there is one.
+    Recalled(Option<Vec<u8>>),
     /// A file written: its name, and where it is on a computer.
     Saved(String, Option<PathBuf>),
     Failed(String),
     /// The models BIMCraft and SketchCraft have open.
     #[cfg(not(target_arch = "wasm32"))]
     Open(Vec<perspectiva_project::OpenModel>),
+    /// What was to be opened live is what is followed already.
+    #[cfg(not(target_arch = "wasm32"))]
+    Followed,
     /// Something done in one of them: what to say of it, or why it was not.
     Done(Result<String, ProjectError>),
 }
@@ -168,14 +171,12 @@ impl Inbox {
         });
     }
 
-    /// Reads what [`keep`] kept, if there is something.
+    /// Reads what [`keep`] kept.
     pub fn recall(&self, wake: impl FnOnce() + Send + 'static) {
         let sender = self.sender.clone();
         run(async move {
-            if let Some(bytes) = host::recall().await {
-                let _ = sender.send(Event::Recalled(bytes));
-                wake();
-            }
+            let _ = sender.send(Event::Recalled(host::recall().await));
+            wake();
         });
     }
 

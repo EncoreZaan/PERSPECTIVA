@@ -22,14 +22,14 @@ pub use document::{
     VanishingReport, View, ViewRequest, file_name,
 };
 #[cfg(not(target_arch = "wasm32"))]
-pub use files::{Recent, folder, read_model, recent_models, remember_link, remembered_link};
+pub use files::{Recent, folder, keeps_sheets, read_model, recent_models, remember_link, remembered_link};
 #[cfg(not(target_arch = "wasm32"))]
 pub use follow::follow;
 pub use guide::{Step, tenths};
 pub use light::{LightSetup, LightSource};
 pub use link::{Link, Origin};
 #[cfg(not(target_arch = "wasm32"))]
-pub use live::{OpenModel, open_models, read_open, send_camera, send_sheet};
+pub use live::{OpenModel, has_open, open_models, read_open, send_camera, send_sheet};
 pub use maquette::Maquette;
 pub use model::{Item, MAX_ITEMS, Model, Opening, OpeningKind, Shape, Template, Volume};
 pub use perspectiva_camera::Placement as FrontalPlacement;
@@ -39,7 +39,9 @@ pub use perspectiva_import::{
     Adjustment, BIMCRAFT_EXTENSIONS, Program, READ_EXTENSIONS, project_cameras, sketchcraft_cameras, to_glb,
 };
 #[cfg(not(target_arch = "wasm32"))]
-pub use perspectiva_programs::{Extension, Folders, LinkError, Placed};
+pub use perspectiva_programs::{
+    Attendant, Extension, Folders, LinkError, Placed, Startup, be_attendant, be_present, is_present,
+};
 pub use session::{Session, SharedSession, lock, share};
 
 use perspectiva_camera::CameraError;

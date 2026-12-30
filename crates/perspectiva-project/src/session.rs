@@ -77,6 +77,10 @@ impl Session {
     pub fn link_to(&mut self, origin: Origin) {
         let model = self.document.maquette.as_ref();
         self.link = model.map(|m| Link::new(origin, m));
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(l) = &mut self.link {
+            l.keep_sheets = l.origin.path.as_deref().is_some_and(crate::keeps_sheets);
+        }
         self.tell();
     }
 
@@ -101,6 +105,17 @@ impl Session {
             l.follow = follow;
         }
         self.tell();
+    }
+
+    /// Keeps the drawings made on the sheets of the model up to date, or no more. Remembered for that
+    /// model, but for a project of BIMCraft never saved.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn keep_sheets(&mut self, keep: bool) -> Result<(), ProjectError> {
+        let Some(l) = &mut self.link else { return Ok(()) };
+        l.keep_sheets = keep;
+        let path = l.origin.path.clone();
+        self.tell();
+        path.map_or(Ok(()), |p| crate::files::remember_sheets(&p, keep))
     }
 
     /// Changes what is known of the link, and tells.

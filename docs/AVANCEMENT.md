@@ -1,6 +1,6 @@
 # Avancement
 
-État au 30 décembre 2026, version 0.3.0 publiée. Ce document suffit pour reprendre le projet sans l'historique des discussions. À mettre à jour à chaque chantier fini.
+État au 30 décembre 2026 : version 0.3.0 publiée, suite faite sur `main` mais pas encore dans une version. Ce document suffit pour reprendre le projet sans l'historique des discussions. À mettre à jour à chaque chantier fini.
 
 ## En une phrase
 
@@ -30,6 +30,9 @@ PERSPECTIVA transforme une maquette d'architecture en dessin de perspective exac
 | IA | 58 outils MCP, seuls ou dans la fenêtre ouverte (port 7979) |
 | Diffusion | web hors ligne, installateur Windows, vérifications automatiques à chaque `push` |
 | 0.3.0 : BIMCraft et SketchCraft | extensions officielles dans les deux, projet ouvert suivi en direct, caméras devenues vues, dessin posé sur une feuille |
+| Après la 0.3.0 | PERSPECTIVA s'ouvre quand un bouton de BIMCraft ou SketchCraft le demande ; feuilles gardées à jour. Deux cases à cocher |
+
+**Essayé après la 0.3.0**, sur Windows : demande écrite dans un modèle par le moteur de SketchCraft, puis dans une vraie fenêtre BIMCraft ; PERSPECTIVA s'ouvre et pose le dessin en 2 à 3 secondes ; caméra déplacée dans BIMCraft ou SketchCraft, feuille refaite seule 12 à 13 secondes après. **Pas essayé** : le redémarrage de Windows, le relais du veilleur à une nouvelle version pendant une installation.
 
 **Essayé pour la 0.3.0** : tous les essais automatiques, sur Linux et Windows ; le programme d'installation publié ; le lien avec de vraies fenêtres de BIMCraft 0.12.0, et avec SketchCraft (moteur 0.3.30, boutons vus dans la fenêtre 0.3.28), sur des maquettes d'exemple. **Pas essayé** : cliquer les boutons à la souris dans une fenêtre SketchCraft (leur code a tourné hors fenêtre, avec le vrai moteur).
 
@@ -51,19 +54,17 @@ Rien n'est bloquant. Dans l'ordre d'utilité :
 
 ## Limites connues
 
-- Les boutons dans BIMCraft et SketchCraft ne peuvent pas ouvrir PERSPECTIVA : il doit déjà l'être.
+- Les boutons n'ouvrent PERSPECTIVA que si la case est cochée, sur Windows. Une fenêtre ouverte sur un autre projet ne leur répond pas.
 - Le suivi en direct demande un ordinateur ; un iPad lit le fichier et ses caméras.
-- Un dessin posé sur une feuille n'est refait que sur demande.
+- Une feuille gardée à jour est refaite une fois à chaque ouverture du projet, même sans changement.
 - Les autres limites du lien sont dans [LINKS](LINKS.md), celles du projet dans le [README](../README.md).
 
 ## Lever les limites
 
-Pistes étudiées le 30 décembre 2026, rien n'est commencé. Dans l'ordre conseillé :
+Pistes étudiées le 30 décembre 2026, les deux premières, l'ouverture par les boutons et les feuilles à jour, sont faites. Reste, dans l'ordre conseillé :
 
 | Limite | Comment la lever | Dépend de nous |
 | --- | --- | --- |
-| Les boutons n'ouvrent pas PERSPECTIVA | un petit veilleur de PERSPECTIVA, lancé avec Windows si l'on coche une case : il voit la demande écrite dans le projet et ouvre la fenêtre | oui |
-| Feuilles refaites sur demande | case « garder les feuilles à jour », qui attend une pause dans le travail pour ne pas remplir l'historique d'annulation | oui |
 | Objets qui se traversent : pas de ligne d'intersection | calculer l'intersection des triangles de deux objets, dans `geometry` puis `visibility` | oui |
 | 9 000 traits dans BIMCraft, 4 900 dans SketchCraft | BIMCraft compte par groupe : couper le dessin en plusieurs groupes. SketchCraft compte par feuille : réunir les traits bout à bout en lignes brisées, ce qui repousse la limite sans la supprimer | en partie |
 | Texte incliné impossible dans SketchCraft | tracer les lettres en traits, au prix du nombre de traits | oui |
@@ -82,6 +83,8 @@ Les commandes à passer avant de rendre un travail sont dans [AGENTS.md](../AGEN
 **Pièges déjà rencontrés**
 
 - Essayer le lien sans toucher aux vrais réglages : `BIMCRAFT_FAVORITES`, `BIMCRAFT_PLUGINS` et `SKETCHCRAFT_DOC` désignent un dossier à part. Travailler sur des copies, jamais sur de vrais projets, et n'en publier aucun.
+- `APPDATA` déplace les réglages de PERSPECTIVA (`sheets.json`, verrous), sauf `data/app.ron`, qu'egui demande à Windows : fermer la fenêtre d'essai avant qu'elle n'enregistre.
+- L'essai du veilleur écrit une vraie valeur `PERSPECTIVA` dans `HKCU\…\Run` : la retirer à la fin.
 - Le convertisseur web de BIMCraft se fait à la main ([IMPORT_PIPELINE](IMPORT_PIPELINE.md)) : il prend trop de mémoire pour les machines de GitHub.
 - Un seul appareil graphique à la fois dans les essais d'interface, sinon le pilote DirectX 12 de certaines machines tombe.
 - Le port 7878 est souvent pris par un autre logiciel : PERSPECTIVA utilise 7979.

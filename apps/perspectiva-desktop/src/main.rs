@@ -2,10 +2,15 @@
 //!
 //! `perspectiva-desktop [file] [--mcp [port]]`: opens a model or a project, and lets the AI clients of
 //! this computer work in the window. `perspectiva-desktop --extensions install|remove`: adds our
-//! buttons to BIMCraft and SketchCraft, or takes them away, without a window.
+//! buttons to BIMCraft and SketchCraft, or takes them away, without a window. `--live bimcraft|sketchcraft`
+//! follows what one has open. `--attendant` waits, without a window, for a button that asks for a drawing.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use perspectiva_project::{Document, Folders, SharedSession, Template, follow, share};
+mod attendant;
+
+use perspectiva_project::{
+    Document, Folders, Program, SharedSession, Startup, Template, be_present, folder, follow, share,
+};
 use std::error::Error;
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -34,12 +39,36 @@ fn start_mcp(session: SharedSession, port: u16) -> Result<SocketAddr, String> {
     receiver.recv().map_err(|e| e.to_string())?
 }
 
+/// Those a former version installed follow this one.
+fn renew_buttons() {
+    for e in Folders::of_this_computer().extensions() {
+        if e.installed()
+            && !e.current()
+            && let Err(why) = e.install()
+        {
+            tracing::warn!(
+                "the buttons in {} are those of a former version: {why}",
+                e.program.name()
+            );
+        }
+    }
+}
+
+fn remove_buttons() -> Result<(), Box<dyn Error>> {
+    // Nothing is left to attend to.
+    if let Some(s) = Startup::of_this_computer() {
+        s.disable()?;
+    }
+    for e in Folders::of_this_computer().extensions() {
+        e.remove()?;
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     tracing_subscriber::fmt().with_writer(std::io::stderr).init();
     let session = share(Document::new(Template::FurnishedRoom));
-    // What is saved in BIMCraft or SketchCraft shows by itself.
-    follow(&session);
-    let (mut mcp, mut file) = (None, None);
+    let (mut mcp, mut file, mut live) = (None, None, None);
     let mut args = std::env::args_os().skip(1).peekable();
     while let Some(arg) = args.next() {
         if arg == "--mcp" {
@@ -56,27 +85,29 @@ fn main() -> Result<(), Box<dyn Error>> {
             let all = Folders::of_this_computer().extensions();
             return match args.next().as_deref().and_then(|a| a.to_str()) {
                 Some("install") => Ok(all.iter().try_for_each(|e| e.install())?),
-                Some("remove") => Ok(all.iter().try_for_each(|e| e.remove())?),
+                Some("remove") => remove_buttons(),
                 _ => Err("--extensions takes install or remove".into()),
             };
+        } else if arg == "--attendant" {
+            renew_buttons();
+            return attendant::attend();
+        } else if arg == "--live" {
+            live = Some(match args.next().as_deref().and_then(|a| a.to_str()) {
+                Some("bimcraft") => Program::Bimcraft,
+                Some("sketchcraft") => Program::Sketchcraft,
+                _ => return Err("--live takes bimcraft or sketchcraft".into()),
+            });
         } else if arg.to_string_lossy().starts_with("--") {
             return Err(format!("unknown option {}; try [file] [--mcp [port]]", arg.display()).into());
         } else {
             file = Some(PathBuf::from(arg));
         }
     }
-    // Those a former version installed follow this one.
-    for e in Folders::of_this_computer().extensions() {
-        if e.installed()
-            && !e.current()
-            && let Err(why) = e.install()
-        {
-            tracing::warn!(
-                "the buttons in {} are those of a former version: {why}",
-                e.program.name()
-            );
-        }
-    }
+    // What is saved in BIMCraft or SketchCraft shows by itself.
+    follow(&session);
+    renew_buttons();
+    // Kept until the end: the attendant leaves requests to an open window.
+    let _present = folder().and_then(|f| be_present(&f).ok());
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("PERSPECTIVA")
@@ -97,6 +128,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             app.mcp = mcp;
             if let Some(file) = file {
                 app.open_path(&cc.egui_ctx, file);
+            }
+            if let Some(program) = live {
+                app.open_live(program);
             }
             Ok(Box::new(app))
         }),

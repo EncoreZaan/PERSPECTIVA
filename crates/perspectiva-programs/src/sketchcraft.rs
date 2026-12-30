@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Stdio};
+use std::time::{Duration, SystemTime};
 
 const NAME: &str = "SketchCraft";
 /// Items SketchCraft lets another program have on a sheet, and add at once.
@@ -32,6 +33,8 @@ pub fn live_model() -> Option<PathBuf> {
 struct Notebook {
     /// Scenes whose drawing is asked for.
     ask: Vec<String>,
+    /// When the last of them was, milliseconds since 1970.
+    asked_at: u64,
     /// For each scene drawn, its sheet and the first and last items of each run made on it.
     drawn: BTreeMap<String, Made>,
 }
@@ -58,6 +61,14 @@ impl Contents {
     fn notebook(&self) -> Notebook {
         let text = self.plugin_data.get(KEY).map_or("", String::as_str);
         serde_json::from_str(text).unwrap_or_default()
+    }
+
+    /// Those still there of a drawing: some may have been taken away by hand.
+    fn items_of(&self, made: &Made) -> Vec<u64> {
+        let ours = |i: &u64| made.items.iter().any(|[a, b]| (a..=b).contains(&i));
+        let all = self.sheet_items.iter();
+        let on_it = all.filter(|(i, v)| ours(i) && v["sheet"] == made.sheet);
+        on_it.map(|(i, _)| *i).collect()
     }
 }
 
@@ -100,6 +111,21 @@ impl Sketch {
     /// Scenes whose drawing the extension asks for, in the bytes of a model.
     pub fn asked(model: &[u8]) -> Vec<String> {
         Contents::read(model).notebook().ask
+    }
+
+    /// When a drawing was last asked for, if one still is.
+    pub fn asked_at(model: &[u8]) -> Option<SystemTime> {
+        let notes = Contents::read(model).notebook();
+        let at = SystemTime::UNIX_EPOCH.checked_add(Duration::from_millis(notes.asked_at))?;
+        (!notes.ask.is_empty()).then_some(at)
+    }
+
+    /// The scenes that have a drawing on a sheet, in the bytes of a model.
+    pub fn drawn(model: &[u8]) -> Vec<String> {
+        let contents = Contents::read(model);
+        let drawn = contents.notebook().drawn.into_iter();
+        let there = drawn.filter(|(_, made)| !contents.items_of(made).is_empty());
+        there.map(|(name, _)| name).collect()
     }
 
     /// Starts the server on a model.
@@ -242,15 +268,7 @@ impl Sketch {
                 id.ok_or_else(|| LinkError::Unclear(NAME, "the sheet has no number".into()))?
             }
         };
-        // Those still there: some may have been taken away by hand.
-        let ours = |i: &&u64| made.items.iter().any(|[a, b]| (a..=b).contains(i));
-        let on_it = |i: &&u64| {
-            contents
-                .sheet_items
-                .get(i)
-                .is_some_and(|v| v["sheet"] == made.sheet)
-        };
-        let old: Vec<&u64> = contents.sheet_items.keys().filter(ours).filter(on_it).collect();
+        let old = contents.items_of(&made);
         let renewed = !old.is_empty();
         let mut commands = Vec::new();
         if renewed {

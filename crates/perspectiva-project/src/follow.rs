@@ -2,10 +2,10 @@
 //! open, and otherwise in its file.
 
 use crate::link::{Seen, Stamp};
-use crate::live::{draw_in_sketch, draw_in_window, is_live_sketch, one_file, read_window};
+use crate::live::{Ready, is_live_sketch, named, one_file, read_window};
 use crate::{Adjustment, Document, Maquette, Origin, ProjectError, SharedSession, lock, read_model};
 use perspectiva_import::{BIMCRAFT_EXTENSIONS, Program};
-use perspectiva_programs::{Placed, Sketch, State, Waiting, Window, bridge_file};
+use perspectiva_programs::{LinkError, Placed, Sketch, State, Waiting, Window, bridge_file};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -18,8 +18,13 @@ const ASK: Duration = Duration::from_secs(1);
 const RETRY: Duration = Duration::from_secs(3);
 /// Between two readings of a window whose changes no longer show.
 const BLIND: Duration = Duration::from_secs(10);
+/// The person must have stopped for this long, there and here, before sheets are drawn again: each
+/// time is a step to undo in the other program.
+const PAUSE: Duration = Duration::from_secs(10);
 /// A window is kept busy a small part of the time at most: one over these.
 const SHARE_ASKED: u32 = 20;
+/// But one slow to answer was busy with something else, and is asked again before long.
+const LONGEST_ASKED: Duration = Duration::from_secs(5);
 const SHARE_READ: u32 = 10;
 
 /// The link of a session, as it was when it was looked at.
@@ -71,6 +76,16 @@ pub(crate) struct Watcher {
     refused_scenes: Vec<String>,
     /// The state requests were last looked for in.
     answered: Option<Seen>,
+    pause: Duration,
+    /// How things stood at the last look, since when, and whether the sheets were compared since.
+    still: Option<(u64, bool, Option<Seen>)>,
+    since: Instant,
+    compared: bool,
+    /// The state of the window and its steps to undo, and whether the last thing done there was to undo:
+    /// drawing on a sheet then would keep the person from redoing.
+    mark: Option<u64>,
+    steps: usize,
+    undone: bool,
 }
 
 impl Watcher {
@@ -86,6 +101,13 @@ impl Watcher {
             refused: Vec::new(),
             refused_scenes: Vec::new(),
             answered: None,
+            pause: PAUSE,
+            still: None,
+            since: now,
+            compared: false,
+            mark: None,
+            steps: 0,
+            undone: false,
         }
     }
 
@@ -121,6 +143,8 @@ impl Watcher {
             if task.origin.live.is_some() && self.answered != seen {
                 self.answered = seen;
                 self.answer_scenes(session, path);
+            } else if task.origin.live.is_some() && self.may_draw(session, seen) {
+                self.renew_scenes(session, path);
             }
             return;
         }
@@ -157,7 +181,7 @@ impl Watcher {
             return unsaved;
         };
         let state = window.state();
-        self.ask = Instant::now() + ASK.max(now.elapsed() * SHARE_ASKED);
+        self.ask = Instant::now() + (now.elapsed() * SHARE_ASKED).clamp(ASK, LONGEST_ASKED);
         let state = match state {
             Ok(s) => s,
             Err(_) => {
@@ -185,10 +209,16 @@ impl Watcher {
             return unsaved;
         }
         let seen = Some(Seen::Open(state.mark));
+        if self.mark.replace(state.mark) != Some(state.mark) {
+            self.undone = state.steps < self.steps;
+        }
+        self.steps = state.steps;
         let known = task.origin.seen == seen && task.origin.path == state.path;
         if known && self.answered != seen {
             self.answered = seen;
             self.answer_sheets(session);
+        } else if known && self.may_draw(session, seen) {
+            self.renew_sheets(session);
         } else if (!known || state.blind) && Instant::now() >= self.read {
             self.take(session, task, state);
         }
@@ -211,6 +241,70 @@ impl Watcher {
         task.give(session, origin, read);
     }
 
+    /// Whether the person wants the sheets kept up to date, and has stopped for a while.
+    fn may_draw(&mut self, session: &SharedSession, seen: Option<Seen>) -> bool {
+        let session = lock(session);
+        let keep = session.link().is_some_and(|l| l.keep_sheets);
+        let still = Some((session.revision(), keep, seen));
+        if self.still != still {
+            (self.still, self.since, self.compared) = (still, Instant::now(), false);
+        }
+        keep && !self.compared && !self.undone && self.since.elapsed() >= self.pause
+    }
+
+    /// The views drawn there under these names whose drawing is no longer the same.
+    fn stale(&mut self, session: &SharedSession, drawn: &[String]) -> Vec<Ready> {
+        self.compared = true;
+        let document = lock(session).document().clone();
+        let views = named(&document, drawn);
+        // Calculated with the session free.
+        let ready = views.iter().filter_map(|v| Ready::new(&document, v).ok());
+        let ready: Vec<Ready> = ready.collect();
+        let session = lock(session);
+        let Some(link) = session.link() else {
+            return Vec::new();
+        };
+        ready.into_iter().filter(|r| !r.is_drawn(link)).collect()
+    }
+
+    fn renew_sheets(&mut self, session: &SharedSession) {
+        let Some(drawn) = self.window.as_mut().and_then(|w| w.drawn().ok()) else {
+            return;
+        };
+        let stale = self.stale(session, &drawn);
+        let Some(window) = &mut self.window else { return };
+        if window.read_only && !stale.is_empty() {
+            self.window = None;
+            return tell(session, Err(perspectiva_programs::LinkError::ReadOnly.into()));
+        }
+        for r in stale {
+            let made = r.put(window, None);
+            if matches!(made, Err(ProjectError::Program(LinkError::Closed))) {
+                self.window = None;
+                return;
+            }
+            r.note(session);
+            tell(session, made);
+        }
+    }
+
+    fn renew_scenes(&mut self, session: &SharedSession, model: &std::path::Path) {
+        let drawn = Sketch::drawn(&std::fs::read(model).unwrap_or_default());
+        let stale = self.stale(session, &drawn);
+        if stale.is_empty() {
+            return;
+        }
+        let mut sketch = match Sketch::open(model) {
+            Ok(s) => s,
+            Err(e) => return tell(session, Err(e.into())),
+        };
+        for r in stale {
+            let made = r.put_in_sketch(&mut sketch);
+            r.note(session);
+            tell(session, made);
+        }
+    }
+
     /// Draws on the sheets of BIMCraft that wait for it.
     fn answer_sheets(&mut self, session: &SharedSession) {
         let Some(window) = &mut self.window else { return };
@@ -225,8 +319,12 @@ impl Watcher {
                 continue;
             }
             let document = lock(session).document().clone();
-            let made = of_camera(&document, &w.camera)
-                .and_then(|view| draw_in_window(window, &document, &view, Some(&w)));
+            let ready = of_camera(&document, &w.camera).and_then(|view| Ready::new(&document, &view));
+            let made = ready.and_then(|r| {
+                let placed = r.put(window, Some(&w))?;
+                r.note(session);
+                Ok(placed)
+            });
             if made.is_err() {
                 self.refused.push(w);
             }
@@ -245,7 +343,13 @@ impl Watcher {
         for name in asked {
             let document = lock(session).document().clone();
             let made = match &mut sketch {
-                Ok(s) => of_camera(&document, &name).and_then(|view| draw_in_sketch(s, &document, &view)),
+                Ok(s) => of_camera(&document, &name)
+                    .and_then(|view| Ready::new(&document, &view))
+                    .and_then(|r| {
+                        let placed = r.put_in_sketch(s)?;
+                        r.note(session);
+                        Ok(placed)
+                    }),
                 Err(_) => Err(perspectiva_programs::LinkError::NoSketchcraft.into()),
             };
             if made.is_err() {
@@ -280,6 +384,8 @@ fn leave(session: &SharedSession, task: &Task) {
     session.note_link(|l| {
         if l.origin == task.origin {
             (l.origin.live, l.origin.seen) = (None, None);
+            // Closed without being saved, it may have lost what was drawn there.
+            l.sent.clear();
         }
     });
 }
@@ -317,6 +423,7 @@ mod tests {
         history: Vec<&'static str>,
         cameras: Vec<Value>,
         notes: Vec<Value>,
+        groups: Vec<Value>,
         /// The scripts it was sent, and whether each was only tried.
         scripts: Vec<(String, bool)>,
         exports: usize,
@@ -334,6 +441,7 @@ mod tests {
             (_, Some("elements")) => match p["category"].as_str().unwrap() {
                 "view3d" => list(&desk.cameras),
                 "text" => list(&desk.notes),
+                "detailgroup" => list(&desk.groups),
                 "sheet" => {
                     list(&[json!({ "guid": "s1", "number": "A101", "name": "Salon", "paper": [420, 297] })])
                 }
@@ -347,7 +455,11 @@ mod tests {
             (_, Some("line_weights")) => json!({ "annotation": [0.1, 0.18, 0.25, 0.35, 0.5] }),
             ("script", _) => {
                 let text = asked["text"].as_str().unwrap().to_owned();
-                desk.scripts.push((text, asked["dry_run"] == true));
+                let dry = asked["dry_run"] == true;
+                desk.scripts.push((text, dry));
+                if dry {
+                    return json!({ "results": [{ "ids": [] }, { "elements": [] }] });
+                }
                 desk.notes.clear();
                 desk.history.push("Script");
                 json!([])
@@ -475,6 +587,57 @@ mod tests {
                 "{x} {y}"
             );
         }
+
+        // Kept up to date, its drawing follows the camera once the person has stopped.
+        let drawn = |desk: &Mutex<Desk>| desk.lock().unwrap().scripts.iter().filter(|s| !s.1).count();
+        {
+            let mut d = desk.lock().unwrap();
+            d.groups = vec![
+                json!({ "guid": "g1", "type": "PERSPECTIVA Salon", "view": "s1", "at": [0.0, 0.0] }),
+                json!({ "guid": "g2", "type": "Porte", "view": "s1", "at": [0.0, 0.0] }),
+            ];
+            d.cameras[0] = camera(2500.0);
+            d.history.push("Camera");
+        }
+        w.pause = Duration::ZERO;
+        let settle = |w: &mut Watcher| (0..6).for_each(|_| look(w, &session));
+        settle(&mut w);
+        assert_eq!(drawn(&desk), 0, "nobody asked for it");
+        lock(&session).note_link(|l| l.keep_sheets = true);
+        settle(&mut w);
+        assert_eq!(drawn(&desk), 1);
+        {
+            let d = desk.lock().unwrap();
+            let last = &d.scripts.iter().rfind(|s| !s.1).unwrap().0;
+            assert!(
+                last.starts_with(r#"delete {"ids":["g1"]}"#),
+                "in place of the one before"
+            );
+        }
+        // Something that is not in the picture, then an undo, which the person may take back.
+        desk.lock().unwrap().history.push("Text");
+        settle(&mut w);
+        assert_eq!(drawn(&desk), 1);
+        let change = |x: f64, undo: bool| {
+            let mut d = desk.lock().unwrap();
+            d.cameras[0] = camera(x);
+            if undo {
+                d.history.pop();
+            } else {
+                d.history.push("Camera");
+            }
+        };
+        change(2000.0, true);
+        settle(&mut w);
+        assert_eq!((lock(&session).document().observer.x, drawn(&desk)), (2.0, 1));
+        change(2200.0, false);
+        settle(&mut w);
+        assert_eq!(drawn(&desk), 2);
+        // While the person works, nothing is drawn.
+        w.pause = PAUSE;
+        change(2300.0, false);
+        settle(&mut w);
+        assert_eq!((lock(&session).document().observer.x, drawn(&desk)), (2.3, 2));
 
         // Another project opened there is none of this one: what is drawn stays.
         let cube = "# units: meters\n# z up\nv 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n";

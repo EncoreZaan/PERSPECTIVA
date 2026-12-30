@@ -40,7 +40,7 @@ Plus deux modèles de demande et trois ressources. Exemples de demande : « Ouvr
 
 `recent_models` donne les maquettes ouvertes dernièrement dans BIMCraft et SketchCraft. `import_model` lit `.skp`, `.obj`, `.sketchcraft` et `.glb` sans rien d'autre, et `.bimc`, `.bimcraft`, `.ifc` et `.rvt` par BIMCraft, qui doit être installé. Avec `follow`, le dessin se refait à chaque enregistrement de la maquette. `keep_views` remplace la maquette par une version plus récente en gardant les vues.
 
-`open_live` prend le projet ouvert dans la fenêtre de BIMCraft ou SketchCraft : ses changements arrivent sans enregistrer et ses caméras deviennent des vues. `send_to_sheet` y pose le dessin sur une feuille, `send_camera` y place la caméra d'une vue, `program_buttons` installe ou retire les boutons PERSPECTIVA. Détail : [LINKS](LINKS.md).
+`open_live` prend le projet ouvert dans la fenêtre de BIMCraft ou SketchCraft : ses changements arrivent sans enregistrer et ses caméras deviennent des vues. `send_to_sheet` y pose le dessin sur une feuille, `send_camera` y place la caméra d'une vue, `program_buttons` installe ou retire les boutons PERSPECTIVA, et avec `open_when_asked` le fait s'ouvrir à leur demande. `follow_model` avec `keep_sheets` garde les feuilles à jour. Détail : [LINKS](LINKS.md).
 
 ## Sécurité
 

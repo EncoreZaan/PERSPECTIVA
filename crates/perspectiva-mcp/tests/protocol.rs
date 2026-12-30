@@ -30,6 +30,11 @@ impl Client {
 
     fn start_with(variables: &[(&str, std::path::PathBuf)]) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_perspectiva-mcp"))
+            // Nothing is written among the settings of the person who runs this.
+            .envs(
+                ["APPDATA", "XDG_DATA_HOME"]
+                    .map(|v| (v, std::env::temp_dir().join("perspectiva-mcp-settings"))),
+            )
             .envs(variables.iter().map(|(k, v)| (k, v)))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -570,6 +575,9 @@ fn the_buttons_of_other_programs_are_put_and_taken_away() {
     let mut c = Client::start_with(&[
         ("BIMCRAFT_FAVORITES", folder.join("bimcraft/favorites.json")),
         ("BIMCRAFT_PLUGINS", plugins.clone()),
+        ("APPDATA", folder.clone()),
+        ("XDG_DATA_HOME", folder.clone()),
+        ("HOME", folder.clone()),
         ("SKETCHCRAFT_DOC", models.join("live.sketchcraft")),
     ]);
     let installed = |r: &Value| -> Vec<bool> {
@@ -601,5 +609,22 @@ fn the_buttons_of_other_programs_are_put_and_taken_away() {
         assert!(c.refusal("open_live", json!({ "program": program })).len() > 20);
     }
     assert_eq!(c.call("get_project", json!({})), before);
+
+    // The drawings of a model can be kept up to date where they can be put, and it is remembered.
+    let keep = json!({ "keep_sheets": true });
+    assert!(c.refusal("follow_model", keep.clone()).contains("BIMCraft"));
+    let slab = r#"{ "format": 1, "vertices": { "1": {"p": [0,0,0]}, "2": {"p": [4,0,0]}, "3": {"p": [4,3,0]} },
+        "faces": { "10": {"outer": [1,2,3], "group": 20} }, "groups": { "20": {"name": "Dalle", "parent": null} } }"#;
+    std::fs::write(models.join("live.sketchcraft"), slab).unwrap();
+    let open = json!({ "program": "sketchcraft" });
+    c.call("open_live", open.clone());
+    let kept = |c: &mut Client, p: Value| c.call("follow_model", p)["sheets_kept_up_to_date"].clone();
+    assert_eq!(kept(&mut c, json!({})), false);
+    assert_eq!(kept(&mut c, keep), true);
+    c.call("open_live", open.clone());
+    assert_eq!(kept(&mut c, json!({})), true);
+    assert_eq!(kept(&mut c, json!({ "keep_sheets": false })), false);
+    c.call("open_live", open);
+    assert_eq!(kept(&mut c, json!({})), false);
     std::fs::remove_dir_all(&folder).unwrap();
 }

@@ -26,7 +26,7 @@ Cotes, textes et retouches par-dessus le dessin ; SketchUp, OBJ et SketchCraft ;
 
 Logiciels séparés, reliés : boutons PERSPECTIVA dans les deux, projet ouvert suivi en direct, caméras devenues vues, dessin posé sur une feuille là-bas. Voir [LINKS](LINKS.md).
 
-Reste : ouvrir PERSPECTIVA depuis leurs boutons, ce que leurs extensions n'ont pas le droit de faire aujourd'hui.
+PERSPECTIVA s'ouvre à la demande de leurs boutons et garde les feuilles à jour, si on le coche.
 
 ## Phase 6 — Pédagogie et diffusion
 

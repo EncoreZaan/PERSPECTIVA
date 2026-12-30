@@ -13,8 +13,8 @@ PERSPECTIVA reste un logiciel à part, relié aux deux autres. Il n'y a pas de c
 
 1. Ouvrir le projet dans BIMCraft ou SketchCraft. Dans BIMCraft, `File > Settings > Agents` : **Listen**, et **Allow agents to edit** pour recevoir des dessins.
 2. Dans PERSPECTIVA, menu **BIMCraft et SketchCraft** → **Ouvrir en direct**.
-3. Chaque caméra placée là-bas devient une vue. **Mettre ce dessin sur une feuille** l'y pose ; un dessin déjà posé est remplacé là où il a été déplacé, et s'annule en un pas.
-4. **Boutons PERSPECTIVA dans…** ajoute les extensions, visibles au démarrage suivant du logiciel. Décocher les retire. En ligne de commande : `perspectiva-desktop --extensions install` ou `remove`.
+3. Chaque caméra placée là-bas devient une vue. **Mettre ce dessin sur une feuille** l'y pose ; un dessin déjà posé est remplacé là où il a été déplacé, et s'annule en un pas. **Garder les feuilles à jour** refait seul les dessins déjà posés, quand ils changent.
+4. **Boutons PERSPECTIVA dans…** ajoute les extensions, visibles au démarrage suivant du logiciel. Décocher les retire. **Ouvrir PERSPECTIVA quand un bouton le demande** le fait répondre même fermé (Windows). En ligne de commande : `perspectiva-desktop --extensions install` ou `remove`.
 
 | Bouton | Effet |
 | --- | --- |
@@ -31,11 +31,14 @@ PERSPECTIVA reste un logiciel à part, relié aux deux autres. Il n'y a pas de c
 - Une caméra déplacée là-bas déplace la vue. Les réglages de traits, cotes et retouches faits ici restent. Une vue supprimée ici ne revient pas.
 - Fenêtre fermée : PERSPECTIVA suit le fichier enregistré. « Enregistrer sous » est suivi si la maquette est la même ; un autre projet ouvert dans la fenêtre ne remplace jamais celui-ci.
 - Le dessin posé sur une feuille est le `Drawing` de l'export, aux mêmes couleurs et épaisseurs. Une feuille n'est refaite que si on le demande.
+- **Feuilles gardées à jour** : choix retenu pour chaque maquette, non coché au départ. Un dessin n'est refait que si son encre a changé, après 10 secondes sans rien faire ici ni là-bas. Un dessin effacé là-bas ne revient pas. Après une annulation dans BIMCraft, rien n'est posé avant l'action suivante, pour ne pas empêcher de rétablir. À l'ouverture d'un projet, les dessins sont refaits une fois : rien ne dit s'ils sont à jour.
+- **Le veilleur** est PERSPECTIVA lancé sans fenêtre par Windows (`--attendant`), si on l'a coché. Il ne fait que lire, une demande n'ouvre la fenêtre qu'une fois, et celles d'avant l'ouverture du projet ne comptent pas. Il se repose tant qu'une fenêtre est ouverte, s'arrête dès qu'on décoche, et part avec la désinstallation. La fenêtre qu'il ouvre (`--live`) garde les vues du dernier projet si c'est la même maquette.
 - Seuls nos deux fichiers sont écrits dans le dossier des extensions, et seuls eux sont retirés, aussi à la désinstallation.
 
 ## Limites
 
-- Une extension n'a pas le droit de lancer un programme : PERSPECTIVA doit être déjà ouvert pour répondre aux boutons.
+- Une extension n'a pas le droit de lancer un programme : sans la case à cocher, PERSPECTIVA doit être déjà ouvert pour répondre aux boutons.
+- Une fenêtre de PERSPECTIVA ouverte sur un autre projet ne répond pas aux boutons et n'est pas remplacée : ouvrir le projet en direct.
 - Un cadrage décalé (`shift`) n'existe pas dans une caméra BIMCraft ou SketchCraft : elle reprend l'œil et le regard, pas le décentrement.
 - Un dessin prend au plus 9 000 traits dans BIMCraft et 4 900 dans SketchCraft. Au-delà, c'est dit et rien n'est posé.
 - BIMCraft refuse un trait de 1 mm ou moins : il est repassé sur lui-même, sans changer ce qui se voit. SketchCraft ne sait pas incliner un texte.

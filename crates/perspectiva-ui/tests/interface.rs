@@ -449,6 +449,14 @@ fn bimcraft_and_sketchcraft_are_in_one_menu() {
     h.get_by_label("BIMCraft et SketchCraft").click();
     h.run_steps(4);
     assert!(h.query_by_label("Y placer la caméra de cette vue").is_some());
+    // Ticked, then no more, which is as nothing kept on this computer.
+    for wanted in [true, false] {
+        h.get_by_label("Garder les feuilles à jour").click();
+        h.run_steps(4);
+        assert_eq!(lock(&session).link().unwrap().keep_sheets, wanted);
+        h.get_by_label("BIMCraft et SketchCraft").click();
+        h.run_steps(4);
+    }
     let before = lock(&session).document().clone();
     h.get_by_label(sheet).click();
     // Asked in the background, answered in a sentence.

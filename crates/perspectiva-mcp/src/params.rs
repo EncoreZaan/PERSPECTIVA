@@ -55,6 +55,10 @@ pub struct ImportModel {
 pub struct FollowModel {
     /// Take each new state of the file as it is saved, or no more.
     pub follow: Option<bool>,
+    /// Keep the drawings already on the sheets of the BIMCraft or SketchCraft model up to date, while it is
+    /// open there: they are drawn again when they change, after ten seconds without a change. Each
+    /// time is a step to undo there. Remembered for that model.
+    pub keep_sheets: Option<bool>,
     /// Read the file again now.
     #[serde(default)]
     pub refresh: bool,
@@ -89,6 +93,9 @@ pub struct ProgramButtons {
     pub program: Option<Program>,
     #[serde(default)]
     pub action: ButtonsWanted,
+    /// Have PERSPECTIVA open by itself when one of these buttons asks for a drawing, or no more: a part of
+    /// it then starts with Windows, without a window. Only when the person wants it.
+    pub open_when_asked: Option<bool>,
 }
 
 #[derive(Deserialize, JsonSchema)]

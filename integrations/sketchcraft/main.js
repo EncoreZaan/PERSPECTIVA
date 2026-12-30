@@ -52,7 +52,7 @@ sketchcraft.command("sheet", async (ctx) => {
   if (!names.length) return ctx.toast("Ce modèle n'a pas de scène : placez d'abord une caméra.");
   const form = await ctx.ask({
     title: "Perspective construite sur une feuille",
-    text: "PERSPECTIVA doit être ouvert et suivre ce modèle : BIMCraft et SketchCraft > Ouvrir en direct le modèle de SketchCraft.",
+    text: "PERSPECTIVA doit suivre ce modèle : BIMCraft et SketchCraft > Ouvrir en direct le modèle de SketchCraft. Il s'ouvre seul si vous l'y avez autorisé, dans ce même menu.",
     ok: "Demander le dessin",
     fields: [{ id: "view", label: "Scène", type: "choice", options: names, value: names[0] }],
   });
@@ -64,6 +64,6 @@ sketchcraft.command("sheet", async (ctx) => {
     // An unreadable notebook starts again.
   }
   const ask = (book.ask || []).filter((n) => n !== form.view);
-  const kept = await ctx.run({ cmd: "plugin_data", plugin: BOOK, value: JSON.stringify({ ...book, ask: [...ask, form.view] }) });
+  const kept = await ctx.run({ cmd: "plugin_data", plugin: BOOK, value: JSON.stringify({ ...book, ask: [...ask, form.view], asked_at: Date.now() }) });
   ctx.toast(kept.ok ? `Dessin demandé : ${form.view}.` : kept.error);
 });
