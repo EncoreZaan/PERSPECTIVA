@@ -21,7 +21,7 @@ expect_used = "deny"
 panic = "deny"
 
 [dependencies]
-# MIT OR Apache-2.0. Without `laz`: point clouds are not drawn.
+# MIT OR Apache-2.0. The reader of Revit files brings `laz` (Apache-2.0) back, which is not used.
 bimcraft-core = { git = "https://github.com/IPedrax/BIMCraft", rev = "7744d2a3b1baacfa7a51d754cac2f4d04c61d759", default-features = false }
 # Apache-2.0, with its notice in the licences beside the converter.
 bimcraft-rvt = { git = "https://github.com/IPedrax/BIMCraft", rev = "7744d2a3b1baacfa7a51d754cac2f4d04c61d759" }

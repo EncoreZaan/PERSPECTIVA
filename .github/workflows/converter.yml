@@ -45,6 +45,14 @@ jobs:
           get bindgen "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$BINDGEN/wasm-bindgen-$BINDGEN-x86_64-unknown-linux-musl.tar.gz" "$BINDGEN_SHA256"
           get binaryen "https://github.com/WebAssembly/binaryen/releases/download/$BINARYEN/binaryen-$BINARYEN-x86_64-linux.tar.gz" "$BINARYEN_SHA256"
           get about "https://github.com/EmbarkStudios/cargo-about/releases/download/$ABOUT/cargo-about-$ABOUT-x86_64-unknown-linux-musl.tar.gz" "$ABOUT_SHA256"
+      # At this commit, one file of the engine forgets an import that only browsers need. To be taken out
+      # with the next commit that has it.
+      - name: Correctif
+        run: |
+          cargo fetch --locked
+          file=$(ls "$HOME"/.cargo/git/checkouts/bimcraft-*/7744d2a/crates/core/src/cloud/copc.rs)
+          sed -i 's/^use std::io::{Read, SeekFrom};$/use std::io::{Read, Seek, SeekFrom};/' "$file"
+          grep -qx 'use std::io::{Read, Seek, SeekFrom};' "$file"
       - name: Moteur
         run: |
           export RUSTFLAGS="-C link-arg=-zstack-size=16777216 --remap-path-prefix=$HOME=/build"
