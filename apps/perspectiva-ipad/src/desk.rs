@@ -18,8 +18,8 @@ use objc2_ui_kit::{
     UIApplication, UIEvent, UIEventButtonMask, UIGestureRecognizer, UIGestureRecognizerDelegate,
     UIGestureRecognizerState as State, UIHoverGestureRecognizer, UIKeyModifierFlags,
     UIKeyboardHIDUsage as Hid, UIPanGestureRecognizer, UIPasteboard, UIPinchGestureRecognizer, UIPress,
-    UIPressesEvent, UIScrollTypeMask, UITouch, UITouchType, UIView, UIViewAutoresizing, UIViewController,
-    UIWindowScene,
+    UIPressesEvent, UIScrollTypeMask, UITouch, UITouchPhase, UITouchType, UIView, UIViewAutoresizing,
+    UIViewController, UIWindowScene,
 };
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -36,6 +36,8 @@ struct Said {
     modifiers: Modifiers,
     /// Touches that are a pointer, named as `winit` does: by their address.
     pointers: BTreeSet<u64>,
+    /// Whether the pointer is known to hover something.
+    hovers: bool,
     /// The button of the last click.
     second: bool,
     /// Keys that are down and repeat, with when they last did.
@@ -58,6 +60,14 @@ impl Said {
         self.events.push(event);
         if let Some(ctx) = &self.ctx {
             ctx.request_repaint();
+        }
+    }
+
+    /// The pointer goes away when it has not moved for a while: a gesture brings it back.
+    fn return_to(&mut self, p: CGPoint) {
+        if !self.hovers {
+            let at = self.at(p);
+            self.say(Event::PointerMoved(at));
         }
     }
 
@@ -223,11 +233,9 @@ define_class!(
                     // It is clicking: the touch tells where.
                     return;
                 }
+                s.hovers = matches!(g.state(), State::Began | State::Changed);
                 let at = s.at(place);
-                s.say(match g.state() {
-                    State::Began | State::Changed => Event::PointerMoved(at),
-                    _ => Event::PointerGone,
-                });
+                s.say(if s.hovers { Event::PointerMoved(at) } else { Event::PointerGone });
             });
         }
 
@@ -241,12 +249,21 @@ define_class!(
             said(|s| {
                 s.hold(g.modifierFlags());
                 if g.state() == State::Began {
-                    // The pointer goes away when it has not moved for a while.
-                    let at = s.at(place);
-                    s.say(Event::PointerMoved(at));
+                    // The place moves with what is slid, though the pointer does not.
+                    s.return_to(CGPoint { x: place.x - by.x, y: place.y - by.y });
                 }
                 let by = Vec2::new(by.x as f32, by.y as f32);
-                s.wheel(by, phase(g.state()), source);
+                // egui moves nothing by the messages that begin and end, which carry some of the way here.
+                let phase = phase(g.state());
+                if phase == TouchPhase::Start {
+                    s.wheel(Vec2::ZERO, phase, source);
+                }
+                if phase != TouchPhase::Cancel && by != Vec2::ZERO {
+                    s.wheel(by, TouchPhase::Move, source);
+                }
+                if matches!(phase, TouchPhase::End | TouchPhase::Cancel) {
+                    s.wheel(Vec2::ZERO, phase, source);
+                }
             });
         }
 
@@ -256,8 +273,7 @@ define_class!(
             said(|s| match g.state() {
                 State::Began => {
                     s.scale = g.scale();
-                    let at = s.at(place);
-                    s.say(Event::PointerMoved(at));
+                    s.return_to(place);
                 }
                 State::Changed if s.scale > 0.0 => {
                     let by = g.scale() / s.scale;
@@ -284,13 +300,16 @@ define_class!(
             true
         }
 
-        /// Fingers and pens are for `winit`; this only notes which touches are clicks.
+        /// Fingers and pens are for `winit`; this only notes which touches are clicks. A pointer that
+        /// hovers is told as a touch too, of another phase.
         #[unsafe(method(gestureRecognizer:shouldReceiveTouch:))]
-        fn receives_touch(&self, _: &UIGestureRecognizer, touch: &UITouch) -> bool {
-            let id = std::ptr::from_ref(touch) as u64;
-            let click = touch.r#type() == UITouchType::IndirectPointer;
-            said(|s| if click { s.pointers.insert(id) } else { s.pointers.remove(&id) });
-            false
+        fn receives_touch(&self, g: &UIGestureRecognizer, touch: &UITouch) -> bool {
+            if touch.phase() == UITouchPhase::Began {
+                let id = std::ptr::from_ref(touch) as u64;
+                let click = touch.r#type() == UITouchType::IndirectPointer;
+                said(|s| if click { s.pointers.insert(id) } else { s.pointers.remove(&id) });
+            }
+            g.downcast_ref::<UIHoverGestureRecognizer>().is_some()
         }
     }
 );
@@ -386,6 +405,7 @@ impl Desk {
         let delegate = ProtocolObject::from_ref(&*desk);
         let hover = Hover::new(mtm);
         hover.tell(&desk, sel!(hovered:));
+        hover.setCancelsTouchesInView(false);
         hover.setDelegate(Some(delegate));
         view.addGestureRecognizer(&hover);
         for kind in [UIScrollTypeMask::Continuous, UIScrollTypeMask::Discrete] {

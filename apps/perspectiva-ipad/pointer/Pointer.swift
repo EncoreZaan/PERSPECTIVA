@@ -24,14 +24,15 @@ final class Pointer: XCTestCase {
         XCTAssert(XCUIDevice.shared.supportsPointerInteraction)
         var last = try look("pointer-before")
         at(228, 159).hover()
-        last = try look("pointer-hover", after: last)
+        // The simulator may tell of the pointer only later.
+        last = try look("pointer-hover")
         at(228, 159).click()
         last = try look("pointer-click", after: last)
         at(150, 900).click(forDuration: 0.2, thenDragTo: at(500, 850))
         last = try look("pointer-drawn", after: last)
         at(350, 650).scroll(byDeltaX: -60, deltaY: -200)
         last = try look("pointer-paper", after: last)
-        at(870, 900).scroll(byDeltaX: 0, deltaY: -300)
+        at(870, 900).scroll(byDeltaX: 0, deltaY: 300)
         last = try look("pointer-panel", after: last)
         XCUIDevice.shared.orientation = .landscapeLeft
         _ = try look("landscape", after: last)

@@ -89,6 +89,7 @@ if command -v xcodegen > /dev/null; then
   sleep 12
   (cd "$here/pointer" && xcodegen generate --quiet)
   # The variables that begin so are given to the trial, without the beginning.
-  TEST_RUNNER_PICTURES="$PWD/$pictures" xcodebuild test -quiet -project "$here/pointer/Pointer.xcodeproj" \
-    -scheme Pointer -destination "id=$ipad" -derivedDataPath "$here/pointer/build"
+  TEST_RUNNER_PICTURES="$PWD/$pictures" xcodebuild test -project "$here/pointer/Pointer.xcodeproj" \
+    -scheme Pointer -destination "id=$ipad" -derivedDataPath "$here/pointer/build" \
+    > "$pictures/pointer-trial.txt" 2>&1 || { grep "error:" "$pictures/pointer-trial.txt"; exit 1; }
 fi
