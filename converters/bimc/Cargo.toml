@@ -1,10 +1,10 @@
-# Turns a BIMCraft project (.bimc, .bimcraft) into the GLB that PERSPECTIVA reads, in a browser.
+# Turns a BIMCraft project (.bimc, .bimcraft), an IFC or a Revit file into the GLB that PERSPECTIVA reads, in a browser.
 #
 # A workspace of its own: BIMCraft's engine takes 20 minutes and a lot of memory to compile, and
 # nothing else here should wait for it. See docs/IMPORT_PIPELINE.md.
 [package]
 name = "perspectiva-bimc"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
@@ -23,6 +23,8 @@ panic = "deny"
 [dependencies]
 # MIT OR Apache-2.0. Without `laz`: point clouds are not drawn.
 bimcraft-core = { git = "https://github.com/IPedrax/BIMCraft", rev = "7744d2a3b1baacfa7a51d754cac2f4d04c61d759", default-features = false }
+# Apache-2.0, with its notice in the licences beside the converter.
+bimcraft-rvt = { git = "https://github.com/IPedrax/BIMCraft", rev = "7744d2a3b1baacfa7a51d754cac2f4d04c61d759" }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 getrandom = { version = "0.4", features = ["wasm_js"] }

@@ -1,0 +1,70 @@
+name: Convertisseur web
+
+# Makes the reader of BIMCraft, IFC and Revit files for browsers, by hand: once in a while, when
+# `converters/bimc` changes. What it gives is tried, then joined to a release by hand. See
+# docs/IMPORT_PIPELINE.md.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  bimc:
+    name: Convertisseur
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      BINDGEN: "0.2.131"
+      BINDGEN_SHA256: 98086fb6ceb07d67906c476c7d1ea86fa1a0c6b8ccf5d1023acdaf7088fec862
+      BINARYEN: version_134.a
+      BINARYEN_SHA256: 1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd
+      ABOUT: "0.9.3"
+      ABOUT_SHA256: 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
+    defaults:
+      run:
+        working-directory: converters/bimc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The engine takes 17 GB to compile, more than there is here.
+      - name: Mémoire d'appoint
+        run: |
+          df -h / /mnt; free -g
+          sudo swapoff -a
+          sudo fallocate -l 24G /appoint && sudo chmod 600 /appoint
+          sudo mkswap /appoint && sudo swapon /appoint
+          free -g
+      - run: rustup toolchain install
+      - name: Outils
+        run: |
+          get() { curl -sSfL -o "$1.tar.gz" "$2"; echo "$3  $1.tar.gz" | sha256sum -c -; mkdir "$1"; tar -xzf "$1.tar.gz" -C "$1" --strip-components 1; }
+          cd "$RUNNER_TEMP"
+          get bindgen "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$BINDGEN/wasm-bindgen-$BINDGEN-x86_64-unknown-linux-musl.tar.gz" "$BINDGEN_SHA256"
+          get binaryen "https://github.com/WebAssembly/binaryen/releases/download/$BINARYEN/binaryen-$BINARYEN-x86_64-linux.tar.gz" "$BINARYEN_SHA256"
+          get about "https://github.com/EmbarkStudios/cargo-about/releases/download/$ABOUT/cargo-about-$ABOUT-x86_64-unknown-linux-musl.tar.gz" "$ABOUT_SHA256"
+      - name: Moteur
+        run: |
+          export RUSTFLAGS="-C link-arg=-zstack-size=16777216 --remap-path-prefix=$HOME=/build"
+          /usr/bin/time -v cargo build --release --locked --target wasm32-unknown-unknown -j 2
+      - name: Page
+        run: |
+          "$RUNNER_TEMP/bindgen/wasm-bindgen" --target no-modules --no-typescript --out-name bimc --out-dir out target/wasm32-unknown-unknown/release/perspectiva-bimc.wasm
+          "$RUNNER_TEMP/binaryen/bin/wasm-opt" -Oz --all-features out/bimc_bg.wasm -o out/bimc_bg.wasm
+          ls -l out
+      - name: Licences
+        run: |
+          "$RUNNER_TEMP/about/cargo-about" generate --locked -o out/bimc-licences.txt about.hbs
+          cat "$HOME"/.cargo/git/checkouts/bimcraft-*/7744d2a/NOTICE >> out/bimc-licences.txt
+          grep -q "^- smartstring " out/bimc-licences.txt
+      - name: Archive
+        run: |
+          tar -czf bimc-web.tar.gz -C out bimc.js bimc_bg.wasm bimc-licences.txt
+          sha256sum bimc-web.tar.gz | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bimc-web
+          path: converters/bimc/bimc-web.tar.gz
+          if-no-files-found: error

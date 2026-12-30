@@ -1,0 +1,5 @@
+# Licences of what is in the converter, for `cargo about`: see `.github/workflows/converter.yml`.
+accepted = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib", "Unicode-3.0", "CC0-1.0", "IJG", "MPL-2.0"]
+targets = ["wasm32-unknown-unknown"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true

@@ -89,6 +89,7 @@ dependencies = [
  "image-webp",
  "jpeg-encoder",
  "krilla",
+ "laz",
  "proj4rs",
  "quick-xml",
  "rayon",
@@ -112,6 +113,18 @@ dependencies = [
 name = "bimcraft-i18n"
 version = "1.0.0-pre.1"
 source = "git+https://github.com/IPedrax/BIMCraft?rev=7744d2a3b1baacfa7a51d754cac2f4d04c61d759#7744d2a3b1baacfa7a51d754cac2f4d04c61d759"
+
+[[package]]
+name = "bimcraft-rvt"
+version = "1.0.0-pre.1"
+source = "git+https://github.com/IPedrax/BIMCraft?rev=7744d2a3b1baacfa7a51d754cac2f4d04c61d759#7744d2a3b1baacfa7a51d754cac2f4d04c61d759"
+dependencies = [
+ "bimcraft-core",
+ "cfb",
+ "flate2",
+ "memchr",
+ "serde_json",
+]
 
 [[package]]
 name = "bitflags"
@@ -182,6 +195,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "byteorder"
+version = "1.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "34fb07aac3b9f547c7af8dc897dfe73c10847b6c71130c364bdd7891d979c816"
+
+[[package]]
 name = "byteorder-lite"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -194,6 +213,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dec551ab6e7578819132c713a93c022a05d60159dc86e7a7050223577484c55a"
 dependencies = [
  "rustversion",
+]
+
+[[package]]
+name = "cfb"
+version = "0.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e248fafff4fe4ec504973c4f6789f29f1b5d5131f2999949abba8e661275d197"
+dependencies = [
+ "fnv",
+ "uuid",
+ "web-time",
 ]
 
 [[package]]
@@ -452,6 +482,12 @@ checksum = "98de4bbd547a563b716d8dfa9aad1cb19bfab00f4fa09a6a4ed21dbcf44ce9c4"
 dependencies = [
  "num-traits",
 ]
+
+[[package]]
+name = "fnv"
+version = "1.0.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
 
 [[package]]
 name = "foldhash"
@@ -780,6 +816,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "laz"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0dccd63a9175618371557b3e92b61ab4e7cffb459d8d2d32ec4e39feaddc61b2"
+dependencies = [
+ "byteorder",
+ "num-traits",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -902,9 +948,10 @@ dependencies = [
 
 [[package]]
 name = "perspectiva-bimc"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bimcraft-core",
+ "bimcraft-rvt",
  "getrandom",
  "js-sys",
  "wasm-bindgen",
@@ -1547,6 +1594,16 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
+
+[[package]]
+name = "uuid"
+version = "1.30.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "22fba122fa19a06b197404c06a270ca3f71336b6be37e3caacbb1f8060bd844b"
+dependencies = [
+ "js-sys",
+ "wasm-bindgen",
+]
 
 [[package]]
 name = "vello_common"
