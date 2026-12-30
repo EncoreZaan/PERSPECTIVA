@@ -46,6 +46,8 @@ Mesuré sur un ordinateur à 20 cœurs logiques et puce graphique intégrée (Ra
 | Ouvrir une maquette GLB | 107 → 36 ms | 866 → 219 ms | mesuré ; dessins identiques ensuite |
 | Exports PDF, planches | | 347 → 167 ms, 634 → 457 ms | mesurés |
 
+Essayé aussi : une vraie fenêtre Windows avec 5 300 objets, qui répond en moins d'une milliseconde ; le site dans Edge, sur la vraie puce, 129 images par seconde en zoomant sur ces 5 300 objets au niveau « Intermédiaire » ; le site dans WebKit, dessin juste (ce navigateur d'essai n'a pas de puce graphique : sa vitesse ne dit rien d'un iPad) ; l'iPad simulé par GitHub, traits dessinés par Metal, feuille déplacée au trackpad. **Pas essayé** : la vitesse sur un vrai iPad.
+
 ### 0.5.0
 
 | Chantier | Contenu | Essayé |
