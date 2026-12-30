@@ -48,6 +48,7 @@ PERSPECTIVA transforme une maquette d'architecture en dessin de perspective exac
 | Coupes libres | bouton « Couper » du plan, ou « Coupes » dans les réglages : le long d'une ligne ou à une hauteur ; murs coupés pleins ([GEOMETRY](GEOMETRY.md)) | 60 coupes au hasard contre un autre calcul ; dans la fenêtre, sur une maison |
 | Application iPad | la même que sur ordinateur, tous les cœurs et Metal, avec le moteur de BIMCraft ; `.ipa` à signer soi-même ([IPAD](IPAD.md)) | sur un iPad Pro 13 pouces simulé par GitHub : dessin, maquette reçue d'une autre application, projet retrouvé au redémarrage, boutons touchés, trait au doigt, texte au clavier validé par « Entrée », projet enregistré dans Fichiers, passage du portrait au paysage. **Pas sur un vrai iPad** ; avec le moteur, compilée mais pas lancée (le simulateur l'essaie sans lui) |
 | Doigts et Apple Pencil | `hands.rs`, avant egui : paume ignorée, deux doigts déplacent, toucher à deux doigts annule, panneaux qui défilent même depuis un curseur, trait qui suit la pression, boutons à la taille du doigt, portrait, paysage, écran partagé | contacts simulés un par un dans la vraie interface, images regardées en six formats ; stylet simulé sur le site, avec WebKit. **Pas avec un vrai Pencil** |
+| Magic Keyboard et trackpad | touches, raccourcis, survol, clic, défilement avec élan, pincement, copier-coller ; `desk.rs` de l'application iPad, car `winit` ne les transmet pas ([IPAD](IPAD.md)). Survol du Pencil par la même occasion | @ESSAI@ |
 | Nombres à la française | une virgule est acceptée partout ; elle était ignorée | dans la fenêtre |
 | IFC et Revit dans le navigateur | convertisseur web refait par GitHub ([IMPORT_PIPELINE](IMPORT_PIPELINE.md)) | avec WebKit : maison en BIMCraft et IFC, villa de 949 objets en 3,7 s ; deux Revit de 144 et 183 Mo arrêtent la page, refusés désormais avec un message |
 | Mac et Linux | l'application se fabrique sur GitHub avec celle de Windows, à chaque étiquette `v…` | ouverte sur un Mac et un Linux de GitHub, fenêtre photographiée. Sur Mac elle n'est pas signée : au premier lancement, macOS la refuse, il faut l'autoriser dans Réglages, Confidentialité et sécurité, « Ouvrir quand même » |
@@ -63,7 +64,7 @@ PERSPECTIVA transforme une maquette d'architecture en dessin de perspective exac
 
 Rien n'est bloquant. Dans l'ordre d'utilité :
 
-1. **Essayer sur un vrai iPad, avec le Pencil** : jamais fait. Vérifier l'installation, la vitesse, la paume, la pression, le clavier, un gros IFC, l'export PDF.
+1. **Essayer sur un vrai iPad, avec le Pencil** : jamais fait. Vérifier l'installation, la vitesse, la paume, la pression, le survol, le Magic Keyboard en AZERTY, le trackpad, un gros IFC, l'export PDF.
 2. **Décider du compte Apple** : gratuit, l'application est à signer de nouveau tous les 7 jours ; développeur (99 € par an), un an, ou TestFlight et l'App Store.
 3. **Imprimer un PDF et le mesurer** à la règle : l'échelle est vérifiée par calcul, pas sur papier.
 4. **Choisir la licence du dépôt.** Il est public sans licence : personne n'a le droit de réutiliser le code.
@@ -86,7 +87,7 @@ Pistes étudiées le 30 décembre 2026. Reste, dans l'ordre conseillé :
 | --- | --- | --- |
 | Meubles de Revit en boîtes | BIMCraft doit lire la géométrie des familles ; en attendant, exporter en IFC | non |
 | Revit de plus de 100 Mo dans un navigateur | mémoire du navigateur : l'application, ou l'IFC | non |
-| Pencil : survol, double-toucher, pincement | `winit` ne les transmet pas ; à reprendre quand il le fera | non |
+| Pencil : double-toucher, pincement | à demander au système dans `desk.rs`, comme le reste | oui |
 | Cadrage décalé absent des caméras | BIMCraft et SketchCraft doivent l'ajouter ; le dessin posé sur la feuille est déjà juste | non, à leur proposer |
 | Avertissement de Windows à l'installation | signature : certificat payant, ou service gratuit pour logiciels libres une fois la licence choisie | non, décision et compte |
 

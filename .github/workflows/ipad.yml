@@ -46,10 +46,10 @@ jobs:
           CARGO_PROFILE_RELEASE_STRIP: "false"
           CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
       - run: sh assemble.sh aarch64-apple-ios-sim sortie
-      - name: Outil pour toucher l'iPad simulé
+      - name: Outils pour toucher l'iPad simulé
         continue-on-error: true
         run: |
-          brew install facebook/fb/idb-companion
+          brew install facebook/fb/idb-companion xcodegen
           python3 -m venv "$RUNNER_TEMP/idb" && "$RUNNER_TEMP/idb/bin/pip" install -q fb-idb
           echo "$RUNNER_TEMP/idb/bin" >> "$GITHUB_PATH"
       - name: Essayer

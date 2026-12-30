@@ -42,7 +42,24 @@ En portrait, en paysage et en partage d'écran. Ces gestes valent aussi dans Saf
 - Dès que le Pencil a servi, un doigt seul déplace la feuille et seul le Pencil dessine. `Dessiner aussi au doigt` change cela.
 - `Suivre la pression` : plus le Pencil appuie, plus le trait est épais. L'épaisseur choisie est celle d'une écriture normale.
 - `Agrandir` donne au dessin la place du plan, ou celle des réglages en portrait.
-- Pas fait, car la fenêtre utilisée (`winit`) ne le transmet pas : le survol du Pencil, son double-toucher et son pincement. L'inclinaison n'est pas utilisée.
+- Dans l'application, le Pencil tenu au-dessus de l'écran montre déjà où il va toucher. Pas fait : son double-toucher, son pincement et son inclinaison.
+
+### Avec un Magic Keyboard, un trackpad ou une souris
+
+| Geste ou touche | Effet |
+| --- | --- |
+| Pointeur | montre ce qu'il survole ; le clic fait ce que fait le doigt, le clic secondaire tenu déplace |
+| Deux doigts sur le trackpad | déplacent la feuille, le plan ou la 3D ; font défiler les réglages, avec l'élan |
+| Pincer sur le trackpad | agrandit autour du pointeur |
+| Molette d'une souris | agrandit |
+| ⌘Z, ⇧⌘Z ou ⌘Y | annule, rétablit |
+| ⌘O, ⌘S | ouvre, enregistre |
+| ⌘C, ⌘X, ⌘V | copie, coupe, colle dans un champ |
+| Échap, ou ⌘. | pose l'outil |
+| ← → | recule ou avance dans le pas à pas ; dans un champ, déplace le curseur |
+| Effacer | retire ce qui est choisi sur le dessin |
+
+Les lettres sont celles écrites sur les touches, en AZERTY comme en QWERTY. Avec un clavier branché, celui de l'écran ne s'affiche pas et les champs restent en place. Les raccourcis valent aussi sur ordinateur, avec Ctrl.
 
 ### Ses fichiers
 
@@ -57,7 +74,9 @@ En portrait, en paysage et en partage d'écran. Ces gestes valent aussi dans Saf
 
 Les doigts et le stylet passent par `perspectiva-ui/src/hands.rs`, avant egui : lui prend le premier contact pour une souris, donc la paume pour le crayon. Le stylet se reconnaît à la pression qu'il dit, que les doigts ne disent pas. Sous Android, où un doigt peut en dire une, les deux se valent.
 
-`.github/workflows/ipad.yml` fabrique l'application et l'essaie sur un iPad Pro 13 pouces simulé, avec des images. Vérifier le code sans Mac : `cargo check --no-default-features --target aarch64-apple-ios` dans `apps/perspectiva-ipad`.
+`apps/perspectiva-ipad/src/desk.rs` demande au système ce que `winit` 0.30 laisse de côté : touches, pointeur, défilement, pincement, hauteur du clavier. Son contrôleur se place entre la fenêtre et la vue de `winit`, qui lui laisse donc les touches dont elle ne fait rien ; les gestes s'ajoutent à cette vue et refusent les contacts, laissés à `winit`. À retirer le jour où `winit` le fera. Aucun bloc `unsafe` : les macros d'`objc2` déclarent les appels, et ces déclarations sont à relire comme si c'en était un.
+
+`.github/workflows/ipad.yml` fabrique l'application et l'essaie sur un iPad Pro 13 pouces simulé, avec des images : `touch.py` donne les doigts et les touches, `pointer/` le pointeur, avec l'outil d'essai d'Apple, le seul à en donner un. Vérifier le code sans Mac : `cargo check --no-default-features --target aarch64-apple-ios` dans `apps/perspectiva-ipad`.
 
 # Montrer le dessin d'un ordinateur
 

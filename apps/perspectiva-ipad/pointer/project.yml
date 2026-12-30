@@ -1,0 +1,33 @@
+# For xcodegen: what Apple needs to run Pointer.swift. The application it is made for is empty; the one
+# tried is already on the simulated iPad.
+name: Pointer
+options:
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  GENERATE_INFOPLIST_FILE: YES
+  CODE_SIGNING_ALLOWED: NO
+  SWIFT_VERSION: "5.0"
+  TARGETED_DEVICE_FAMILY: "2"
+targets:
+  Empty:
+    type: application
+    platform: iOS
+    sources: [Empty.swift]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: io.github.encorezaan.empty
+  Pointer:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Pointer.swift]
+    dependencies:
+      - target: Empty
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: io.github.encorezaan.pointer
+schemes:
+  Pointer:
+    build:
+      targets:
+        Pointer: [test]
+    test:
+      targets: [Pointer]

@@ -83,14 +83,12 @@ if command -v idb > /dev/null; then
   sleep 3
   look saved
 fi
-# With the pointer of the Mac given to it: hovering, a click, scrolling.
-open -a Simulator --args -CurrentDeviceUDID "$ipad"
-sleep 20
-sh "$here/pointer.sh" "$ipad" "$pictures" || echo "no pointer here"
-# Lying down, as the menu of the simulator does it. Not all computers let a script press its keys.
-start landscape
-sleep 15
-osascript -e 'tell application "Simulator" to activate' -e 'delay 2' \
-  -e 'tell application "System Events" to key code 123 using command down' || true
-sleep 8
-look landscape
+# With a pointer, then lying down.
+if command -v xcodegen > /dev/null; then
+  start pointer
+  sleep 12
+  (cd "$here/pointer" && xcodegen generate --quiet)
+  # The variables that begin so are given to the trial, without the beginning.
+  TEST_RUNNER_PICTURES="$PWD/$pictures" xcodebuild test -quiet -project "$here/pointer/Pointer.xcodeproj" \
+    -scheme Pointer -destination "id=$ipad" -derivedDataPath "$here/pointer/build"
+fi
