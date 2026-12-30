@@ -7,6 +7,8 @@ graph TD
   projection --> visibility
   scene --> visibility --> construction --> export
   export --> project
+  scene --> import --> project
+  import --> platform
   scene --> project
   project --> mcp
   project --> ui
@@ -22,14 +24,15 @@ graph TD
 | `geometry` | Points, plans, coupes, conversions d'unités et d'axes | Connaître l'architecture ou l'écran |
 | `camera` | Observateur, objectif, composition des vues | Projeter |
 | `projection` | Projection, points de fuite, horizon | Dessiner |
-| `scene` | Objets maillés, arêtes, sélection | Choisir un point de vue |
+| `scene` | Objets maillés, arêtes, sélection, coupes, plan, étages et pièces | Choisir un point de vue |
+| `import` | GLB vers objets ; lancer BIMCraft pour ses projets | Projeter, choisir une vue |
 | `visibility` | Parties cachées et rôle des arêtes | Choisir des couleurs |
 | `construction` | Le `Drawing` : lignes et repères par calque | Mettre en page |
 | `export` | Feuille, SVG, PDF, DXF, PNG | Recalculer la perspective |
 | `project` | Document, session annulable, bilan, étapes à la main | Afficher |
 | `mcp` | Outils pour les IA | Calculer quoi que ce soit |
 | `renderer` | Triangles et lignes vers la carte graphique | Calculer de l'architecture |
-| `platform` | Ouvrir et enregistrer, bureau et web | — |
+| `platform` | Ouvrir, convertir et enregistrer, bureau et web | — |
 | `ui` | Interface egui commune | Géométrie de la perspective |
 
 ## Une seule source de vérité
@@ -44,6 +47,8 @@ graph TD
 - **Le dessin 2D ne vient pas de la carte graphique.** Lire les arêtes dans une image donnerait une précision au pixel ; elles sont calculées, donc exportables en vectoriel.
 - **MCP tôt** : demandé en cours de route, d'où `project`, `export` et `mcp` dès la première version.
 
+- **BIMCraft hors du projet** : son moteur (590 000 lignes) prend 15 minutes à compiler. Le bureau appelle le programme installé ; le web charge un convertisseur compilé à part, dans `converters/`, qui a son propre espace de travail. Aucune caisse de l'application n'en dépend.
+
 ## Écarts avec la structure prévue
 
-`perspectiva-core` et `perspectiva-import` n'existent pas : le premier n'aurait rien contenu que `project` ne contienne, le second arrive avec l'import (phase 2). Mieux vaut pas de caisse qu'une caisse vide.
+`perspectiva-core` n'existe pas : elle n'aurait rien contenu que `project` ne contienne. Mieux vaut pas de caisse qu'une caisse vide.

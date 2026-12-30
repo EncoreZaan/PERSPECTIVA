@@ -2,8 +2,10 @@
 
 use perspectiva_construction::{Layer, Level};
 use perspectiva_export::{Fit, Paper};
-use perspectiva_project::{OpeningKind, Shape, Template};
+use perspectiva_import::ImportError;
+use perspectiva_project::{BIMCRAFT_EXTENSIONS, OpeningKind, ProjectError, Shape, Template};
 use perspectiva_projection::PerspectiveKind;
+use perspectiva_scene::{Category, Object};
 
 pub const WALLS: [&str; 4] = ["Est", "Nord", "Ouest", "Sud"];
 
@@ -82,5 +84,81 @@ pub fn opening(k: OpeningKind) -> &'static str {
     match k {
         OpeningKind::Door => "Porte",
         OpeningKind::Window => "Fenêtre",
+    }
+}
+
+/// Files that can be opened: models, and projects too if `projects`.
+pub fn openable(projects: bool) -> Vec<&'static str> {
+    let mut all = BIMCRAFT_EXTENSIONS.to_vec();
+    all.push("glb");
+    if cfg!(not(target_arch = "wasm32")) {
+        all.extend(["ifc", "rvt"]);
+    }
+    if projects {
+        all.extend(["perspectiva", "json"]);
+    }
+    all
+}
+
+/// A storey by its place among the others: the ground floor is the one nearest to height zero.
+pub fn floor(floors: &[f64], z: f64) -> String {
+    let nearest = |z: f64| {
+        (0i32..)
+            .zip(floors)
+            .min_by(|a, b| (a.1 - z).abs().total_cmp(&(b.1 - z).abs()))
+            .map_or(0, |f| f.0)
+    };
+    // A floor a hair under zero is at zero.
+    let z = (z * 100.0).round() / 100.0 + 0.0;
+    let height = format!("{z:+.2}").replace('.', ",");
+    match nearest(z) - nearest(0.0) {
+        0 => format!("Rez-de-chaussée ({height})"),
+        n if n > 0 => format!("Étage {n} ({height})"),
+        n => format!("Sous-sol {} ({height})", -n),
+    }
+}
+
+pub fn category(c: Category) -> &'static str {
+    match c {
+        Category::Wall => "Murs",
+        Category::Floor => "Sols",
+        Category::Ceiling => "Plafonds",
+        Category::Roof => "Toitures",
+        Category::Column => "Poteaux et poutres",
+        Category::Stairs => "Escaliers et garde-corps",
+        Category::Site => "Terrain",
+        Category::Door => "Portes",
+        Category::Window => "Fenêtres",
+        Category::Furniture => "Mobilier",
+        Category::Fixture => "Équipements",
+        Category::Unclassified => "Objets",
+    }
+}
+
+/// Its name, or what it is when it is only numbered.
+pub fn object(o: &Object) -> String {
+    if o.name.chars().all(|c| c.is_ascii_digit()) {
+        format!("{} {}", category(o.category), o.name)
+    } else {
+        o.name.clone()
+    }
+}
+
+/// What went wrong, in French when it can happen to anyone.
+pub fn problem(e: &ProjectError) -> String {
+    match e {
+        ProjectError::Import(ImportError::Empty) => "la maquette ne contient aucune surface".into(),
+        ProjectError::Import(ImportError::TooLarge) => {
+            "la maquette est trop lourde ; n'exportez que la partie à dessiner".into()
+        }
+        ProjectError::Import(ImportError::External) => {
+            "la maquette renvoie à d'autres fichiers ; exportez-la en un seul fichier .glb".into()
+        }
+        ProjectError::Import(ImportError::Extension(_)) => {
+            "la maquette est compressée ; exportez-la sans compression".into()
+        }
+        ProjectError::Newer { .. } => "ce projet vient d'une version plus récente de PERSPECTIVA".into(),
+        ProjectError::Format(_) | ProjectError::Archive(_) => "ce n'est pas un projet PERSPECTIVA".into(),
+        _ => e.to_string(),
     }
 }

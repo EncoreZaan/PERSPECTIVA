@@ -40,6 +40,10 @@ Déplacer la fenêtre sur le tableau recadre sans incliner le regard : les verti
 
 Rien n'est dessiné à moins de `cut` mètres de l'œil, mesurés selon le regard. Les faces traversées y laissent un trait de coupe. En vue frontale « coupée », ce plan passe juste devant le mur de dos.
 
+## Pièce ouverte et cadrage
+
+Vue du dehors, la pièce est ouverte par les plans de ses murs tournés vers l'œil. Pour la cadrer, on cherche dans la direction choisie le point le plus proche d'où ses huit sommets tiennent dans le cadre : dans le repère du regard, chaque sommet impose une distance minimale et le maximum des quatre bords donne la position. Le cadrage vertical se fait par décentrement. La hauteur de l'œil n'est jamais modifiée.
+
 ## Tableau et mesures
 
 La ligne de terre (LT) est l'intersection du sol et d'un plan du tableau passant par la verticale la plus éloignée de la pièce, ou la plus proche d'un volume vu de l'extérieur. Sur ce plan, 1 m mesure `f / distance` millimètres : les graduations de LT et la verticale qui s'y trouve sont en vraie grandeur.

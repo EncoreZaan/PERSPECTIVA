@@ -253,12 +253,10 @@ impl Model {
         let volume = self.volume_box();
         let mut objects = Vec::new();
         let mut add = |id: String, name: String, category, mesh| {
+            let visible = !hidden(&id);
             objects.push(Object {
-                visible: !hidden(&id),
-                id,
-                name,
-                category,
-                mesh,
+                visible,
+                ..Object::new(id, name, category, mesh)
             });
         };
         match self.volume {
@@ -316,8 +314,8 @@ impl Model {
         }
         Scene {
             objects,
-            volume,
             interior: self.volume == Volume::Room,
+            ..Scene::empty(volume)
         }
     }
 }

@@ -13,13 +13,7 @@ const VOLUME: UprightBox = UprightBox {
 };
 
 fn room() -> Scene {
-    let object = |id: &str, category, mesh| Object {
-        id: id.into(),
-        name: id.into(),
-        category,
-        visible: true,
-        mesh,
-    };
+    let object = |id: &str, category, mesh| Object::new(id, id, category, mesh);
     let mut objects = vec![
         object("floor", Category::Floor, shapes::floor(&VOLUME)),
         object("ceiling", Category::Ceiling, shapes::ceiling(&VOLUME)),
@@ -32,8 +26,8 @@ fn room() -> Scene {
     objects.push(object("table", Category::Furniture, shapes::block(&table)));
     Scene {
         objects,
-        volume: VOLUME,
         interior: true,
+        ..Scene::empty(VOLUME)
     }
 }
 

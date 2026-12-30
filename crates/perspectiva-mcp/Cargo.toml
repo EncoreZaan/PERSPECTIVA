@@ -17,6 +17,7 @@ perspectiva-export.workspace = true
 perspectiva-geometry.workspace = true
 perspectiva-project.workspace = true
 perspectiva-projection.workspace = true
+perspectiva-scene.workspace = true
 rmcp.workspace = true
 schemars.workspace = true
 serde.workspace = true

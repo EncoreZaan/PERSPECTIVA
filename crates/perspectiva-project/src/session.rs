@@ -62,6 +62,17 @@ impl Session {
         }
     }
 
+    /// Takes a document as the one the session starts from, with nothing to undo before it.
+    pub fn start_from(&mut self, document: Document) -> Result<(), ProjectError> {
+        document.check()?;
+        self.document = document;
+        self.undo.clear();
+        self.redo.clear();
+        self.gesture = None;
+        self.changed();
+        Ok(())
+    }
+
     /// Applies a change as one step. An error leaves the document as it was.
     pub fn edit<T>(
         &mut self,
@@ -75,11 +86,12 @@ impl Session {
 
     /// Takes a changed document. Changes that follow each other in one `gesture`, such as dragging
     /// a slider, are one step.
-    pub fn replace(&mut self, next: Document, gesture: Option<u64>) -> Result<(), ProjectError> {
+    pub fn replace(&mut self, mut next: Document, gesture: Option<u64>) -> Result<(), ProjectError> {
         if next == self.document {
             return Ok(());
         }
         next.check()?;
+        next.settle(&self.document);
         let previous = std::mem::replace(&mut self.document, next);
         if gesture.is_none() || gesture != self.gesture {
             if self.undo.len() == HISTORY {

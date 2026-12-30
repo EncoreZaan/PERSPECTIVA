@@ -1,5 +1,5 @@
 use eframe::egui_wgpu::RenderState;
-use egui::{Color32, PointerButton, Rect, Sense, TextureId, Ui, Vec2};
+use egui::{Color32, PointerButton, Rect, Sense, Stroke, TextureId, Ui, Vec2};
 use glam::DMat4;
 use perspectiva_camera::Orbit;
 use perspectiva_construction::observer_marks;
@@ -14,11 +14,22 @@ const BACKGROUND: [f64; 3] = [0.90, 0.92, 0.94];
 pub struct SpaceView {
     orbit: Orbit,
     gpu: Option<(Viewport, Option<TextureId>)>,
-    /// What the graphics card holds: the document's revision and the selection.
+    /// What the graphics card holds: the state of the scene and the selection.
     uploaded: Option<(u64, Option<String>)>,
     origin: Point3,
     /// The next click on the floor places the observer.
     pub placing: bool,
+}
+
+/// What the 3D view shows.
+pub struct Shown<'a> {
+    pub scene: &'a Scene,
+    /// Changes when the scene does.
+    pub state: u64,
+    pub observer: Option<&'a Projector>,
+    /// Height of the floor the observer stands on.
+    pub floor: f64,
+    pub selected: Option<&'a str>,
 }
 
 pub enum Click {
@@ -41,6 +52,9 @@ fn color(category: Category) -> [f32; 3] {
         Category::Wall => [0.95, 0.94, 0.91],
         Category::Floor => [0.83, 0.76, 0.66],
         Category::Ceiling => [0.97, 0.97, 0.97],
+        Category::Roof => [0.72, 0.50, 0.42],
+        Category::Column | Category::Stairs => [0.86, 0.85, 0.82],
+        Category::Site => [0.74, 0.80, 0.66],
         Category::Door => [0.76, 0.61, 0.46],
         Category::Window => [0.70, 0.83, 0.93],
         Category::Furniture | Category::Fixture => [0.64, 0.71, 0.78],
@@ -63,13 +77,7 @@ impl SpaceView {
         self.orbit = around(volume);
     }
 
-    fn upload(
-        &mut self,
-        render: &RenderState,
-        scene: &Scene,
-        observer: Option<&Projector>,
-        selected: Option<&str>,
-    ) {
+    fn upload(&mut self, render: &RenderState, scene: &Scene, selected: Option<&str>) {
         // Single precision is only accurate near the origin.
         self.origin = scene.volume.center();
         let vertex = |p: Point3, normal: Vector3, color| Vertex {
@@ -90,29 +98,26 @@ impl SpaceView {
                     faces.extend(t.map(|p| vertex(p, n, paint)));
                 }
             }
-            for e in o.mesh.edges().iter().filter(|e| e.is_crease()) {
+            for e in o.edges.iter().filter(|e| e.is_crease()) {
                 lines.extend([e.a, e.b].map(|p| vertex(p, Vector3::ZERO, [0.28, 0.30, 0.33])));
             }
         }
-        if let Some(p) = observer {
-            for ends in observer_marks(p, scene.volume.floor_z(), 0.8) {
-                lines.extend(ends.map(|p| vertex(p, Vector3::ZERO, [0.85, 0.15, 0.12])));
-            }
+        for (_, ends) in &scene.section {
+            lines.extend(ends.map(|p| vertex(p, Vector3::ZERO, [0.10, 0.11, 0.13])));
         }
         if let Some((viewport, _)) = &mut self.gpu {
             viewport.set_geometry(&render.device, &render.queue, &faces, &lines);
         }
     }
 
-    pub fn show(
-        &mut self,
-        ui: &mut Ui,
-        render: Option<&RenderState>,
-        scene: &Scene,
-        observer: Option<&Projector>,
-        selected: Option<&str>,
-        revision: u64,
-    ) -> Option<Click> {
+    pub fn show(&mut self, ui: &mut Ui, render: Option<&RenderState>, shown: &Shown<'_>) -> Option<Click> {
+        let Shown {
+            scene,
+            state,
+            observer,
+            floor,
+            selected,
+        } = *shown;
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         if rect.width() < 20.0 || rect.height() < 20.0 {
             return None;
@@ -121,10 +126,10 @@ impl SpaceView {
         let camera = self.orbit.camera(f64::from(rect.aspect_ratio()));
         let projector = Projector::new(&camera).ok()?;
 
-        let key = (revision, selected.map(String::from));
+        let key = (state, selected.map(String::from));
         if let Some(render) = render {
             if self.uploaded.as_ref() != Some(&key) {
-                self.upload(render, scene, observer, selected);
+                self.upload(render, scene, selected);
                 self.uploaded = Some(key);
             }
             let far = self.orbit.distance * 4.0 + scene.volume.size.length() * 4.0;
@@ -159,6 +164,22 @@ impl SpaceView {
             );
         }
 
+        // Drawn over the scene, so that moving the observer does not send the scene again.
+        if let Some(o) = observer {
+            let window = projector.window();
+            let red = Stroke::new(1.5, Color32::from_rgb(215, 40, 30));
+            for ends in observer_marks(o, floor, 0.8) {
+                let Some(ends) = projector.project_segment(ends[0], ends[1]) else {
+                    continue;
+                };
+                let ends = ends.map(|p| {
+                    let along = (p - window.min) / window.size();
+                    rect.min + Vec2::new(along.x as f32, 1.0 - along.y as f32) * rect.size()
+                });
+                ui.painter().with_clip_rect(rect).line_segment(ends, red);
+            }
+        }
+
         if self.placing {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
         }
@@ -168,7 +189,7 @@ impl SpaceView {
         let picture = Point2::new(f64::from(along.x), 1.0 - f64::from(along.y)) * window.size() + window.min;
         let ray: Ray3 = projector.sight(picture);
         if self.placing {
-            let floor = Plane3::through(scene.volume.origin, Vector3::Z)?;
+            let floor = Plane3::through(Vector3::Z * floor, Vector3::Z)?;
             let t = floor.intersect(&ray)?;
             self.placing = false;
             return Some(Click::Place(ray.at(t)));

@@ -1,0 +1,20 @@
+# For `converters/bimc` alone, which is published by itself, unmodified and with its notices:
+# `cargo deny --config ../deny.toml check licenses sources`, from its folder.
+[graph]
+targets = ["wasm32-unknown-unknown"]
+
+[licenses]
+allow = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib", "Unicode-3.0", "CC0-1.0"]
+exceptions = [
+    { crate = "jpeg-encoder", allow = ["IJG"] },
+    # Unmodified; its source is named beside the converter.
+    { crate = "smartstring", allow = ["MPL-2.0"] },
+]
+
+[licenses.private]
+ignore = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-git = ["https://github.com/IPedrax/BIMCraft"]

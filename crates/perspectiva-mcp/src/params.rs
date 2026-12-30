@@ -2,7 +2,7 @@
 
 use perspectiva_construction::{Color, Layer, Level};
 use perspectiva_export::{Fit, Format, Paper};
-use perspectiva_project::{Opening, OpeningKind, Shape, Template, Volume};
+use perspectiva_project::{Opening, OpeningKind, Orientation, Shape, Template, View, Volume};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -22,17 +22,120 @@ pub struct LoadProject {
 
 #[derive(Deserialize, JsonSchema)]
 pub struct FilePath {
-    /// Absolute path of a `.perspectiva.json` file.
+    /// Absolute path of a `.perspectiva` or `.perspectiva.json` file.
     pub path: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
 pub struct SaveProject {
-    /// Absolute path ending in `.perspectiva.json`.
+    /// Absolute path ending in `.perspectiva`, or in `.perspectiva.json` for a project without an
+    /// imported model.
     pub path: String,
     /// Replace the file if there is one. False by default.
     #[serde(default)]
     pub overwrite: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct ImportModel {
+    /// Absolute path of a `.bimc`, `.bimcraft`, `.glb`, `.ifc` or `.rvt` file.
+    pub path: String,
+    /// Take a newer state of the model already imported and keep the project's views. False by
+    /// default: a new project is made around the model.
+    #[serde(default)]
+    pub keep_views: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct Storey {
+    /// Height of the storey's floor, metres, as survey_model lists them. The one of the current view
+    /// by default.
+    pub floor: Option<f64>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct FrameRoom {
+    /// Any point in the room, x and y in metres.
+    pub point: [f64; 2],
+    /// Height of the storey's floor, metres. The one of the current view by default.
+    pub floor: Option<f64>,
+    /// `one_point` faces one of the longest walls, `two_point` sees the room at 45°.
+    pub view: Option<View>,
+    pub eye_height: Option<f64>,
+    /// Name of the new view; `Vue 2`, `Vue 3`… by default.
+    pub name: Option<String>,
+    /// Change the current view instead of adding one. False by default.
+    #[serde(default)]
+    pub replace: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct PlaceCamera {
+    /// Where the observer stands, x and y in metres.
+    pub eye: [f64; 2],
+    /// What they look at, x and y in metres.
+    pub target: [f64; 2],
+    /// Height of the floor they stand on, metres. The one of the current view by default.
+    pub floor: Option<f64>,
+    /// Eye above that floor, metres: 1.60 standing, 1.20 seated.
+    pub eye_height: Option<f64>,
+    /// Horizontal field of view, degrees.
+    pub field_of_view: Option<f64>,
+    /// Bring the sight square or at 45° to the walls when it is within 4° of it. True by default.
+    pub align: Option<bool>,
+    /// Name of the new view.
+    pub name: Option<String>,
+    /// Move the camera of the current view instead of adding a view. False by default.
+    #[serde(default)]
+    pub replace: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct ViewId {
+    /// Identifier from list_views.
+    pub id: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct RenameView {
+    /// Identifier from list_views.
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct AddView {
+    /// Name of the new view.
+    pub name: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct Orient {
+    /// `frontal` faces a wall squarely, `diagonal` is at 45° to the walls.
+    pub to: Orientation,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct ListObjects {
+    /// Only this kind: wall, floor, ceiling, roof, column, stairs, site, door, window, furniture,
+    /// fixture or unclassified.
+    pub category: Option<String>,
+    /// First object listed, from 0.
+    #[serde(default)]
+    pub from: usize,
+    /// How many are listed, 200 by default.
+    pub count: Option<usize>,
+}
+
+/// Which views to export.
+#[derive(Clone, Copy, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Which {
+    /// Facing each of the four walls of the room, and at 45° to each.
+    #[default]
+    Walls,
+    /// The views kept in the project.
+    Saved,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -121,18 +224,25 @@ pub struct Duplicate {
 #[derive(Deserialize, JsonSchema)]
 pub struct SetVisibility {
     /// Identifiers from list_objects, building parts (`wall-1`, `ceiling`…) included.
+    #[serde(default)]
     pub ids: Vec<String>,
+    /// Every object of a kind, as list_objects names them (`roof`, `furniture`…).
+    pub category: Option<String>,
     pub visible: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
 pub struct SetObserver {
-    /// Metres east of the volume's origin corner.
+    /// Metres east: of the volume's origin corner, or of an imported model's own origin.
     pub x: Option<f64>,
-    /// Metres north of the volume's origin corner.
+    /// Metres north.
     pub y: Option<f64>,
-    /// Eye above the floor, 1.00 to 1.90 m.
+    /// Eye above the floor, metres.
     pub eye_height: Option<f64>,
+    /// Height of the floor stood on, metres.
+    pub floor: Option<f64>,
+    /// Open the room looked at when the eye is outside it.
+    pub open_room: Option<bool>,
     /// Direction of sight, degrees counter-clockwise from east (90 looks north).
     pub heading: Option<f64>,
     /// Degrees upwards; 0 keeps verticals parallel.
@@ -236,6 +346,8 @@ pub struct ExportViews {
     /// Absolute path of the folder to write to; made if missing.
     pub folder: String,
     pub formats: Vec<Format>,
+    #[serde(default)]
+    pub which: Which,
     /// Replace files that exist. False by default.
     #[serde(default)]
     pub overwrite: bool,

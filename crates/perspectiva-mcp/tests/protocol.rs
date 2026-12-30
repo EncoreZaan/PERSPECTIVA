@@ -95,7 +95,7 @@ fn every_tool_is_described() {
         .as_array()
         .unwrap()
         .clone();
-    assert!(tools.len() >= 30, "{}", tools.len());
+    assert!(tools.len() >= 40, "{}", tools.len());
     for t in &tools {
         assert!(t["description"].as_str().unwrap().len() > 20, "{}", t["name"]);
         assert_eq!(t["inputSchema"]["type"], "object", "{}", t["name"]);
@@ -170,8 +170,8 @@ fn mistakes_are_explained_and_change_nothing() {
     let mut c = Client::start();
     let before = c.call("get_project", json!({}));
     assert!(
-        c.refusal("set_observer", json!({ "eye_height": 3.0 }))
-            .contains("between 1 and 1.9")
+        c.refusal("set_observer", json!({ "eye_height": -3.0 }))
+            .contains("between 0.05 and 100")
     );
     assert!(
         c.refusal("update_object", json!({ "id": "piano" }))
@@ -231,6 +231,98 @@ fn files_are_written_where_asked_and_never_over_others() {
         json!({ "folder": file("views"), "formats": ["svg"] }),
     );
     assert_eq!(views["written"].as_array().unwrap().len(), 8);
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn an_ai_can_import_a_building_and_place_cameras_in_it() {
+    let fixture = |name: &str| {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/bimcraft");
+        let path = std::path::Path::new(folder).join(name);
+        std::fs::canonicalize(path)
+            .unwrap()
+            .to_string_lossy()
+            .trim_start_matches(r"\\?\")
+            .to_owned()
+    };
+    let mut c = Client::start();
+    assert!(
+        c.refusal(
+            "import_model",
+            json!({ "path": fixture("maison.glb"), "keep_views": true })
+        )
+        .contains("no imported model")
+    );
+    let house = c.call("import_model", json!({ "path": fixture("maison.glb") }));
+    assert_eq!(house["storeys"], json!([0.0]));
+    let survey = c.call("survey_model", json!({}));
+    let rooms = survey["rooms"].as_array().unwrap();
+    assert_eq!(rooms.len(), 4);
+
+    let v = c.call(
+        "frame_room",
+        json!({ "point": rooms[1]["point"], "view": "two_point", "eye_height": 2.0, "name": "Chambre" }),
+    );
+    assert_eq!(
+        (&v["finite_vanishing_points"], &v["view"]),
+        (&json!(2), &json!("view-2"))
+    );
+    assert_eq!(v["observer"]["eye_height"], 2.0);
+    assert!(
+        c.refusal("frame_room", json!({ "point": [100.0, 100.0] }))
+            .contains("survey_model")
+    );
+    // Aimed 2° off the wall: brought square to it.
+    let v = c.call(
+        "place_camera",
+        json!({ "eye": [1.0, 2.0], "target": [5.0, 2.14], "name": "Séjour" }),
+    );
+    assert_eq!(v["finite_vanishing_points"], 1);
+    let v = c.call("orient_view", json!({ "to": "diagonal" }));
+    assert_eq!(v["finite_vanishing_points"], 2);
+    assert_eq!(
+        (&v["observer"]["x"], &v["observer"]["y"]),
+        (&json!(1.0), &json!(2.0))
+    );
+
+    c.call("rename_view", json!({ "id": "view-1", "name": "Face / nord" }));
+    c.call("duplicate_view", json!({}));
+    let left = c.call("remove_view", json!({ "id": "view-4" }));
+    assert_eq!(left["views"].as_array().unwrap().len(), 3);
+    assert!(
+        c.refusal("open_view", json!({ "id": "view-9" }))
+            .contains("view-9")
+    );
+    assert!(
+        c.refusal("set_volume", json!({ "width": 3.0 }))
+            .contains("imported")
+    );
+
+    let roofs = c.call("list_objects", json!({ "category": "roof" }));
+    assert_eq!(roofs["matching"], 1);
+    let hidden = c.call("set_visibility", json!({ "category": "roof", "visible": false }));
+    assert_eq!(hidden["hidden"][0], roofs["objects"][0]["id"]);
+
+    let folder = std::env::temp_dir().join(format!("perspectiva-mcp-house-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = |name: &str| folder.join(name).display().to_string();
+    assert!(
+        c.refusal("save_project", json!({ "path": file("m.perspectiva.json") }))
+            .contains(".perspectiva file")
+    );
+    c.call("save_project", json!({ "path": file("m.perspectiva") }));
+    c.call("new_project", json!({ "template": "cube" }));
+    let back = c.call("open_project", json!({ "path": file("m.perspectiva") }));
+    assert_eq!(
+        (&back["views"], &back["imported_model"]),
+        (&json!(3), &house["imported_model"])
+    );
+    let written = c.call(
+        "export_all_views",
+        json!({ "folder": file("vues"), "formats": ["pdf"], "which": "saved" }),
+    );
+    assert_eq!(written["written"].as_array().unwrap().len(), 3);
+    assert!(folder.join("vues").join("view-1 Face - nord.pdf").exists());
     std::fs::remove_dir_all(&folder).unwrap();
 }
 

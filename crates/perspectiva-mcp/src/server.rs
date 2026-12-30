@@ -2,11 +2,13 @@ use crate::params::*;
 use base64::Engine;
 use perspectiva_construction::Layer;
 use perspectiva_export::Format;
-use perspectiva_geometry::Vector3;
+use perspectiva_geometry::{Point2, Vector3};
 use perspectiva_project::{
-    Document, Item, Opening, ProjectError, SCHEMA, Session, SharedSession, Template, View, ViewRequest, lock,
+    Document, Item, Maquette, Opening, ProjectError, SCHEMA, Session, SharedSession, Template, View,
+    ViewRequest, lock,
 };
 use perspectiva_projection::{Projector, VanishingPoint};
+use perspectiva_scene::Object;
 use rmcp::handler::server::router::{prompt::PromptRouter, tool::ToolRouter};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
@@ -25,18 +27,23 @@ use serde_json::{Value, json};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-const PROJECT_EXTENSION: &str = ".perspectiva.json";
-/// Largest project file read, bytes.
-const MAX_PROJECT: u64 = 32 * 1024 * 1024;
+const PROJECT_EXTENSIONS: [&str; 2] = [".perspectiva", ".perspectiva.json"];
+/// `.ifc` and `.rvt` are read by BIMCraft too.
+const MODEL_EXTENSIONS: [&str; 5] = [".bimc", ".bimcraft", ".glb", ".ifc", ".rvt"];
+/// Largest file read, bytes.
+const MAX_FILE: u64 = 1 << 30;
 
-const INSTRUCTIONS: &str = "PERSPECTIVA turns a 3D interior or volume into exact one-, two- and three-point \
+const INSTRUCTIONS: &str = "PERSPECTIVA turns a building model, a room or a volume into exact one-, two- and three-point \
 perspective drawings with their construction (horizon LH, vanishing points PF1 PF2 PF3, ground line LT, grids). \
 All geometry is computed; never estimate positions in the picture yourself, ask project_points, \
 vanishing_point or drawing_report. \
-Units: metres and degrees; x east, y north, z up, origin at the volume's south-west floor corner. Walls: 0 east, \
-1 north, 2 west, 3 south. An observer's eye is 1.60 m above the floor unless told otherwise (1.00 to 1.90). \
+Units: metres and degrees; x east, y north, z up. Walls: 0 east, 1 north, 2 west, 3 south, counted from the \
+direction of the building's walls. An observer's eye is 1.60 m above the floor unless told otherwise. \
 The 45° of a two-point view is its heading, not its field of view. \
-Typical use: new_project, set_volume, add_openings, add_objects, compose_view, render_drawing to look at the \
+With a model made elsewhere (BIMCraft .bimc, GLB): import_model opens it and frames its main room at once; \
+survey_model lists storeys and rooms; frame_room or place_camera (where one stands, then what one looks at, as \
+the camera of a building modeller) add views, orient_view turns them square or at 45° to the walls. \
+With a room made here: new_project, set_volume, add_openings, add_objects, compose_view, render_drawing to look at the \
 result, set_construction, export_drawing. Every change can be undone. When the window of the application is \
 connected, the person sees each change live.";
 
@@ -72,15 +79,27 @@ fn fail<T>(message: impl Into<String>) -> Result<T, Failure> {
 
 /// Accepts only absolute paths with the extension expected, so that a tool never writes elsewhere
 /// or over another kind of file.
-fn checked_path(path: &str, ending: &str) -> Result<PathBuf, Failure> {
+fn checked_path(path: &str, endings: &[&str]) -> Result<PathBuf, Failure> {
     let p = PathBuf::from(path);
     if !p.is_absolute() {
         return fail(format!("the path must be absolute: {path}"));
     }
-    if !path.to_lowercase().ends_with(ending) {
-        return fail(format!("the path must end in {ending}: {path}"));
+    let lower = path.to_lowercase();
+    if !endings.is_empty() && !endings.iter().any(|e| lower.ends_with(e)) {
+        return fail(format!("the path must end in {}: {path}", endings.join(" or ")));
     }
     Ok(p)
+}
+
+fn read_file(path: &Path) -> Result<Vec<u8>, Failure> {
+    if std::fs::metadata(path)?.len() > MAX_FILE {
+        return fail("this file is too large");
+    }
+    Ok(std::fs::read(path)?)
+}
+
+fn category_name(o: &Object) -> String {
+    format!("{:?}", o.category).to_lowercase()
 }
 
 fn write_file(path: &Path, bytes: &[u8], overwrite: bool) -> Result<(), Failure> {
@@ -103,7 +122,7 @@ fn write_file(path: &Path, bytes: &[u8], overwrite: bool) -> Result<(), Failure>
 }
 
 fn find<'a>(d: &'a mut Document, id: &str) -> Result<&'a mut Item, ProjectError> {
-    let item = d.model.items.iter_mut().find(|i| i.id == id);
+    let item = d.own_model()?.items.iter_mut().find(|i| i.id == id);
     item.ok_or_else(|| ProjectError::UnknownObject(id.into()))
 }
 
@@ -173,6 +192,16 @@ impl Server {
 }
 
 fn summary(d: &Document) -> Value {
+    if let Some(m) = &d.maquette {
+        return json!({
+            "name": d.name,
+            "imported_model": { "objects": m.objects().len(), "triangles": m.triangles() },
+            "storeys": m.survey().floors,
+            "view": d.view,
+            "views": d.views.len(),
+            "observer": d.observer,
+        });
+    }
     json!({
         "name": d.name,
         "volume": d.model.volume,
@@ -183,9 +212,19 @@ fn summary(d: &Document) -> Value {
     })
 }
 
+fn views(d: &Document) -> Value {
+    let list: Vec<Value> = d
+        .views
+        .iter()
+        .map(|v| json!({ "id": v.id, "name": v.name, "drawn": v.id == d.view }))
+        .collect();
+    json!({ "views": list })
+}
+
 fn view(d: &Document) -> Result<Value, Failure> {
     let r = d.report()?;
     Ok(json!({
+        "view": d.view,
         "observer": d.observer,
         "finite_vanishing_points": r.finite_vanishing_points,
         "vanishing_points": r.vanishing_points,
@@ -230,11 +269,13 @@ impl Server {
     }
 
     #[tool(annotations(destructive_hint = false, open_world_hint = false))]
-    /// Replace the project by one given as JSON text, in the form get_project returns.
+    /// Replace the project by one given as JSON text, in the form get_project returns. An imported
+    /// model is not in that text: the one open now is kept.
     async fn load_project(&self, Parameters(p): Parameters<LoadProject>) -> Outcome {
         self.change(
             |d| {
-                *d = Document::from_json(&p.json)?;
+                let model = d.maquette.take();
+                *d = Document::from_json_with(&p.json, model)?;
                 Ok(())
             },
             |d| Ok(summary(d)),
@@ -242,14 +283,12 @@ impl Server {
     }
 
     #[tool(annotations(destructive_hint = false, open_world_hint = false))]
-    /// Open a `.perspectiva.json` file of this computer.
+    /// Open a PERSPECTIVA project of this computer, `.perspectiva` or `.perspectiva.json`. For a
+    /// building model, use import_model.
     async fn open_project(&self, Parameters(p): Parameters<FilePath>) -> Outcome {
         let read = || {
-            let path = checked_path(&p.path, PROJECT_EXTENSION)?;
-            if std::fs::metadata(&path)?.len() > MAX_PROJECT {
-                return fail("this file is too large to be a project");
-            }
-            Ok(Document::from_json(&std::fs::read_to_string(path)?)?)
+            let path = checked_path(&p.path, &PROJECT_EXTENSIONS)?;
+            Ok(Document::from_bytes(&read_file(&path)?)?)
         };
         match read() {
             Err(e) => answer(Err(e)),
@@ -264,11 +303,20 @@ impl Server {
     }
 
     #[tool(annotations(destructive_hint = true, open_world_hint = false))]
-    /// Save the project to a `.perspectiva.json` file of this computer.
+    /// Save the project to a file of this computer: `.perspectiva` holds the imported model too.
     async fn save_project(&self, Parameters(p): Parameters<SaveProject>) -> Outcome {
         let save = || {
-            let path = checked_path(&p.path, PROJECT_EXTENSION)?;
-            write_file(&path, self.document().to_json()?.as_bytes(), p.overwrite)?;
+            let path = checked_path(&p.path, &PROJECT_EXTENSIONS)?;
+            let d = self.document();
+            let bytes = if p.path.to_lowercase().ends_with(".json") {
+                if d.maquette.is_some() {
+                    return fail("only a .perspectiva file holds an imported model");
+                }
+                d.to_json()?.into_bytes()
+            } else {
+                d.to_bytes()?
+            };
+            write_file(&path, &bytes, p.overwrite)?;
             Ok(json!({ "saved": path }))
         };
         answer(save())
@@ -286,7 +334,210 @@ impl Server {
         self.step(Session::redo, "there is nothing to redo")
     }
 
-    // ---- Model
+    // ---- Imported model
+
+    #[tool(annotations(destructive_hint = false, open_world_hint = false))]
+    /// Open a building model made elsewhere: a BIMCraft project (.bimc, .bimcraft), or .glb, .ifc,
+    /// .rvt. Units, storeys, walls and rooms are found out, and the main room is framed at once. All
+    /// but .glb need BIMCraft on this computer. The file itself is never changed.
+    async fn import_model(&self, Parameters(p): Parameters<ImportModel>) -> Outcome {
+        let path = p.path.clone();
+        let read = tokio::task::spawn_blocking(move || {
+            let path = checked_path(&path, &MODEL_EXTENSIONS)?;
+            let mut bytes = read_file(&path)?;
+            let part =
+                |p: Option<&std::ffi::OsStr>| p.map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            let extension = part(path.extension()).to_lowercase();
+            if extension != "glb" {
+                bytes = perspectiva_project::convert(&bytes, &extension)?;
+            }
+            Ok::<_, Failure>((part(path.file_stem()), Maquette::from_glb(&bytes)?))
+        })
+        .await;
+        let (name, maquette) = match read {
+            Ok(Ok(r)) => r,
+            Ok(Err(e)) => return answer(Err(e)),
+            Err(e) => return answer(Err(e.into())),
+        };
+        self.change(
+            |d| {
+                if p.keep_views {
+                    if d.maquette.is_none() {
+                        return Err(ProjectError::Invalid(
+                            "there is no imported model to renew: leave keep_views out".into(),
+                        ));
+                    }
+                    d.update_maquette(maquette);
+                } else {
+                    *d = Document::from_maquette(&name, maquette);
+                }
+                Ok(())
+            },
+            |d| Ok(summary(d)),
+        )
+    }
+
+    #[tool(annotations(read_only_hint = true, open_world_hint = false))]
+    /// What was found out about the model: the direction of its walls, its storeys, and the rooms of
+    /// one of them, the roomiest first, each with a point to give frame_room. A room that is not a
+    /// rectangle is given as the box of the walls faced from that point.
+    async fn survey_model(&self, Parameters(p): Parameters<Storey>) -> Outcome {
+        let d = self.document();
+        let world = d.world();
+        let floors = d
+            .maquette
+            .as_ref()
+            .map_or(vec![0.0], |m| m.survey().floors.clone());
+        let floor = p.floor.unwrap_or(d.observer.floor);
+        let rooms: Vec<Value> = match &d.maquette {
+            None => vec![json!({
+                "point": world.volume.center().truncate().to_array(),
+                "size": world.volume.size.to_array(),
+            })],
+            Some(_) => world
+                .rooms(floor, d.yaw())
+                .into_iter()
+                .map(|(at, r)| {
+                    json!({
+                        "point": at.truncate().to_array(),
+                        "size": r.volume.size.to_array(),
+                        "flat_ceiling": r.flat,
+                        "seen_from_point": r.open,
+                    })
+                })
+                .collect(),
+        };
+        answer(Ok(json!({
+            "wall_direction_degrees": d.yaw().to_degrees(),
+            "storeys": floors,
+            "floor": floor,
+            "rooms": rooms,
+        })))
+    }
+
+    // ---- Views
+
+    #[tool(annotations(read_only_hint = true, open_world_hint = false))]
+    /// The views kept in the project, and which one is drawn. Each has its own camera.
+    async fn list_views(&self) -> Outcome {
+        answer(Ok(views(&self.document())))
+    }
+
+    #[tool(annotations(destructive_hint = false, open_world_hint = false))]
+    /// Place a camera as in a building modeller: where the observer stands, then what they look at,
+    /// both on the plan. Adds a view. From outside a building, the walls in front of the room aimed at
+    /// are cut away; from within a room, one sees what one would see there.
+    async fn place_camera(&self, Parameters(p): Parameters<PlaceCamera>) -> Outcome {
+        self.change(
+            |d| {
+                let point = |p: [f64; 2]| {
+                    let p = Point2::from_array(p);
+                    if p.is_finite() {
+                        Ok(p)
+                    } else {
+                        Err(ProjectError::Invalid("a point is not a number".into()))
+                    }
+                };
+                let (eye, mut target) = (point(p.eye)?, point(p.target)?);
+                if (target - eye).length() < 0.05 {
+                    return Err(ProjectError::Invalid(
+                        "the target must be away from the eye".into(),
+                    ));
+                }
+                if !p.replace {
+                    d.add_view(p.name);
+                }
+                if p.align.unwrap_or(true) {
+                    target = d.aligned(eye, target);
+                }
+                d.place_camera(eye, target, p.floor.unwrap_or(d.observer.floor));
+                set(&mut d.observer.eye_height, p.eye_height);
+                set(&mut d.observer.field_of_view, p.field_of_view);
+                Ok(())
+            },
+            view,
+        )
+    }
+
+    #[tool(annotations(destructive_hint = false, open_world_hint = false))]
+    /// Add a view that shows a whole room, given by any point in it: the observer stands back and the
+    /// walls in front are cut away. It stays framed when the eye height or the field of view changes.
+    async fn frame_room(&self, Parameters(p): Parameters<FrameRoom>) -> Outcome {
+        self.change(
+            |d| {
+                if !p.replace {
+                    d.add_view(p.name);
+                }
+                set(&mut d.observer.eye_height, p.eye_height);
+                let floor = p.floor.unwrap_or(d.observer.floor);
+                if !d.frame_room(Point2::from_array(p.point), floor) {
+                    return Err(ProjectError::Invalid(
+                        "no room closed by walls there: take a point from survey_model".into(),
+                    ));
+                }
+                if let Some(v) = p.view.filter(|v| *v != View::OnePoint) {
+                    d.compose(ViewRequest::new(v, 0));
+                }
+                Ok(())
+            },
+            view,
+        )
+    }
+
+    #[tool(annotations(destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
+    /// Turn the current view to face a wall squarely (one vanishing point) or at 45° to the walls (two),
+    /// whichever wall is nearest. A camera placed by hand turns where it stands; a view framed
+    /// automatically is framed again.
+    async fn orient_view(&self, Parameters(p): Parameters<Orient>) -> Outcome {
+        self.change(
+            |d| {
+                d.orient(p.to);
+                Ok(())
+            },
+            view,
+        )
+    }
+
+    #[tool(annotations(destructive_hint = false, open_world_hint = false))]
+    /// Keep a copy of the current view under another name and draw that one.
+    async fn duplicate_view(&self, Parameters(p): Parameters<AddView>) -> Outcome {
+        self.change(
+            |d| {
+                d.add_view(p.name);
+                Ok(())
+            },
+            |d| Ok(views(d)),
+        )
+    }
+
+    #[tool(annotations(destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
+    /// Draw another of the project's views. Changes to the camera then go to that one.
+    async fn open_view(&self, Parameters(p): Parameters<ViewId>) -> Outcome {
+        self.change(|d| d.open_view(&p.id), view)
+    }
+
+    #[tool(annotations(destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
+    /// Rename a view. Its identifier stays the same.
+    async fn rename_view(&self, Parameters(p): Parameters<RenameView>) -> Outcome {
+        self.change(
+            |d| {
+                let Some(v) = d.views.iter_mut().find(|v| v.id == p.id) else {
+                    return Err(ProjectError::Invalid(format!("there is no view `{}`", p.id)));
+                };
+                v.name = p.name;
+                Ok(())
+            },
+            |d| Ok(views(d)),
+        )
+    }
+
+    #[tool(annotations(destructive_hint = false, open_world_hint = false))]
+    /// Remove a view. A project keeps at least one.
+    async fn remove_view(&self, Parameters(p): Parameters<ViewId>) -> Outcome {
+        self.change(|d| d.remove_view(&p.id), |d| Ok(views(d)))
+    }
+
+    // ---- Model made here
 
     #[tool(annotations(destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
     /// Set the size of the room or volume, or switch between a room seen from within and a solid
@@ -294,8 +545,9 @@ impl Server {
     async fn set_volume(&self, Parameters(p): Parameters<SetVolume>) -> Outcome {
         self.change(
             |d| {
-                set(&mut d.model.volume, p.volume);
-                for (side, v) in d.model.size.iter_mut().zip([p.width, p.depth, p.height]) {
+                let model = d.own_model()?;
+                set(&mut model.volume, p.volume);
+                for (side, v) in model.size.iter_mut().zip([p.width, p.depth, p.height]) {
                     set(side, v);
                 }
                 Ok(())
@@ -309,7 +561,7 @@ impl Server {
     async fn add_openings(&self, Parameters(p): Parameters<AddOpenings>) -> Outcome {
         self.change(
             |d| {
-                d.model.openings.extend(p.openings);
+                d.own_model()?.openings.extend(p.openings);
                 Ok(())
             },
             |d| Ok(json!({ "openings": d.model.openings })),
@@ -321,7 +573,7 @@ impl Server {
     async fn update_opening(&self, Parameters(p): Parameters<UpdateOpening>) -> Outcome {
         self.change(
             |d| {
-                let Some(o) = d.model.openings.get_mut(p.index) else {
+                let Some(o) = d.own_model()?.openings.get_mut(p.index) else {
                     return Err(ProjectError::Invalid(format!("there is no opening {}", p.index)));
                 };
                 let Opening {
@@ -353,10 +605,11 @@ impl Server {
     async fn remove_opening(&self, Parameters(p): Parameters<Index>) -> Outcome {
         self.change(
             |d| {
-                if p.index >= d.model.openings.len() {
+                let openings = &mut d.own_model()?.openings;
+                if p.index >= openings.len() {
                     return Err(ProjectError::Invalid(format!("there is no opening {}", p.index)));
                 }
-                d.model.openings.remove(p.index);
+                openings.remove(p.index);
                 Ok(())
             },
             |d| Ok(json!({ "openings": d.model.openings })),
@@ -365,27 +618,35 @@ impl Server {
 
     #[tool(annotations(read_only_hint = true, open_world_hint = false))]
     /// Everything in the scene, building parts included: identifier, category, bounds in metres and
-    /// whether it is shown.
-    async fn list_objects(&self) -> Outcome {
-        let scene = self.document().scene();
-        let list: Vec<Value> = scene
+    /// whether it is shown. A building has thousands of objects: ask for one category, or page.
+    async fn list_objects(&self, Parameters(p): Parameters<ListObjects>) -> Outcome {
+        let world = self.document().world();
+        let mut kinds = std::collections::BTreeMap::<String, usize>::new();
+        for o in &world.objects {
+            *kinds.entry(category_name(o)).or_default() += 1;
+        }
+        let wanted: Vec<&Object> = world
             .objects
             .iter()
+            .filter(|o| p.category.as_ref().is_none_or(|c| *c == category_name(o)))
+            .collect();
+        let list: Vec<Value> = wanted
+            .iter()
+            .skip(p.from)
+            .take(p.count.unwrap_or(200))
             .map(|o| {
-                let mut points = o.mesh.positions.iter().copied();
-                let bounds = points
-                    .next()
-                    .map(|p| points.fold([p; 2], |[a, b], q| [a.min(q), b.max(q)]));
                 json!({
                     "id": o.id,
                     "name": o.name,
-                    "category": format!("{:?}", o.category).to_lowercase(),
+                    "category": category_name(o),
                     "shown": o.visible,
-                    "bounds": bounds.map(|b| b.map(|p| p.to_array())),
+                    "bounds": o.bounds.map(|p| p.to_array()),
                 })
             })
             .collect();
-        answer(Ok(json!({ "objects": list })))
+        answer(Ok(
+            json!({ "categories": kinds, "matching": wanted.len(), "objects": list }),
+        ))
     }
 
     #[tool(annotations(destructive_hint = false, open_world_hint = false))]
@@ -395,6 +656,7 @@ impl Server {
         let count = p.objects.len();
         self.change(
             |d| {
+                d.own_model()?;
                 for o in p.objects {
                     let id = match o.id {
                         // An identifier the caller chose is kept: if it is taken, the check says so.
@@ -477,11 +739,15 @@ impl Server {
     async fn set_visibility(&self, Parameters(p): Parameters<SetVisibility>) -> Outcome {
         self.change(
             |d| {
-                let known: Vec<String> = d.scene().objects.into_iter().map(|o| o.id).collect();
-                for id in p.ids {
-                    if !known.contains(&id) {
-                        return Err(ProjectError::UnknownObject(id));
-                    }
+                let objects = d.world().objects;
+                let mut ids = p.ids;
+                if let Some(id) = ids.iter().find(|id| objects.iter().all(|o| o.id != **id)) {
+                    return Err(ProjectError::UnknownObject(id.clone()));
+                }
+                if let Some(c) = p.category {
+                    ids.extend(objects.into_iter().filter(|o| category_name(o) == c).map(|o| o.id));
+                }
+                for id in ids {
                     if p.visible {
                         d.hidden.remove(&id);
                     } else {
@@ -490,7 +756,7 @@ impl Server {
                 }
                 Ok(())
             },
-            |d| Ok(json!({ "hidden": d.hidden })),
+            |d| Ok(json!({ "hidden_count": d.hidden.len(), "hidden": d.hidden.iter().take(100).collect::<Vec<_>>() })),
         )
     }
 
@@ -524,6 +790,7 @@ impl Server {
                 for (target, value) in [
                     (&mut o.x, p.x),
                     (&mut o.y, p.y),
+                    (&mut o.floor, p.floor),
                     (&mut o.eye_height, p.eye_height),
                     (&mut o.heading, p.heading),
                     (&mut o.pitch, p.pitch),
@@ -535,6 +802,7 @@ impl Server {
                 ] {
                     set(target, value);
                 }
+                set(&mut o.open_room, p.open_room);
                 Ok(())
             },
             view,
@@ -714,7 +982,7 @@ impl Server {
     /// png is a picture.
     async fn export_drawing(&self, Parameters(p): Parameters<ExportDrawing>) -> Outcome {
         let write = || {
-            let path = checked_path(&p.path, &format!(".{}", p.format.extension()))?;
+            let path = checked_path(&p.path, &[&format!(".{}", p.format.extension())])?;
             let bytes = self.document().export(p.format, p.dpi.unwrap_or(300.0))?;
             write_file(&path, &bytes, p.overwrite)?;
             Ok(json!({ "written": path, "bytes": bytes.len() }))
@@ -723,21 +991,43 @@ impl Server {
     }
 
     #[tool(annotations(destructive_hint = true, open_world_hint = false))]
-    /// Write a full set of views to a folder: facing each of the four walls and at 45° to each. The
-    /// project's own view does not change.
+    /// Write a full set of views to a folder: facing each of the four walls of the room and at 45° to
+    /// each, or every view kept in the project. The project itself does not change.
     async fn export_all_views(&self, Parameters(p): Parameters<ExportViews>) -> Outcome {
         let write = || {
-            let folder = checked_path(&p.folder, "")?;
+            let folder = checked_path(&p.folder, &[])?;
             std::fs::create_dir_all(&folder)?;
             let mut d = self.document();
             let mut files = Vec::new();
-            for (view, name) in [(View::OnePoint, "frontal"), (View::TwoPoint, "45deg")] {
-                for (wall, side) in (0..).zip(["east", "north", "west", "south"]) {
-                    d.compose(ViewRequest::new(view, wall));
-                    for f in &p.formats {
-                        let path = folder.join(format!("{name}-{side}.{}", f.extension()));
-                        write_file(&path, &d.export(*f, 200.0)?, p.overwrite)?;
-                        files.push(path);
+            let mut write = |d: &Document, name: &str| -> Result<(), Failure> {
+                for f in &p.formats {
+                    let path = folder.join(format!("{name}.{}", f.extension()));
+                    write_file(&path, &d.export(*f, 200.0)?, p.overwrite)?;
+                    files.push(path);
+                }
+                Ok(())
+            };
+            match p.which {
+                Which::Walls => {
+                    for (view, name) in [(View::OnePoint, "frontal"), (View::TwoPoint, "45deg")] {
+                        for (wall, side) in (0..).zip(["east", "north", "west", "south"]) {
+                            d.compose(ViewRequest::new(view, wall));
+                            write(&d, &format!("{name}-{side}"))?;
+                        }
+                    }
+                }
+                Which::Saved => {
+                    for v in d.views.clone() {
+                        d.open_view(&v.id)?;
+                        let plain = |c: char| {
+                            if r#"\/:*?"<>|"#.contains(c) || c.is_control() {
+                                '-'
+                            } else {
+                                c
+                            }
+                        };
+                        let name: String = v.name.chars().map(plain).collect();
+                        write(&d, &format!("{} {}", v.id, name.trim()))?;
                     }
                 }
             }

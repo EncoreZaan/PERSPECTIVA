@@ -1,3 +1,4 @@
 /target
 /apps/perspectiva-web/dist
 *.log
+/converters/bimc/target

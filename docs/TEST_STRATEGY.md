@@ -8,6 +8,7 @@ Principe : vérifier par un autre chemin que le code testé.
 | Parties cachées | comparaison avec un lancer de rayons indépendant (Möller–Trumbore) |
 | Construction | chaque fuyante passe par son PF (10⁻⁶ mm), LH contient PF1 et PF2, graduations de LT égales, même dessin si toute la scène est déplacée et tournée |
 | Export | échelle du papier, calques, structure des fichiers |
+| Maquettes | bâtiment construit à la main, tourné et déplacé, dont les cotes sont connues ; maison d'exemple de BIMCraft : ses quatre pièces ont les surfaces que BIMCraft donne lui-même |
 | Projet | relecture exacte, fichiers `fixtures/`, refus des valeurs fausses, annulation |
 | MCP | le vrai programme, interrogé par entrée/sortie standard et par HTTP |
 | Interface | la vraie interface, sans fenêtre, sur la carte graphique : bureau, iPad, téléphone ; accessibilité des commandes contrôlée |
@@ -22,6 +23,6 @@ Chaque envoi relance format, clippy, tests, licences, version web et version Win
 
 ## À la main, avant une version
 
-- Application web dans un navigateur, avec puis sans WebGPU, puis serveur coupé.
+- Application web dans un navigateur, avec puis sans WebGPU, puis serveur coupé ; y glisser `fixtures/bimcraft/maison.bimc`.
 - **iPad réel** : toucher, zoom à deux doigts, enregistrement d'un fichier, ouverture hors ligne.
 - Un DXF dans un logiciel de CAO, un PDF imprimé et mesuré.

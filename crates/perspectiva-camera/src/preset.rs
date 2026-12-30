@@ -1,5 +1,5 @@
 use crate::{Camera, Lens, MIN_NEAR};
-use perspectiva_geometry::{Point2, UprightBox, Vector3, trig};
+use perspectiva_geometry::{Point2, Rect2, UprightBox, Vector3, trig};
 use std::f64::consts::FRAC_PI_2;
 
 /// Whether the construction box is a room seen from within or a volume seen from outside.
@@ -107,6 +107,51 @@ pub fn compose(volume: &UprightBox, side: Side, preset: ViewPreset, eye_height: 
                 camera.lens.shift.y = lens.focal * rise / distance;
             }
         }
+    }
+    camera
+}
+
+/// Stands back, looking along `heading` and `pitch`, just far enough for the whole of `volume` to
+/// fill the picture. The picture is shifted, not the sight turned, to centre it.
+pub fn frame(volume: &UprightBox, heading: f64, pitch: f64, eye_height: f64, lens: Lens) -> Camera {
+    let mut camera = Camera {
+        eye: volume.center(),
+        heading,
+        pitch,
+        lens: Lens {
+            shift: Point2::ZERO,
+            ..lens
+        },
+        near: 0.05,
+    };
+    let b = camera.basis();
+    let level = Vector3::new(b.forward.x, b.forward.y, 0.0).normalize_or_zero();
+    let place = |back: f64| (volume.center() - level * back).with_z(volume.floor_z() + eye_height);
+    // The picture of the volume from `back` metres behind its middle; none while part of it is
+    // beside or behind the eye.
+    let picture = |back: f64| {
+        let eye = place(back);
+        (0..8).try_fold(None, |r: Option<Rect2>, i| {
+            let d = volume.corner(i) - eye;
+            let z = d.dot(b.forward);
+            let p = Point2::new(d.dot(b.right), d.dot(b.up)) * (lens.focal / z);
+            (z > 0.05).then(|| Some(r.map_or(Rect2 { min: p, max: p }, |r| r.including(p))))
+        })?
+    };
+    let room = lens.picture_size() * FILL;
+    let fits = |back: f64| picture(back).is_some_and(|r| r.size().cmple(room).all());
+    let mut far = volume.size.length().max(1.0);
+    while !fits(far) && far < 1e5 {
+        far *= 2.0;
+    }
+    let mut near = 0.0;
+    for _ in 0..60 {
+        let middle = (near + far) / 2.0;
+        if fits(middle) { far = middle } else { near = middle }
+    }
+    camera.eye = place(far);
+    if let Some(r) = picture(far) {
+        camera.lens.shift = (r.min + r.max) / 2.0;
     }
     camera
 }

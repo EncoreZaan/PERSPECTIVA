@@ -2,8 +2,10 @@ use crate::labels;
 use egui::{CollapsingHeader, ComboBox, DragValue, RichText, ScrollArea, Slider, Ui};
 use perspectiva_construction::{Layer, Level};
 use perspectiva_export::{Fit, Paper};
-use perspectiva_project::{Document, Item, Opening, OpeningKind, Shape, Step, View, ViewRequest, Volume};
-use perspectiva_scene::Scene;
+use perspectiva_project::{
+    Document, Item, Opening, OpeningKind, Orientation, Shape, Step, View, ViewRequest, Volume,
+};
+use perspectiva_scene::{Category, Scene};
 
 fn metres(value: &mut f64, range: std::ops::RangeInclusive<f64>) -> DragValue<'_> {
     DragValue::new(value)
@@ -28,32 +30,6 @@ fn row(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) {
     ui.end_row();
 }
 
-/// A slider and its value, both named for screen readers.
-fn slide(
-    ui: &mut Ui,
-    name: &str,
-    value: &mut f64,
-    range: std::ops::RangeInclusive<f64>,
-    decimals: usize,
-    unit: &str,
-) {
-    let label = ui.label(name).id;
-    ui.horizontal(|ui| {
-        ui.add(Slider::new(value, range.clone()).show_value(false))
-            .labelled_by(label);
-        let speed = (range.end() - range.start()) / 200.0;
-        ui.add(
-            DragValue::new(value)
-                .range(range)
-                .speed(speed)
-                .fixed_decimals(decimals)
-                .suffix(unit),
-        )
-        .labelled_by(label);
-    });
-    ui.end_row();
-}
-
 fn table(ui: &mut Ui, id: &str, add: impl FnOnce(&mut Ui)) {
     egui::Grid::new(id)
         .num_columns(2)
@@ -67,15 +43,22 @@ fn section(ui: &mut Ui, title: &str, open: bool, add: impl FnOnce(&mut Ui)) {
         .show(ui, add);
 }
 
-/// Everything about the view and its drawing.
-pub fn settings(ui: &mut Ui, d: &mut Document, view: &mut ViewRequest, steps: impl FnOnce() -> Vec<Step>) {
+/// Everything about the view and its drawing. `room` tells whether a room is drawn, rather than a
+/// building from outside.
+pub fn settings(
+    ui: &mut Ui,
+    d: &mut Document,
+    view: &mut ViewRequest,
+    room: bool,
+    steps: impl FnOnce() -> Vec<Step>,
+) {
     ScrollArea::vertical()
         .id_salt("settings")
         .auto_shrink(false)
         .show(ui, |ui| {
-            section(ui, "Vue", true, |ui| compose(ui, d, view));
-            section(ui, "Observateur", true, |ui| observer(ui, d));
+            section(ui, "Vue", true, |ui| compose(ui, d, view, room));
             section(ui, "Construction", true, |ui| construction(ui, d));
+            section(ui, "Réglages fins", false, |ui| observer(ui, d));
             section(ui, "Feuille", false, |ui| sheet(ui, d));
             section(ui, "Tracer à la main", false, |ui| {
                 for (i, s) in steps().into_iter().enumerate() {
@@ -87,63 +70,123 @@ pub fn settings(ui: &mut Ui, d: &mut Document, view: &mut ViewRequest, steps: im
         });
 }
 
-fn compose(ui: &mut Ui, d: &mut Document, view: &mut ViewRequest) {
+/// A view framed automatically is framed again when something is chosen here; one whose camera was
+/// placed by hand keeps its place and only turns.
+fn compose(ui: &mut Ui, d: &mut Document, view: &mut ViewRequest, room: bool) {
     let before = *view;
-    let mut again = false;
+    let framed = d.observer.framed;
     ui.horizontal_wrapped(|ui| {
-        for (v, name) in [
-            (View::OnePoint, "1 point"),
-            (View::TwoPoint, "2 points"),
-            (View::ThreePoint, "3 points"),
+        for (v, name, about) in [
+            (View::OnePoint, "De face", "Face à un mur : 1 point de fuite"),
+            (View::TwoPoint, "À 45°", "En biais : 2 points de fuite"),
+            (View::ThreePoint, "3 points", "Regard incliné : 3 points de fuite"),
         ] {
-            again |= ui.selectable_value(&mut view.view, v, name).clicked();
+            let chosen = ui
+                .selectable_label(view.view == v, RichText::new(name).size(15.0))
+                .on_hover_text(about)
+                .clicked();
+            if !chosen {
+                continue;
+            }
+            (view.view, view.angle) = (v, 45.0);
+            match v {
+                View::OnePoint if !framed => d.orient(Orientation::Frontal),
+                View::TwoPoint if !framed => d.orient(Orientation::Diagonal),
+                View::ThreePoint if !framed => d.turn(*view),
+                _ => d.compose(*view),
+            }
+            *view = d.view_request(*view);
         }
     });
+    let mut again = false;
     ui.horizontal_wrapped(|ui| {
-        ui.label(if d.model.volume == Volume::Room {
-            "Mur"
-        } else {
-            "Vers"
-        });
+        ui.label(if room { "Mur" } else { "Vers" });
         for (i, name) in (0..).zip(labels::WALLS) {
             again |= ui.selectable_value(&mut view.wall, i, name).clicked();
         }
     });
-    if view.view == View::OnePoint {
-        if d.model.volume == Volume::Room {
-            ui.checkbox(&mut view.inside, "Observateur dans la pièce")
-                .on_hover_text("Sinon, le mur derrière l'observateur est coupé et la pièce se voit entière");
-        }
-    } else {
+    if view.view != View::OnePoint {
         ui.horizontal(|ui| {
-            ui.label("Angle");
-            ui.add(degrees(&mut view.angle, 1.0..=89.0));
-            again |= ui
-                .button("45°")
-                .on_hover_text("Orientation de la vue, indépendante du champ de vision")
-                .clicked();
-            if again && view.view == before.view && view.wall == before.wall {
-                view.angle = 45.0;
-            }
+            ui.label("Angle avec le mur");
+            again |= ui.add(degrees(&mut view.angle, 1.0..=89.0)).changed();
         });
     }
-    again |= ui
-        .button("Recadrer")
-        .on_hover_text("Replace l'observateur pour cette vue")
-        .clicked();
-    if again || *view != before {
-        d.compose(*view);
+    if again && *view != before {
+        if framed {
+            d.compose(*view);
+        } else {
+            d.turn(*view);
+        }
+    }
+
+    ui.add_space(6.0);
+    let o = &mut d.observer;
+    let label = ui.label("Hauteur de l'œil").id;
+    ui.horizontal(|ui| {
+        ui.add(Slider::new(&mut o.eye_height, 0.3..=6.0).show_value(false))
+            .labelled_by(label);
+        ui.add(metres(&mut o.eye_height, 0.05..=100.0)).labelled_by(label);
+    });
+    ui.horizontal_wrapped(|ui| {
+        for (height, name, about) in [
+            (1.2, "1,20", "Assis"),
+            (1.6, "1,60", "Debout"),
+            (2.0, "2,00", "Un peu au-dessus"),
+            (3.0, "3,00", "En hauteur"),
+        ] {
+            let on = (o.eye_height - height).abs() < 1e-9;
+            if ui
+                .selectable_label(on, format!("{name} m"))
+                .on_hover_text(about)
+                .clicked()
+            {
+                o.eye_height = height;
+            }
+        }
+    });
+    let label = ui.label("Champ de vision").id;
+    ui.horizontal(|ui| {
+        ui.add(Slider::new(&mut o.field_of_view, 20.0..=100.0).show_value(false))
+            .labelled_by(label);
+        ui.add(degrees(&mut o.field_of_view, 10.0..=120.0))
+            .labelled_by(label);
+    });
+
+    ui.add_space(6.0);
+    if room && framed && view.view != View::ThreePoint {
+        let hint =
+            "Sinon, l'observateur recule derrière les murs, qui sont coupés, et la pièce se voit entière";
+        if ui
+            .checkbox(&mut view.inside, "Observateur dans la pièce")
+            .on_hover_text(hint)
+            .changed()
+        {
+            d.compose(*view);
+        }
+    }
+    if !framed {
+        ui.checkbox(&mut d.observer.open_room, "Couper les murs devant la pièce")
+            .on_hover_text(
+                "Quand l'observateur est hors de la pièce qu'il regarde, retire les murs entre les deux",
+            );
+        if ui
+            .button("Cadrer toute la pièce")
+            .on_hover_text("Replace l'observateur pour que tout se voie, dans la même direction")
+            .clicked()
+        {
+            d.observer.open_room |= room;
+            view.inside = false;
+            d.compose(*view);
+        }
     }
 }
 
 fn observer(ui: &mut Ui, d: &mut Document) {
     let o = &mut d.observer;
     table(ui, "observer", |ui| {
-        slide(ui, "Hauteur de l'œil", &mut o.eye_height, 1.0..=1.9, 2, " m");
-        slide(ui, "Champ de vision", &mut o.field_of_view, 20.0..=100.0, 0, "°");
         row(ui, "Position x, y", |ui| {
-            ui.add(metres(&mut o.x, -100.0..=300.0));
-            ui.add(metres(&mut o.y, -100.0..=300.0));
+            ui.add(metres(&mut o.x, -60_000.0..=60_000.0));
+            ui.add(metres(&mut o.y, -60_000.0..=60_000.0));
         });
         row(ui, "Direction", |ui| {
             ui.add(degrees(&mut o.heading, -360.0..=720.0));
@@ -156,20 +199,15 @@ fn observer(ui: &mut Ui, d: &mut Document) {
             }
         });
         row(ui, "Décentrement", |ui| {
-            ui.add(
-                DragValue::new(&mut o.shift_x)
-                    .range(-200.0..=200.0)
-                    .speed(0.1)
-                    .max_decimals(1)
-                    .suffix(" mm"),
-            );
-            ui.add(
-                DragValue::new(&mut o.shift_y)
-                    .range(-200.0..=200.0)
-                    .speed(0.1)
-                    .max_decimals(1)
-                    .suffix(" mm"),
-            );
+            for v in [&mut o.shift_x, &mut o.shift_y] {
+                ui.add(
+                    DragValue::new(v)
+                        .range(-200.0..=200.0)
+                        .speed(0.1)
+                        .max_decimals(1)
+                        .suffix(" mm"),
+                );
+            }
         });
         row(ui, "Plan de coupe", |ui| {
             ui.add(metres(&mut o.cut, 0.01..=300.0))
@@ -284,11 +322,11 @@ fn sheet(ui: &mut Ui, d: &mut Document) {
     });
 }
 
-/// The model: its volume, its openings and its objects.
+/// The views, and the model: its volume, its openings and its objects.
 pub fn model(
     ui: &mut Ui,
     d: &mut Document,
-    scene: &Scene,
+    world: &Scene,
     selected: &mut Option<String>,
     view: &ViewRequest,
 ) {
@@ -296,12 +334,97 @@ pub fn model(
         .id_salt("model")
         .auto_shrink(false)
         .show(ui, |ui| {
+            section(ui, "Vues", true, |ui| views(ui, d));
+            if d.maquette.is_some() {
+                section(ui, "Afficher", true, |ui| parts(ui, d, world, selected));
+                return;
+            }
             section(ui, "Volume", true, |ui| volume(ui, d, view));
-            section(ui, "Objets", true, |ui| objects(ui, d, scene, selected));
+            section(ui, "Objets", true, |ui| objects(ui, d, world, selected));
             if d.model.volume == Volume::Room {
                 section(ui, "Portes et fenêtres", false, |ui| openings(ui, d));
             }
         });
+}
+
+fn views(ui: &mut Ui, d: &mut Document) {
+    let mut open = None;
+    for v in &mut d.views {
+        if v.id == d.view {
+            ui.add(egui::TextEdit::singleline(&mut v.name).desired_width(f32::INFINITY))
+                .on_hover_text("La vue dessinée ; son nom se change ici");
+        } else if ui.selectable_label(false, &v.name).clicked() {
+            open = Some(v.id.clone());
+        }
+    }
+    let mut remove = false;
+    ui.horizontal_wrapped(|ui| {
+        if ui.button("Dupliquer").clicked() {
+            let name = d
+                .views
+                .iter()
+                .find(|v| v.id == d.view)
+                .map(|v| format!("{} (copie)", v.name));
+            d.add_view(name);
+        }
+        remove = ui
+            .add_enabled(d.views.len() > 1, egui::Button::new("Supprimer la vue"))
+            .clicked();
+    });
+    // Both names come from the list above: neither can be missing.
+    if let Some(id) = open {
+        let _ = d.open_view(&id);
+    }
+    if remove {
+        let _ = d.remove_view(&d.view.clone());
+    }
+}
+
+/// What is shown of an imported building, by kind and for the object chosen in 3D.
+fn parts(ui: &mut Ui, d: &mut Document, world: &Scene, selected: &mut Option<String>) {
+    if let Some(o) = selected
+        .as_ref()
+        .and_then(|id| world.objects.iter().find(|o| o.id == *id))
+    {
+        ui.label(RichText::new(labels::object(o)).strong());
+        if d.hidden.contains(&o.id) {
+            if ui.button("Afficher cet objet").clicked() {
+                d.hidden.remove(&o.id);
+            }
+        } else if ui.button("Masquer cet objet").clicked() {
+            d.hidden.insert(o.id.clone());
+        }
+    } else {
+        ui.label("Touchez un objet dans la vue 3D pour le masquer.");
+    }
+    ui.separator();
+    for c in Category::ALL {
+        let ids = || world.objects.iter().filter(|o| o.category == c).map(|o| &o.id);
+        let count = ids().count();
+        if count == 0 {
+            continue;
+        }
+        let hidden = ids().filter(|id| d.hidden.contains(*id)).count();
+        let mut shown = hidden < count;
+        let name = format!("{} ({count})", labels::category(c));
+        let some = hidden > 0 && shown;
+        if ui
+            .add(egui::Checkbox::new(&mut shown, name).indeterminate(some))
+            .clicked()
+        {
+            for id in ids() {
+                // A kind partly hidden is shown whole first.
+                if hidden > 0 {
+                    d.hidden.remove(id);
+                } else {
+                    d.hidden.insert(id.clone());
+                }
+            }
+        }
+    }
+    if !d.hidden.is_empty() && ui.button("Tout afficher").clicked() {
+        d.hidden.clear();
+    }
 }
 
 fn volume(ui: &mut Ui, d: &mut Document, view: &ViewRequest) {

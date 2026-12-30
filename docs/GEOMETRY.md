@@ -2,8 +2,8 @@
 
 ## Conventions
 
-- Mètres, `f64`, repère direct : x est, y nord, z haut. L'origine est le coin sud-ouest de la pièce, au sol fini.
-- Murs numérotés 0 est, 1 nord, 2 ouest, 3 sud. Les angles tournent dans le sens inverse des aiguilles d'une montre, depuis l'est.
+- Mètres, `f64`, repère direct : x est, y nord, z haut. Pour une pièce faite ici, l'origine est son coin sud-ouest, au sol fini ; une maquette importée garde la sienne.
+- Murs numérotés 0 est, 1 nord, 2 ouest, 3 sud, comptés depuis la direction des murs du bâtiment. Les angles tournent dans le sens inverse des aiguilles d'une montre, depuis l'est.
 - `source_to_world(UpAxis, LengthUnit)` est le seul endroit où une source étrangère (millimètres, Y vers le haut…) change de repère.
 
 ## Tolérances
@@ -26,4 +26,15 @@ Méthode analytique, dans `perspectiva-visibility` :
 2. Un segment y entre et en sort au plus une fois, car la région est convexe : on obtient l'intervalle caché en coupant le segment par quatre demi-espaces.
 3. Les intervalles de tous les triangles sont réunis ; leur complément est visible.
 
-Il n'y a ni pixels ni échantillonnage. Le coût est arêtes × triangles, réduit en écartant d'abord les triangles trop loin ou ailleurs dans l'image. C'est immédiat pour une pièce meublée ; les grandes maquettes importées demanderont un index spatial (voir [ROADMAP](ROADMAP.md)).
+Il n'y a ni pixels ni échantillonnage. Un index range les triangles par endroit de l'image : une arête n'est comparée qu'à ceux qui peuvent la couvrir. Il ne change aucun résultat, seulement le temps. Mesures : `cargo run --release -p perspectiva-project --example measure -- <dossier d'images> <maquettes.glb>`.
+
+## Reconnaître un bâtiment
+
+Dans `perspectiva-scene`, module `survey`, à partir des triangles seuls :
+
+- **Direction des murs** : médiane, pondérée par les surfaces, des directions des faces verticales ramenées à un quart de tour. Une médiane, pas une moyenne : quelques biais ne la déplacent pas.
+- **Étages** : hauteurs des faces de sol tournées vers le haut, à surface notable ; la chape posée sur sa dalle compte pour un seul sol.
+- **Pièce autour d'un point** : neuf rayons dans chacune des quatre directions des murs, à trois hauteurs. La distance qui met d'accord le plus de rayons l'emporte, et le nu d'un mur prime sur le vitrage qui est en retrait. Le plafond est la hauteur la plus fréquente sur vingt-cinq points. Une pièce non rectangulaire donne la boîte des murs vus depuis ce point.
+- **Liste des pièces** : la même recherche des deux côtés de chaque mur et sur une trame, les plus vastes d'abord ; couloirs, pièces en partie masquées et pièces sans sol modelé passent après.
+
+Quand l'œil est hors de la pièce, `Scene::cut` coupe les maillages par les plans des murs tournés vers lui, à leur nu intérieur. Les triangles sont vraiment coupés : le trait de coupe est leur intersection avec le plan.

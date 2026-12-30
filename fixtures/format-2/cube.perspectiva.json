@@ -1,0 +1,70 @@
+{
+  "schema": 2,
+  "name": "Cube",
+  "model": {
+    "volume": "solid",
+    "size": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "openings": [],
+    "items": []
+  },
+  "imported": false,
+  "observer": {
+    "x": -2.1307604941288396,
+    "y": -2.130760494128839,
+    "floor": 0.0,
+    "eye_height": 1.6,
+    "heading": 45.0,
+    "pitch": 0.0,
+    "field_of_view": 50.0,
+    "aspect": 1.414,
+    "shift_x": 0.0,
+    "shift_y": -11.412908436828078,
+    "cut": 0.05,
+    "target": [
+      0.5,
+      0.5
+    ],
+    "open_room": false,
+    "framed": true
+  },
+  "views": [
+    {
+      "id": "view-1",
+      "name": "Vue 1",
+      "observer": {
+        "x": -2.1307604941288396,
+        "y": -2.130760494128839,
+        "floor": 0.0,
+        "eye_height": 1.6,
+        "heading": 45.0,
+        "pitch": 0.0,
+        "field_of_view": 50.0,
+        "aspect": 1.414,
+        "shift_x": 0.0,
+        "shift_y": -11.412908436828078,
+        "cut": 0.05,
+        "target": [
+          0.5,
+          0.5
+        ],
+        "open_room": false,
+        "framed": true
+      }
+    }
+  ],
+  "view": "view-1",
+  "hidden": [],
+  "grid": 0.25,
+  "level": "intermediate",
+  "layers": {},
+  "styles": {},
+  "sheet": {
+    "paper": "a4_landscape",
+    "margin": 10.0,
+    "fit": "frame"
+  }
+}

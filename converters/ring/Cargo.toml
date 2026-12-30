@@ -1,0 +1,10 @@
+[package]
+name = "ring"
+description = "What BIMCraft's engine uses of ring, SHA-256, in Rust alone"
+version = "0.17.99"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+sha2 = "0.10"

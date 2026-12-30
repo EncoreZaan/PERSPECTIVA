@@ -151,3 +151,31 @@ fn bad_cameras_are_refused() {
     };
     assert_eq!(Camera { lens, ..good }.validate(), Err(CameraError::Lens));
 }
+
+#[test]
+fn a_framed_volume_fills_the_picture() {
+    let volume = UprightBox {
+        origin: Point3::new(12.0, -3.0, 2.8),
+        yaw: 0.3,
+        size: Vector3::new(6.0, 3.0, 2.6),
+    };
+    for (heading, pitch, height) in [(0.3 + FRAC_PI_4, 0.0, 1.6), (2.0, 0.0, 2.0), (-1.0, -0.4, 5.0)] {
+        let lens = Lens::with_field_of_view(50.0, 1.414);
+        let c = frame(&volume, heading, pitch, height, lens);
+        assert_eq!(c.validate(), Ok(()));
+        assert!((c.eye.z - 2.8 - height).abs() < 1e-12);
+        assert_eq!((c.heading, c.pitch), (heading, pitch));
+        // Projected here by hand: every corner is within the window, and one side is filled.
+        let b = c.basis();
+        let w = lens.picture_size();
+        let mut reach = [0.0_f64; 2];
+        for i in 0..8 {
+            let d = volume.corner(i) - c.eye;
+            let x = lens.focal * d.dot(b.right) / d.dot(b.forward) - c.lens.shift.x;
+            let y = lens.focal * d.dot(b.up) / d.dot(b.forward) - c.lens.shift.y;
+            reach = [reach[0].max(x.abs() / w.x), reach[1].max(y.abs() / w.y)];
+        }
+        let most = reach[0].max(reach[1]);
+        assert!((0.4599..=0.4601).contains(&most), "{reach:?}");
+    }
+}

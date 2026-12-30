@@ -16,12 +16,15 @@ perspectiva-scene = { path = "crates/perspectiva-scene" }
 perspectiva-visibility = { path = "crates/perspectiva-visibility" }
 perspectiva-construction = { path = "crates/perspectiva-construction" }
 perspectiva-export = { path = "crates/perspectiva-export" }
+perspectiva-import = { path = "crates/perspectiva-import" }
 perspectiva-project = { path = "crates/perspectiva-project" }
 perspectiva-mcp = { path = "crates/perspectiva-mcp" }
 perspectiva-platform = { path = "crates/perspectiva-platform" }
 perspectiva-renderer = { path = "crates/perspectiva-renderer" }
 perspectiva-ui = { path = "crates/perspectiva-ui" }
 
+# glTF files. Reading only, without its image decoders.
+gltf = { version = "1", default-features = false, features = ["utils", "names", "extras"] }
 glam = "0.34"
 # Sines and cosines that are the same on every platform.
 libm = "0.2"
@@ -30,6 +33,8 @@ serde = { version = "1", features = ["derive"] }
 # Without float_roundtrip, reading a project back would move the observer by a rounding error.
 serde_json = { version = "1", features = ["float_roundtrip"] }
 schemars = "1"
+# The `.perspectiva` archive: a project and its model in one file.
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 bytemuck = { version = "1.25", features = ["derive"] }
 tracing = "0.1"
 tracing-subscriber = "0.3"

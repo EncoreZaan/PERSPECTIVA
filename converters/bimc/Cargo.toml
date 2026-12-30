@@ -1,0 +1,41 @@
+# Turns a BIMCraft project (.bimc, .bimcraft) into the GLB that PERSPECTIVA reads, in a browser.
+#
+# A workspace of its own: BIMCraft's engine takes 20 minutes and a lot of memory to compile, and
+# nothing else here should wait for it. See docs/IMPORT_PIPELINE.md.
+[package]
+name = "perspectiva-bimc"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[dependencies]
+# MIT OR Apache-2.0. Without `laz`: point clouds are not drawn.
+bimcraft-core = { git = "https://github.com/IPedrax/BIMCraft", rev = "7744d2a3b1baacfa7a51d754cac2f4d04c61d759", default-features = false }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.4", features = ["wasm_js"] }
+js-sys = "0.3"
+wasm-bindgen = "0.2"
+web-sys = { version = "0.3", features = ["DedicatedWorkerGlobalScope", "MessageEvent"] }
+
+[patch.crates-io]
+# The engine only takes SHA-256 from it, and the real one needs a C compiler for WebAssembly.
+ring = { path = "../ring" }
+
+[profile.release]
+opt-level = "s"
+debug = false
+strip = true
+panic = "abort"

@@ -1,2 +1,4 @@
 # Same line endings everywhere: tests compare the project files exactly.
 * text=auto eol=lf
+# Kept to the byte: the tests read it as BIMCraft wrote it.
+*.bimc -text -diff linguist-generated

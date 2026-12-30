@@ -7,13 +7,14 @@ mod orbit;
 mod preset;
 
 pub use orbit::Orbit;
-pub use preset::{Placement, Side, ViewPreset, compose};
+pub use preset::{Placement, Side, ViewPreset, compose, frame};
 
 use perspectiva_geometry::{Point2, Point3, Rect2, Vector3, trig};
 
 /// Eye height above the finished floor, metres.
 pub const DEFAULT_EYE_HEIGHT: f64 = 1.60;
-pub const EYE_HEIGHT_RANGE: std::ops::RangeInclusive<f64> = 1.00..=1.90;
+/// From a view at floor level to one over the roofs.
+pub const EYE_HEIGHT_RANGE: std::ops::RangeInclusive<f64> = 0.05..=100.0;
 /// Horizontal field of view, degrees.
 pub const DEFAULT_FIELD_OF_VIEW: f64 = 50.0;
 /// Width of the picture, millimetres: that of 24 × 36 film, so focal lengths read as usual.

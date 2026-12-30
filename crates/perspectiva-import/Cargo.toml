@@ -1,0 +1,17 @@
+[package]
+name = "perspectiva-import"
+description = "Reads 3D models into normalised objects; no projection here"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gltf.workspace = true
+perspectiva-geometry.workspace = true
+perspectiva-scene.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

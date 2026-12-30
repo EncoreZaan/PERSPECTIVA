@@ -11,17 +11,10 @@ fn drawing() -> Drawing {
         yaw: 0.0,
         size: Vector3::ONE,
     };
-    let cube = Object {
-        id: "cube".into(),
-        name: "cube".into(),
-        category: Category::Unclassified,
-        visible: true,
-        mesh: shapes::block(&volume),
-    };
+    let cube = Object::new("cube", "cube", Category::Unclassified, shapes::block(&volume));
     let scene = Scene {
         objects: vec![cube],
-        volume,
-        interior: false,
+        ..Scene::empty(volume)
     };
     let preset = ViewPreset::Oblique {
         quarter: 0,

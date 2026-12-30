@@ -17,12 +17,15 @@ perspectiva-camera.workspace = true
 perspectiva-construction.workspace = true
 perspectiva-export.workspace = true
 perspectiva-geometry.workspace = true
+perspectiva-import.workspace = true
 perspectiva-platform.workspace = true
 perspectiva-project.workspace = true
 perspectiva-projection.workspace = true
 perspectiva-renderer.workspace = true
 perspectiva-scene.workspace = true
 tracing.workspace = true
+# The clock of a browser too; egui brings it already.
+web-time = "1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 egui_kittest.workspace = true

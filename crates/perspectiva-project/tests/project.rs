@@ -3,27 +3,61 @@ use perspectiva_construction::{Layer, Level};
 use perspectiva_export::Format;
 use perspectiva_project::*;
 
-const FIXTURES: [(Template, &str); 3] = [
-    (
-        Template::Cube,
-        include_str!("../../../fixtures/cube.perspectiva.json"),
-    ),
-    (
-        Template::SimpleRoom,
-        include_str!("../../../fixtures/simple-room.perspectiva.json"),
-    ),
-    (
-        Template::FurnishedRoom,
-        include_str!("../../../fixtures/furnished-room.perspectiva.json"),
-    ),
-];
+macro_rules! fixtures {
+    ($folder:literal) => {
+        [
+            (
+                Template::Cube,
+                include_str!(concat!("../../../fixtures/", $folder, "/cube.perspectiva.json")),
+            ),
+            (
+                Template::SimpleRoom,
+                include_str!(concat!(
+                    "../../../fixtures/",
+                    $folder,
+                    "/simple-room.perspectiva.json"
+                )),
+            ),
+            (
+                Template::FurnishedRoom,
+                include_str!(concat!(
+                    "../../../fixtures/",
+                    $folder,
+                    "/furnished-room.perspectiva.json"
+                )),
+            ),
+        ]
+    };
+}
 
-/// The files in `fixtures/` were written by format 1. If this fails, the format changed: raise
-/// `SCHEMA` and migrate instead of rewriting them.
+/// The files in `fixtures/format-2` were written by format 2. If this fails, the format changed:
+/// raise `SCHEMA` and migrate instead of rewriting them.
+#[test]
+fn fixtures_of_format_2_still_open() {
+    for (template, text) in fixtures!("format-2") {
+        assert_eq!(Document::from_json(text).unwrap(), Document::new(template));
+    }
+}
+
+/// Format 1 had one view and no way to open a room: its files keep drawing what they did.
 #[test]
 fn fixtures_of_format_1_still_open() {
-    for (template, text) in FIXTURES {
-        assert_eq!(Document::from_json(text).unwrap(), Document::new(template));
+    for (template, text) in fixtures!("format-1") {
+        let (old, new) = (Document::from_json(text).unwrap(), Document::new(template));
+        assert_eq!((old.schema, old.views.len(), &old.model), (SCHEMA, 1, &new.model));
+        assert!(!old.observer.open_room && !old.observer.framed);
+        assert_eq!(old.camera().eye, new.camera().eye);
+        let (a, b) = (old.report().unwrap(), new.report().unwrap());
+        assert_eq!(a.vanishing_points, b.vanishing_points);
+        // The room is now opened by a plane instead of a clipped sight: the same cut.
+        for l in [
+            Layer::PrimaryContours,
+            Layer::SecondaryContours,
+            Layer::Section,
+            Layer::VanishingLines,
+        ] {
+            assert_eq!(a.lines.get(&l), b.lines.get(&l), "{template:?} {l:?}");
+        }
     }
 }
 
@@ -38,19 +72,22 @@ fn documents_survive_a_round_trip() {
     });
     d.hidden.insert("sofa".into());
     d.layers.insert(Layer::WallGrid, true);
+    d.keep_view();
+    d.add_view(Some("Du dessus".into()));
     assert_eq!(Document::from_json(&d.to_json().unwrap()).unwrap(), d);
+    assert_eq!(Document::from_bytes(&d.to_bytes().unwrap()).unwrap(), d);
 }
 
 #[test]
 fn bad_files_are_refused() {
     let good = Document::new(Template::SimpleRoom).to_json().unwrap();
     assert!(matches!(Document::from_json("{}"), Err(ProjectError::Format(_))));
-    let newer = good.replacen("\"schema\": 1", "\"schema\": 99", 1);
+    let newer = good.replacen("\"schema\": 2", "\"schema\": 99", 1);
     assert!(matches!(
         Document::from_json(&newer),
         Err(ProjectError::Newer { found: 99, .. })
     ));
-    let tall = good.replacen("\"eye_height\": 1.6", "\"eye_height\": 16.0", 1);
+    let tall = good.replacen("\"eye_height\": 1.6", "\"eye_height\": 160.0", 1);
     assert!(matches!(
         Document::from_json(&tall),
         Err(ProjectError::Invalid(_))
@@ -223,7 +260,9 @@ fn the_view_asked_for_is_read_back_from_the_observer() {
                     let mut d = Document::new(template);
                     d.compose(asked);
                     let known = d.view_request(asked);
-                    assert_eq!(known, asked);
+                    // At standing height, looking down on a room is done from within.
+                    let inside = view == View::ThreePoint && template != Template::Cube;
+                    assert_eq!(known, ViewRequest { inside, ..asked });
                     let blank = ViewRequest {
                         view: View::OnePoint,
                         wall: 0,
@@ -243,4 +282,87 @@ fn the_view_asked_for_is_read_back_from_the_observer() {
         ..ViewRequest::new(View::OnePoint, 2)
     });
     assert!(d.view_request(ViewRequest::new(View::OnePoint, 0)).inside);
+}
+
+#[test]
+fn a_two_point_view_of_a_room_shows_all_of_it() {
+    for wall in 0..4 {
+        for eye_height in [1.6, 2.0, 6.0] {
+            let mut d = Document::new(Template::FurnishedRoom);
+            d.observer.eye_height = eye_height;
+            d.compose(ViewRequest::new(View::TwoPoint, wall));
+            let scene = d.scene();
+            let projector = perspectiva_projection::Projector::new(&d.camera()).unwrap();
+            let window = projector.window();
+            for i in 0..8 {
+                let p = projector.project(scene.volume.corner(i)).unwrap();
+                assert!(
+                    window.contains(p),
+                    "wall {wall}, eye at {eye_height}, corner {i}: {p}"
+                );
+            }
+            // The two walls between the eye and the room are cut away, the two others stay.
+            let walls = |scene: &perspectiva_scene::Scene| {
+                let faces =
+                    |o: &perspectiva_scene::Object| o.id.starts_with("wall") && !o.mesh.triangles.is_empty();
+                scene.objects.iter().filter(|o| faces(o)).count()
+            };
+            assert_eq!((walls(&d.world()), walls(&scene)), (4, 2));
+            assert_eq!(d.report().unwrap().finite_vanishing_points, 2);
+        }
+    }
+}
+
+#[test]
+fn a_framed_view_stays_framed_until_it_is_moved() {
+    let mut s = Session::new(Document::new(Template::SimpleRoom));
+    let edit = |s: &mut Session, f: fn(&mut Document)| {
+        s.edit(|d| {
+            f(d);
+            Ok(())
+        })
+        .unwrap();
+        s.document().observer
+    };
+    let two = edit(&mut s, |d| d.compose(ViewRequest::new(View::TwoPoint, 0)));
+    let wide = edit(&mut s, |d| d.observer.field_of_view = 80.0);
+    assert!(wide.framed && wide.x > two.x, "a wider lens comes closer");
+    let turned = edit(&mut s, |d| d.orient(Orientation::Frontal));
+    assert_eq!(s.document().report().unwrap().finite_vanishing_points, 1);
+    assert!(turned.framed);
+    // Placed by hand, the eye is left where it is, and turns there.
+    let moved = edit(&mut s, |d| {
+        d.place_camera(
+            perspectiva_geometry::Point2::new(1.0, 1.0),
+            perspectiva_geometry::Point2::new(3.0, 1.4),
+            0.0,
+        )
+    });
+    assert!(!moved.framed && !moved.open_room && moved.target == Some([3.0, 1.4]));
+    let up = edit(&mut s, |d| d.observer.eye_height = 2.0);
+    assert_eq!((up.x, up.y, up.framed), (1.0, 1.0, false));
+    let diagonal = edit(&mut s, |d| d.orient(Orientation::Diagonal));
+    assert_eq!((diagonal.x, diagonal.y, diagonal.heading), (1.0, 1.0, 45.0));
+}
+
+#[test]
+fn views_are_kept_apart() {
+    let mut s = Session::new(Document::new(Template::SimpleRoom));
+    let first = s.document().view.clone();
+    let before = s.document().observer;
+    let second = s
+        .edit(|d| {
+            let id = d.add_view(Some("Vers la fenêtre".into()));
+            d.compose(ViewRequest::new(View::TwoPoint, 0));
+            Ok(id)
+        })
+        .unwrap();
+    s.edit(|d| d.open_view(&first)).unwrap();
+    assert_eq!(s.document().observer, before);
+    s.edit(|d| d.open_view(&second)).unwrap();
+    assert_eq!(s.document().report().unwrap().finite_vanishing_points, 2);
+    s.edit(|d| d.remove_view(&second)).unwrap();
+    assert_eq!((s.document().views.len(), s.document().observer), (1, before));
+    assert!(s.edit(|d| d.remove_view(&first)).is_err());
+    assert!(s.edit(|d| d.open_view("none")).is_err());
 }

@@ -31,18 +31,11 @@ fn cube(origin: Point3, size: f64) -> UprightBox {
 }
 
 fn scene(meshes: Vec<Mesh>) -> Scene {
-    let object = |(i, mesh)| Object {
-        id: format!("{i}"),
-        name: String::new(),
-        category: Category::Furniture,
-        visible: true,
-        mesh,
-    };
+    let object = |(i, mesh)| Object::new(format!("{i}"), "", Category::Furniture, mesh);
     let objects = meshes.into_iter().enumerate().map(object).collect();
     Scene {
         objects,
-        volume: cube(Point3::ZERO, 1.0),
-        interior: false,
+        ..Scene::empty(cube(Point3::ZERO, 1.0))
     }
 }
 

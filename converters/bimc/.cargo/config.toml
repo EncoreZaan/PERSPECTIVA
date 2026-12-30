@@ -1,0 +1,3 @@
+# The engine reads deep models by recursion: the megabyte of stack Rust gives WebAssembly is short.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "link-arg=-zstack-size=16777216"]

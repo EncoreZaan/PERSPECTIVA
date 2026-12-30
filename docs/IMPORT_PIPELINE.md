@@ -1,24 +1,52 @@
 # Import de maquettes
 
-**État : pas encore réalisé.** Ce document fixe la conception ; seule la conversion d'axes et d'unités (`source_to_world`) existe et est testée.
-
 ```mermaid
 graph LR
-  F[Fichier] --> A[Adaptateur du format] --> N[Maillages normalisés] --> C[Contrôles] --> S[Scene]
+  B[".bimc .bimcraft"] --> C[BIMCraft] --> G[GLB]
+  F[".glb"] --> G
+  G --> A["perspectiva-import"] --> O[Objets en mètres, Z en haut] --> S["survey : axes, étages, pièces"] --> V[Première vue]
 ```
 
-1. **Adaptateur** : lit un format, rien d'autre. Aucune projection.
-2. **Normalisation** : mètres, Z vers le haut, sommets soudés, faces orientées, nom et catégorie gardés.
-3. **Contrôles** : triangles dégénérés retirés, valeurs non finies refusées, taille annoncée si elle paraît absurde (erreur d'unité probable).
-4. **Scène** : le volume de référence (murs dominants) fixe les axes, donc les points de fuite.
+Rien à régler : l'utilisateur ouvre un fichier et voit un dessin. L'import ne contient aucune projection.
 
-## Ordre
+## GLB
 
-| Format | Moyen | Remarque |
+`perspectiva-import` lit les maillages avec la caisse `gltf`, applique les transformations des nœuds, passe de Y en haut à Z en haut, écarte les triangles plats et refuse les valeurs non finies. Un nœud avec maillage devient un objet, avec son nom, son identifiant et sa catégorie.
+
+La catégorie vient des `extras` de BIMCraft quand ils existent, sinon des mots du nom (français et anglais). Une maquette sans aucune catégorie marche aussi : tout peut alors fermer une pièce.
+
+## BIMCraft
+
+BIMCraft sait déjà lire ses projets et les convertir en GLB. PERSPECTIVA s'en sert sans en dépendre :
+
+| | Moyen | Condition |
 | --- | --- | --- |
-| GLB | caisse `gltf` | premier : BIMCraft l'exporte avec nom, GUID et catégorie de chaque élément |
-| OBJ | lecteur OBJ | géométrie seule |
-| IFC | par BIMCraft, qui le convertit en GLB | éviter de réécrire un moteur IFC |
-| SKP | par `sketcraft-skp` | lecteur en Rust pur, à isoler derrière une option |
+| Ordinateur | le programme `bimcraft-cli`, sur une copie du projet | BIMCraft installé ; sinon un message le dit. `PERSPECTIVA_BIMCRAFT` indique un autre emplacement |
+| Navigateur, iPad | le moteur de BIMCraft compilé en WebAssembly (`converters/bimc`), dans un worker | rien à installer ; 28 Mo chargés au premier projet ouvert, puis gardés pour travailler sans réseau |
 
-À prévoir avec l'import : un index spatial pour les parties cachées, et une limite de mémoire sur iPad.
+Le fichier d'origine n'est jamais modifié et rien n'est envoyé. Par `bimcraft-cli`, l'ordinateur lit aussi `.ifc` et `.rvt`.
+
+**Limite** : BIMCraft exporte ce que montre sa vue 3D par défaut. Ce qui y est masqué n'arrive pas dans PERSPECTIVA.
+
+### Refaire le convertisseur web
+
+Le moteur demande 15 minutes et environ 17 Go de mémoire à la compilation, trop pour les machines gratuites de GitHub. Il est donc compilé à part et joint à une version du dépôt (`convertisseur-bimc-N`) ; l'intégration continue le télécharge, contrôle son empreinte SHA-256 et l'ajoute au site.
+
+```sh
+cd converters/bimc
+export RUSTFLAGS="-C link-arg=-zstack-size=16777216 --remap-path-prefix=$HOME=/build"   # pas de chemin personnel dans le fichier
+cargo build --release --target wasm32-unknown-unknown
+wasm-bindgen --target no-modules --no-typescript --out-name bimc --out-dir out target/wasm32-unknown-unknown/release/perspectiva-bimc.wasm
+wasm-opt -Oz --all-features out/bimc_bg.wasm -o out/bimc_bg.wasm
+cargo deny --config ../deny.toml check licenses sources
+```
+
+Puis joindre `bimc.js`, `bimc_bg.wasm` et les notices de licence dans `bimc-web.tar.gz` à une nouvelle version, et changer `CONVERTER` et `CONVERTER_SHA256` dans `.github/workflows/ci.yml`. `converters/ring` remplace la caisse `ring`, dont BIMCraft n'utilise que SHA-256 et qui demande un compilateur C.
+
+## Reconnaître le bâtiment
+
+Voir [GEOMETRY](GEOMETRY.md#reconnaître-un-bâtiment). La première vue montre la plus grande pièce du rez-de-chaussée, de face ; sans pièce fermée, le bâtiment entier de l'extérieur, à 45°.
+
+## Ensuite
+
+OBJ, puis SketchUp par `sketcraft-skp`.

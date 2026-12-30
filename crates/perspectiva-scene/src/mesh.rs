@@ -44,6 +44,13 @@ impl TopoEdge {
 }
 
 impl Mesh {
+    /// Lowest and highest corners; both at the origin for an empty mesh.
+    pub fn bounds(&self) -> [Point3; 2] {
+        let mut points = self.positions.iter();
+        let first = points.next().copied().unwrap_or_default();
+        points.fold([first; 2], |[lo, hi], p| [lo.min(*p), hi.max(*p)])
+    }
+
     pub fn corners(&self, [a, b, c]: [u32; 3]) -> Option<[Point3; 3]> {
         let at = |i: u32| self.positions.get(i as usize).copied();
         Some([at(a)?, at(b)?, at(c)?])

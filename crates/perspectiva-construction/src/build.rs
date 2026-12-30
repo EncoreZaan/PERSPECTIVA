@@ -96,6 +96,9 @@ impl Builder<'_> {
 
     /// The cutting plane through every face it meets.
     fn section(&mut self, scene: &Scene) {
+        for (object, [a, b]) in &scene.section {
+            self.segment(Layer::Section, *a, *b, Some(*object));
+        }
         let near = self.projector.near();
         for (object, o) in scene.visible() {
             for t in o.mesh.faces() {

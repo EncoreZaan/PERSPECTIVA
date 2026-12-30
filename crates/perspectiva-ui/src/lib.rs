@@ -5,6 +5,7 @@ mod app;
 mod labels;
 mod panels;
 mod paper;
+mod plan;
 mod space;
 
 pub use app::App;

@@ -3,17 +3,26 @@
 
 mod document;
 mod guide;
+mod maquette;
 mod model;
 mod session;
 
-pub use document::{Document, Observer, Report, SCHEMA, SheetSetup, VanishingReport, View, ViewRequest};
+pub use document::{
+    Document, Observer, Orientation, Report, SCHEMA, SavedView, SheetSetup, VanishingReport, View,
+    ViewRequest,
+};
 pub use guide::{Step, tenths};
+pub use maquette::Maquette;
 pub use model::{Item, MAX_ITEMS, Model, Opening, OpeningKind, Shape, Template, Volume};
 pub use perspectiva_camera::Placement as FrontalPlacement;
+pub use perspectiva_import::BIMCRAFT_EXTENSIONS;
+#[cfg(not(target_arch = "wasm32"))]
+pub use perspectiva_import::convert;
 pub use session::{Session, SharedSession, lock, share};
 
 use perspectiva_camera::CameraError;
 use perspectiva_export::ExportError;
+use perspectiva_import::ImportError;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ProjectError {
@@ -25,6 +34,12 @@ pub enum ProjectError {
     Camera(#[from] CameraError),
     #[error(transparent)]
     Export(#[from] ExportError),
+    #[error(transparent)]
+    Import(#[from] ImportError),
+    #[error("this archive cannot be read: {0}")]
+    Archive(#[from] zip::result::ZipError),
+    #[error("this archive cannot be read: {0}")]
+    Read(#[from] std::io::Error),
     #[error("this is not a PERSPECTIVA project: {0}")]
     Format(#[from] serde_json::Error),
     #[error(

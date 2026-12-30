@@ -1,0 +1,87 @@
+{
+  "schema": 2,
+  "name": "Pièce simple",
+  "model": {
+    "volume": "room",
+    "size": [
+      5.0,
+      4.0,
+      2.5
+    ],
+    "openings": [
+      {
+        "kind": "window",
+        "wall": 0,
+        "offset": 0.55,
+        "width": 1.4,
+        "height": 1.25,
+        "sill": 0.9
+      },
+      {
+        "kind": "door",
+        "wall": 1,
+        "offset": 3.75,
+        "width": 0.9,
+        "height": 2.1,
+        "sill": 0.0
+      }
+    ],
+    "items": []
+  },
+  "imported": false,
+  "observer": {
+    "x": 2.4999999999999996,
+    "y": -5.82746445790641,
+    "floor": 0.0,
+    "eye_height": 1.6,
+    "heading": 90.0,
+    "pitch": 0.0,
+    "field_of_view": 50.0,
+    "aspect": 1.414,
+    "shift_x": 0.0,
+    "shift_y": -2.3184000000000005,
+    "cut": 0.05,
+    "target": [
+      2.5,
+      2.0
+    ],
+    "open_room": true,
+    "framed": true
+  },
+  "views": [
+    {
+      "id": "view-1",
+      "name": "Vue 1",
+      "observer": {
+        "x": 2.4999999999999996,
+        "y": -5.82746445790641,
+        "floor": 0.0,
+        "eye_height": 1.6,
+        "heading": 90.0,
+        "pitch": 0.0,
+        "field_of_view": 50.0,
+        "aspect": 1.414,
+        "shift_x": 0.0,
+        "shift_y": -2.3184000000000005,
+        "cut": 0.05,
+        "target": [
+          2.5,
+          2.0
+        ],
+        "open_room": true,
+        "framed": true
+      }
+    }
+  ],
+  "view": "view-1",
+  "hidden": [],
+  "grid": 0.5,
+  "level": "intermediate",
+  "layers": {},
+  "styles": {},
+  "sheet": {
+    "paper": "a4_landscape",
+    "margin": 10.0,
+    "fit": "frame"
+  }
+}

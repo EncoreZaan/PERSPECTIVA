@@ -26,11 +26,11 @@ MIT OU Apache-2.0 pour l'ensemble. Exceptions : `bimcraft-rvt` est sous Apache-2
 
 ## Compatibilité web
 
-`cargo check -p bimcraft-core --no-default-features --target wasm32-unknown-unknown` **échoue** sur la machine d'essai : une dépendance compile du C et réclame `clang`. Non essayé avec clang installé.
+`cargo check -p bimcraft-core --no-default-features --target wasm32-unknown-unknown` échoue tel quel : la dépendance `ring` compile du C. En la remplaçant par `converters/ring` (SHA-256 en Rust), le moteur compile en 15 minutes et **fonctionne dans un navigateur** : 28 Mo, projets réels convertis en 1 s environ.
 
 ## Recommandation
 
-**Échanger par fichier GLB, sans dépendre de la caisse.** PERSPECTIVA reste léger et compatible iPad, et tout logiciel exportant du GLB est servi en même temps. Une fois l'import réalisé, une IA branchée sur les deux serveurs MCP pourra exporter de l'un et importer dans l'autre.
+**Échanger par fichier GLB, sans dépendre de la caisse.** C'est ce qui est fait, voir [IMPORT_PIPELINE](../IMPORT_PIPELINE.md). PERSPECTIVA reste léger et compatible iPad, et tout logiciel exportant du GLB est servi en même temps. Une IA branchée sur les deux serveurs MCP peut enregistrer dans l'un et importer dans l'autre.
 
 ## Risques
 
