@@ -14,6 +14,12 @@ xcrun simctl bootstatus "$ipad" -b > /dev/null
 xcrun simctl install "$ipad" "$app"
 look() { xcrun simctl io "$ipad" screenshot "$pictures/$1.png"; }
 start() { xcrun simctl launch --stdout="$PWD/$pictures/$1.txt" --stderr="$PWD/$pictures/$1-errors.txt" --terminate-running-process "$ipad" "$id"; }
+# What went wrong, if it closes: its own words, what the system noted, and where it stopped.
+tell() {
+  xcrun simctl spawn "$ipad" log show --style compact --last 5m --predicate 'process == "perspectiva-ipad"' > "$pictures/log.txt" 2>&1 || true
+  cp "$HOME"/Library/Logs/DiagnosticReports/perspectiva-ipad* "$pictures/" 2>/dev/null || true
+}
+trap tell EXIT
 start first
 sleep 15
 look first
@@ -32,4 +38,3 @@ sleep 12
 look again
 find "$data" -name "last.perspectiva" -o -name "interface.ron" | tee "$pictures/kept.txt"
 grep -q last.perspectiva "$pictures/kept.txt"
-xcrun simctl shutdown "$ipad"

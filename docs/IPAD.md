@@ -1,4 +1,46 @@
-# Montrer sur un iPad
+# PERSPECTIVA sur un iPad
+
+| | Installer | Fichiers | Puissance |
+| --- | --- | --- | --- |
+| **Application** (iPadOS 16 ou plus) | avec votre compte Apple, voir ci-dessous | app Fichiers, et « Partager » d'une autre app | celle de l'iPad : tous les cœurs du processeur, et sa partie graphique par Metal |
+| **Version web**, dans Safari | rien : https://encorezaan.github.io/PERSPECTIVA/, puis Partager → Sur l'écran d'accueil | app Fichiers | un seul cœur du processeur ; partie graphique par WebGPU, sinon WebGL 2 |
+| **Dessin d'un ordinateur, en direct** | rien : viser le carré que montre l'ordinateur | ceux de l'ordinateur | comme la version web |
+
+Dans les trois cas, l'iPad calcule lui-même : aucun projet ne part sur un serveur.
+
+## L'application
+
+`PERSPECTIVA-iPad.ipa`, dans chaque [version publiée](https://github.com/EncoreZaan/PERSPECTIVA/releases/latest). Même interface et même moteur que sur ordinateur, sans réseau. Elle lit aussi BIMCraft, IFC et Revit : le moteur de BIMCraft est dedans.
+
+### L'installer
+
+Apple n'accepte sur un iPad que des applications signées par un compte Apple. Celle-ci n'est signée par personne : c'est vous qui la signez, avec le vôtre.
+
+**Depuis Windows ou Mac, avec un compte Apple gratuit** :
+
+1. Télécharger `PERSPECTIVA-iPad.ipa`.
+2. Installer [Sideloadly](https://sideloadly.io), un outil gratuit fait par d'autres, qui signe et installe. Il demande le compte Apple : en utiliser un à part si vous préférez.
+3. Relier l'iPad par câble, y déposer le fichier, valider.
+4. Sur l'iPad : Réglages → Confidentialité et sécurité → Mode développeur, l'activer et redémarrer ; puis Réglages → Général → VPN et gestion de l'appareil, faire confiance à votre compte.
+
+Apple limite les comptes gratuits à **7 jours** : l'application ne s'ouvre plus ensuite tant qu'elle n'est pas signée de nouveau, ce que Sideloadly peut faire seul quand l'ordinateur est allumé. Les projets restent.
+
+**Sans cette limite** : un compte développeur Apple (99 € par an environ) permet un an par signature, ou l'installation par TestFlight et l'App Store. Il faut alors ce compte pour publier : c'est à décider.
+
+### Ses fichiers
+
+- `Ouvrir…` et `Enregistrer…` passent par l'app Fichiers : iPad, iCloud Drive, clé USB.
+- Depuis une autre application : Partager → PERSPECTIVA. Le fichier est copié, l'original n'est pas touché.
+- Le dernier projet revient au démarrage.
+- Pas dans l'application : le lien avec BIMCraft et SketchCraft ouverts, les outils pour les IA, et suivre le dessin d'un ordinateur (Safari le fait).
+
+### Dans le code
+
+`apps/perspectiva-ipad` est un espace de travail à part, comme `converters/bimc` : le moteur de BIMCraft demande beaucoup de temps et de mémoire, et rien d'autre ne doit l'attendre. `perspectiva-platform` choisit les fichiers par `robius-file-picker`, et regarde chaque seconde `Documents/Inbox`, où iPadOS pose ce que donnent les autres applications.
+
+`.github/workflows/ipad.yml` fabrique l'application et l'essaie sur un iPad Pro 13 pouces simulé, avec des images. Vérifier le code sans Mac : `cargo check --no-default-features --target aarch64-apple-ios` dans `apps/perspectiva-ipad`.
+
+# Montrer le dessin d'un ordinateur
 
 `Projet > Montrer sur un iPad…` sur l'ordinateur, ou l'outil MCP `show_on_tablet`. L'iPad, un téléphone ou un autre ordinateur du même Wi-Fi vise le carré avec son appareil photo, ou tape l'adresse, et voit le dessin changer en direct.
 

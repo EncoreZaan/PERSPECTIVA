@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       moteur:
-        description: Avec le moteur de BIMCraft (IFC, Revit) ; beaucoup plus long
+        description: Fabriquer aussi l'application à installer, avec le moteur de BIMCraft ; beaucoup plus long
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: read
@@ -31,6 +31,10 @@ jobs:
         with:
           workspaces: apps/perspectiva-ipad
       - run: cargo build --release --locked --no-default-features --target aarch64-apple-ios-sim
+        env:
+          # So that a report tells where it stopped.
+          CARGO_PROFILE_RELEASE_STRIP: "false"
+          CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
       - run: sh assemble.sh aarch64-apple-ios-sim sortie
       - name: Essayer
         run: sh try.sh sortie/Payload/PERSPECTIVA.app images
@@ -42,6 +46,7 @@ jobs:
 
   application:
     name: Application à installer
+    if: inputs.moteur
     # The one that has the most memory: BIMCraft's engine takes 17 GB to compile.
     runs-on: macos-26-intel
     timeout-minutes: 330
@@ -55,7 +60,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: apps/perspectiva-ipad
-      - run: /usr/bin/time -l cargo build --release --locked --target aarch64-apple-ios ${{ inputs.moteur == false && '--no-default-features' || '' }}
+      - run: /usr/bin/time -l cargo build --release --locked --target aarch64-apple-ios
       - run: sh assemble.sh aarch64-apple-ios sortie
       - run: ls -l sortie && shasum -a 256 sortie/PERSPECTIVA-iPad.ipa | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
