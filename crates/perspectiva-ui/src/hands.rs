@@ -8,6 +8,9 @@
 //!   under it only moves when the finger goes sideways or has waited.
 //!
 //! Pens are known by the pressure they tell, which fingers do not.
+//!
+//! A trackpad is heard as egui does, but for an iPad: there, what it scrolls goes on by itself once let go
+//! of, and a browser does not say it is one.
 
 use egui::{
     Context, CursorIcon, Event, FullOutput, Modifiers, MouseWheelSource, MouseWheelUnit, Order, Plugin,
@@ -76,9 +79,11 @@ pub struct Hands {
     pressed: bool,
     later: Vec<Event>,
     /// Where the finger that scrolls was lately, and when.
-    lately: VecDeque<(f64, f32)>,
+    lately: VecDeque<(f64, Vec2)>,
     /// Speed of a scroll let go of, points a second.
-    glide: Option<f32>,
+    glide: Option<Vec2>,
+    /// How much of the foot of the screen the keyboard covers, where the system tells it.
+    covered: Option<f32>,
     /// The fingers together have left where they landed.
     moving: bool,
     now: f64,
@@ -140,10 +145,10 @@ impl Hands {
         }
     }
 
-    fn scroll(by: f32, phase: TouchPhase, source: MouseWheelSource) -> Event {
+    fn scroll(by: Vec2, phase: TouchPhase, source: MouseWheelSource) -> Event {
         Event::MouseWheel {
             unit: MouseWheelUnit::Point,
-            delta: Vec2::new(0.0, by),
+            delta: by,
             phase,
             source,
             modifiers: Modifiers::NONE,
@@ -159,7 +164,11 @@ impl Hands {
                 Event::PointerMoved(at),
                 Self::button(at, false),
             ]),
-            Lone::Scrolls(_) => out.push(Self::scroll(0.0, TouchPhase::End, MouseWheelSource::Trackpad)),
+            Lone::Scrolls(_) => out.push(Self::scroll(
+                Vec2::ZERO,
+                TouchPhase::End,
+                MouseWheelSource::Trackpad,
+            )),
             Lone::Idle | Lone::Waits(_) => {}
         }
     }
@@ -259,7 +268,11 @@ impl Hands {
                     // A finger put on what still scrolls holds it.
                     self.lone = Lone::Scrolls(pos);
                     self.lately.clear();
-                    out.push(Self::scroll(0.0, TouchPhase::Start, MouseWheelSource::Trackpad));
+                    out.push(Self::scroll(
+                        Vec2::ZERO,
+                        TouchPhase::Start,
+                        MouseWheelSource::Trackpad,
+                    ));
                 } else if at_once(pos) {
                     self.press(pos, out);
                 } else {
@@ -330,7 +343,11 @@ impl Hands {
             Lone::Waits(_) if self.moving && slid.y.abs() > slid.x.abs() => {
                 self.lone = Lone::Scrolls(pos);
                 self.lately.clear();
-                out.push(Self::scroll(0.0, TouchPhase::Start, MouseWheelSource::Trackpad));
+                out.push(Self::scroll(
+                    Vec2::ZERO,
+                    TouchPhase::Start,
+                    MouseWheelSource::Trackpad,
+                ));
             }
             Lone::Waits(_) if self.moving => {
                 self.press(pos - slid, out);
@@ -354,23 +371,20 @@ impl Hands {
                 self.lone = Lone::Holds(pos);
             }
             Lone::Scrolls(from) => {
-                let by = pos.y - from.y;
-                self.lately.push_back((self.now, by));
-                while self.lately.front().is_some_and(|l| self.now - l.0 > 0.1) {
-                    self.lately.pop_front();
-                }
+                let by = Vec2::new(0.0, pos.y - from.y);
+                self.note(by);
                 if !end {
                     out.push(Self::scroll(by, TouchPhase::Move, MouseWheelSource::Trackpad));
                     self.lone = Lone::Scrolls(pos);
                     return;
                 }
                 self.lone = Lone::Idle;
-                let went: f32 = self.lately.iter().map(|l| l.1).sum();
-                let speed = went / 0.1;
-                if speed.abs() > 60.0 {
-                    self.glide = Some(speed);
-                } else {
-                    out.push(Self::scroll(0.0, TouchPhase::End, MouseWheelSource::Trackpad));
+                if !self.let_go() {
+                    out.push(Self::scroll(
+                        Vec2::ZERO,
+                        TouchPhase::End,
+                        MouseWheelSource::Trackpad,
+                    ));
                 }
             }
             Lone::Idle | Lone::Waits(_) => {}
@@ -393,6 +407,50 @@ impl Hands {
         };
     }
 
+    fn note(&mut self, by: Vec2) {
+        self.lately.push_back((self.now, by));
+        while self.lately.front().is_some_and(|l| self.now - l.0 > 0.1) {
+            self.lately.pop_front();
+        }
+    }
+
+    /// What scrolled is let go of: whether it was fast enough to go on.
+    fn let_go(&mut self) -> bool {
+        self.note(Vec2::ZERO);
+        let speed = self.lately.iter().fold(Vec2::ZERO, |all, l| all + l.1) / 0.1;
+        let fast = speed.length() > 60.0;
+        self.glide = fast.then_some(speed);
+        fast
+    }
+
+    /// The trackpad of an iPad: hears whether it is let go of, and holds what goes on when it is used again.
+    fn trackpad(&mut self, event: Event, out: &mut Vec<Event>) {
+        if let Event::PointerButton { .. } | Event::Key { .. } | Event::Zoom(_) = &event {
+            self.glide = None;
+        }
+        let Event::MouseWheel {
+            unit: MouseWheelUnit::Point,
+            delta,
+            phase,
+            source: MouseWheelSource::Trackpad,
+            ..
+        } = &event
+        else {
+            out.push(event);
+            return;
+        };
+        match phase {
+            TouchPhase::Start => {
+                self.glide = None;
+                self.lately.clear();
+            }
+            TouchPhase::Move => self.note(*delta),
+            TouchPhase::End if self.let_go() => return,
+            TouchPhase::End | TouchPhase::Cancel => {}
+        }
+        out.push(event);
+    }
+
     /// Goes on with what does not wait for a touch: a finger that stays, a scroll that was let go of.
     fn go_on(&mut self, since: f64, ctx: &Context, out: &mut Vec<Event>) {
         if let Lone::Waits(from) = self.lone
@@ -405,13 +463,19 @@ impl Hands {
             }
         }
         if let Some(speed) = self.glide {
-            let slower = speed * GLIDE.powf(since) as f32;
+            let slower: Vec2 = speed * GLIDE.powf(since) as f32;
             // How far it goes while slowing down.
             let by = (slower - speed) / GLIDE.ln() as f32;
-            if slower.abs() < 10.0 {
+            if slower.length() < 10.0 {
                 self.glide = None;
-                let end = Self::scroll(0.0, TouchPhase::End, MouseWheelSource::Momentum);
-                out.extend([end, Event::PointerGone]);
+                out.push(Self::scroll(
+                    Vec2::ZERO,
+                    TouchPhase::End,
+                    MouseWheelSource::Momentum,
+                ));
+                if self.finger {
+                    out.push(Event::PointerGone);
+                }
             } else {
                 self.glide = Some(slower);
                 out.push(Self::scroll(by, TouchPhase::Move, MouseWheelSource::Momentum));
@@ -442,7 +506,26 @@ impl Plugin for Hands {
                 // A mouse, or the trackpad of a keyboard.
                 self.finger = false;
             }
-            out.append(&mut input.events);
+            for mut event in std::mem::take(&mut input.events) {
+                if let Event::MouseWheel {
+                    unit: MouseWheelUnit::Point,
+                    source: source @ MouseWheelSource::Unknown,
+                    ..
+                } = &mut event
+                    && cfg!(target_arch = "wasm32")
+                    && perspectiva_platform::is_touched()
+                {
+                    *source = MouseWheelSource::Trackpad;
+                }
+                if cfg!(target_os = "ios") {
+                    self.trackpad(event, &mut out);
+                } else {
+                    out.push(event);
+                }
+            }
+            if self.glide.is_some() {
+                ctx.request_repaint();
+            }
             input.events = out;
             return;
         }
@@ -473,6 +556,31 @@ impl Plugin for Hands {
         let icon = output.platform_output.cursor_icon;
         self.writes = matches!(icon, CursorIcon::Text | CursorIcon::VerticalText);
     }
+}
+
+/// How much of the foot of the screen the keyboard of the system covers, points.
+pub fn covered(ctx: &Context, height: f32) {
+    ask(ctx, |h| h.covered = Some(height));
+}
+
+/// The lowest that can be seen over the keyboard of a tablet, when one writes there with a finger. Where
+/// nothing tells how high it is, it covers the lower half of the screen.
+pub fn clear_of_keyboard(ctx: &Context) -> Option<f32> {
+    let foot = ctx.content_rect().bottom();
+    let covered = ask(ctx, |h| h.covered.or(h.touched().then_some(foot / 2.0)))?;
+    Some(foot.min(ctx.viewport_rect().bottom() - covered))
+}
+
+/// Two fingers on a trackpad, or a wheel, over a drawing: how far it slides, and how much larger. A wheel
+/// only makes it larger; fingers slide it, and pinch to do so.
+pub fn wheel(ui: &Ui) -> (Vec2, f32) {
+    ui.input(|i| {
+        let (scroll, pinch) = (i.smooth_scroll_delta(), i.zoom_delta());
+        match i.scroll_source() {
+            Some(MouseWheelSource::Trackpad | MouseWheelSource::Momentum) => (scroll, pinch),
+            _ => (Vec2::ZERO, pinch * (scroll.y * 0.003).exp()),
+        }
+    })
 }
 
 /// Asks something of the hands on this screen, which are none where nobody added them.
@@ -512,15 +620,78 @@ pub fn pinch(ui: &Ui, sheet: Rect) -> Option<Pinch> {
 /// tablet, which covers the lower half of the screen without a word.
 pub fn clear_keyboard(ui: &mut Ui) {
     let ctx = ui.ctx().clone();
-    if !ctx.egui_wants_keyboard_input() || !ask(&ctx, |h| h.touched()) {
+    if !ctx.egui_wants_keyboard_input() {
         return;
     }
-    let screen = ctx.content_rect();
-    ui.add_space(screen.height() / 2.0);
+    let Some(foot) = clear_of_keyboard(&ctx) else {
+        return;
+    };
+    let hidden = ctx.content_rect().bottom() - foot;
+    if hidden <= 0.0 {
+        return;
+    }
+    ui.add_space(hidden);
     let written = ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id));
-    if let Some(r) = written.map(|r| r.rect).filter(|r| r.bottom() > screen.center().y)
+    if let Some(r) = written.map(|r| r.rect).filter(|r| r.bottom() > foot)
         && ui.max_rect().x_range().contains(r.center().x)
     {
         ui.scroll_to_rect(r, Some(egui::Align::TOP));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Slides two fingers on a trackpad by `by` every frame for a tenth of a second, lets go, and tells
+    /// how far it goes on.
+    fn thrown(by: Vec2) -> (Vec2, usize) {
+        let (ctx, mut hands) = (Context::default(), Hands::default());
+        let mut out = Vec::new();
+        let mut send = |h: &mut Hands, by, phase| {
+            h.now += 1.0 / 60.0;
+            h.trackpad(Hands::scroll(by, phase, MouseWheelSource::Trackpad), &mut out);
+        };
+        send(&mut hands, Vec2::ZERO, TouchPhase::Start);
+        for _ in 0..8 {
+            send(&mut hands, by, TouchPhase::Move);
+        }
+        send(&mut hands, Vec2::ZERO, TouchPhase::End);
+        let mut after = Vec::new();
+        let mut frames = 0;
+        while hands.glide.is_some() && frames < 1000 {
+            frames += 1;
+            hands.go_on(1.0 / 60.0, &ctx, &mut after);
+        }
+        let went = after.iter().fold(Vec2::ZERO, |all, e| match e {
+            Event::MouseWheel { delta, .. } => all + *delta,
+            _ => all,
+        });
+        (went, frames)
+    }
+
+    #[test]
+    fn what_a_trackpad_throws_goes_on_the_same_way_then_stops() {
+        let (went, frames) = thrown(Vec2::new(3.0, -10.0));
+        assert!(went.y < -50.0 && went.y > -1000.0, "{went:?}");
+        assert!((went.x / went.y + 0.3).abs() < 0.01, "{went:?}");
+        assert!((30..300).contains(&frames), "{frames}");
+        // Laid down gently, it stays.
+        assert_eq!(thrown(Vec2::new(0.0, 0.2)), (Vec2::ZERO, 0));
+    }
+
+    #[test]
+    fn what_goes_on_is_held_by_the_next_gesture() {
+        for next in [
+            Hands::scroll(Vec2::ZERO, TouchPhase::Start, MouseWheelSource::Trackpad),
+            Hands::button(Pos2::ZERO, true),
+        ] {
+            let mut hands = Hands {
+                glide: Some(Vec2::new(0.0, 500.0)),
+                ..Hands::default()
+            };
+            hands.trackpad(next, &mut Vec::new());
+            assert!(hands.glide.is_none());
+        }
     }
 }

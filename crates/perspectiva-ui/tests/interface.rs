@@ -829,6 +829,91 @@ fn a_pen_draws_as_it_presses_and_the_hand_is_not_heard() {
     assert!(d().retouches[2].widths.is_empty());
 }
 
+/// Where a line drawn from one place of the window to the other lands on the paper.
+fn drawn(
+    h: &mut Harness<'static, App>,
+    session: &SharedSession,
+    from: egui::Pos2,
+    to: egui::Pos2,
+) -> [egui::Vec2; 2] {
+    stroke(h, from, to);
+    let points = lock(session).document().retouches.last().unwrap().points.clone();
+    [points[0], points[points.len() - 1]].map(|p| egui::vec2(p[0] as f32, p[1] as f32))
+}
+
+/// The keyboard with a trackpad of an iPad, as the application of the iPad tells them.
+#[test]
+fn a_trackpad_slides_the_paper_pinches_it_and_the_keys_work() {
+    let _alone = alone();
+    let (mut h, session) = tablet(Document::new(Template::FurnishedRoom), [1376.0, 1032.0]);
+    let count = || lock(&session).document().retouches.len();
+    let wheel = |h: &mut Harness<'static, App>, delta, phase, source| {
+        h.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta,
+            phase,
+            source,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.run_steps(1);
+    };
+    h.get_by_label("Crayon").click();
+    h.run_steps(4);
+    let (a, b) = (on_paper(&h, 120.0, 250.0), on_paper(&h, 220.0, 290.0));
+    let [p, q] = drawn(&mut h, &session, a, b);
+
+    // Two fingers slide the paper by as much as they do.
+    let by = egui::vec2(-40.0, 25.0);
+    h.hover_at(a);
+    let trackpad = egui::MouseWheelSource::Trackpad;
+    wheel(&mut h, egui::Vec2::ZERO, TouchPhase::Start, trackpad);
+    for _ in 0..10 {
+        wheel(&mut h, by / 10.0, TouchPhase::Move, trackpad);
+    }
+    wheel(&mut h, egui::Vec2::ZERO, TouchPhase::End, trackpad);
+    h.run_steps(30);
+    let [p1, q1] = drawn(&mut h, &session, a + by, b + by);
+    assert!(
+        (p1 - p).length() < 0.05 && (q1 - q).length() < 0.05,
+        "{p:?} {p1:?}"
+    );
+
+    // Pinched twice as large, what is under the pointer stays.
+    h.hover_at(a + by);
+    h.run_steps(2);
+    h.event(egui::Event::Zoom(2.0));
+    h.run_steps(30);
+    let [p2, q2] = drawn(&mut h, &session, a + by, a + by + (b - a) * 2.0);
+    assert!(
+        (p2 - p).length() < 0.05 && (q2 - q).length() < 0.05,
+        "{q:?} {q2:?}"
+    );
+
+    // The wheel of a mouse makes it larger, and slides nothing.
+    h.hover_at(a + by);
+    h.run_steps(2);
+    wheel(
+        &mut h,
+        egui::vec2(0.0, 60.0),
+        TouchPhase::Move,
+        egui::MouseWheelSource::Wheel,
+    );
+    h.run_steps(60);
+    let [p3, q3] = drawn(&mut h, &session, a + by, a + by + (b - a) * 2.0);
+    assert!((p3 - p).length() < 0.05, "{p:?} {p3:?}");
+    assert!((q3 - p).length() < 0.95 * (q - p).length(), "{q:?} {q3:?}");
+
+    assert_eq!(count(), 4);
+    let command = egui::Modifiers::COMMAND;
+    h.key_press_modifiers(command, egui::Key::Z);
+    h.run_steps(4);
+    assert_eq!(count(), 3);
+    h.key_press_modifiers(command | egui::Modifiers::SHIFT, egui::Key::Z);
+    h.run_steps(4);
+    assert_eq!(count(), 4);
+    look(&mut h, "trackpad-landscape");
+}
+
 #[test]
 fn a_finger_scrolls_the_settings_and_changes_none() {
     let _alone = alone();

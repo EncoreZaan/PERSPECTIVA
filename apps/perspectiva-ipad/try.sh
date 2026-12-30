@@ -61,6 +61,19 @@ if command -v idb > /dev/null; then
   look writing
   touch "=Bois clair" enter
   look written
+  # With the keys of a keyboard: written in the middle of the word, undone, done again, and Escape puts the
+  # tool down. 80: the left arrow, 29: Z, 41: Escape, 22: S.
+  touch 520,1150 "=abcd" key:80 key:80 "=X" enter
+  look arrows
+  touch key:29+command
+  look undone
+  touch key:29+command+shift key:41
+  look again-escaped
+  touch key:22+command
+  look shortcut
+  # Annuler, in the window of the iPad.
+  touch 163,400
+  look left
   # Projet, Enregistrer…
   touch 203,56 263,289
   sleep 5
@@ -70,10 +83,13 @@ if command -v idb > /dev/null; then
   sleep 3
   look saved
 fi
+# With the pointer of the Mac given to it: hovering, a click, scrolling.
+open -a Simulator --args -CurrentDeviceUDID "$ipad"
+sleep 20
+sh "$here/pointer.sh" "$ipad" "$pictures" || echo "no pointer here"
 # Lying down, as the menu of the simulator does it. Not all computers let a script press its keys.
 start landscape
-open -a Simulator --args -CurrentDeviceUDID "$ipad"
-sleep 30
+sleep 15
 osascript -e 'tell application "Simulator" to activate' -e 'delay 2' \
   -e 'tell application "System Events" to key code 123 using command down' || true
 sleep 8

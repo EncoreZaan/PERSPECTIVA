@@ -193,8 +193,8 @@ impl PlanView {
             (zoom, drag, around) = (t.zoom, t.slide, t.around);
             self.grabbed = None;
         } else if let Some(p) = response.hover_pos() {
-            let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta().y, i.zoom_delta()));
-            (zoom, around) = (pinch * (scroll * 0.003).exp(), p);
+            (drag, zoom) = hands::wheel(ui);
+            around = p;
         }
         let free = self.tool == Tool::Look && self.grabbed.is_none();
         let second = response.dragged_by(egui::PointerButton::Middle)

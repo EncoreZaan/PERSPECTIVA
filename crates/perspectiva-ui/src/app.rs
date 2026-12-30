@@ -28,6 +28,10 @@ const KEEP_AFTER: Duration = Duration::from_secs(5);
 const SLOW: Duration = Duration::from_millis(60);
 const UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
 const REDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Y);
+/// The same on a Mac and an iPad.
+const REDO_THERE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
+const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
+const SAVE: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
 /// Screens narrower than these, in points, show fewer things side by side.
 const WIDE: f32 = 1250.0;
 const MEDIUM: f32 = 700.0;
@@ -1538,10 +1542,15 @@ impl eframe::App for App {
         let mut d = session.document().clone();
         let mut action = None;
         ctx.input_mut(|i| {
-            if i.consume_shortcut(&REDO) {
+            // The one with one more key first: the other would take it.
+            if i.consume_shortcut(&REDO_THERE) || i.consume_shortcut(&REDO) {
                 action = Some(Action::Redo);
             } else if i.consume_shortcut(&UNDO) {
                 action = Some(Action::Undo);
+            } else if i.consume_shortcut(&OPEN) {
+                action = Some(Action::Open);
+            } else if i.consume_shortcut(&SAVE) {
+                action = Some(Action::Save);
             }
         });
 

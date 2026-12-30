@@ -2917,6 +2917,10 @@ name = "perspectiva-ipad"
 version = "0.5.0"
 dependencies = [
  "eframe",
+ "objc2 0.6.5",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+ "objc2-ui-kit 0.3.2",
  "perspectiva-bimc",
  "perspectiva-platform",
  "perspectiva-project",

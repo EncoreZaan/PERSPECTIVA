@@ -13,3 +13,4 @@ mod tools;
 mod walk;
 
 pub use app::App;
+pub use hands::covered;

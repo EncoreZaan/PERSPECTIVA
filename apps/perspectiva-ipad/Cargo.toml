@@ -28,6 +28,36 @@ engine = ["dep:perspectiva-bimc"]
 [target.'cfg(target_os = "ios")'.dependencies]
 # As in the workspace of the rest.
 eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "persistence", "wgpu"] }
+# The keyboard and the trackpad, which winit leaves out. Already there for the files.
+objc2 = "0.6.5"
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCGTypes"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSData", "NSSet", "NSString"] }
+objc2-ui-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "objc2-core-foundation",
+    "UIApplication",
+    "UICommand",
+    "UIEvent",
+    "UIGestureRecognizer",
+    "UIHoverGestureRecognizer",
+    "UIKey",
+    "UIKeyConstants",
+    "UIKeyboardLayoutGuide",
+    "UILayoutGuide",
+    "UIPanGestureRecognizer",
+    "UIPasteboard",
+    "UIPinchGestureRecognizer",
+    "UIPress",
+    "UIPressesEvent",
+    "UIResponder",
+    "UIScene",
+    "UITouch",
+    "UITrackingLayoutGuide",
+    "UIView",
+    "UIViewController",
+    "UIWindow",
+    "UIWindowScene",
+] }
 perspectiva-bimc = { path = "../../converters/bimc", optional = true }
 perspectiva-platform = { path = "../../crates/perspectiva-platform" }
 perspectiva-project = { path = "../../crates/perspectiva-project" }

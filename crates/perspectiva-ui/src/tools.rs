@@ -597,9 +597,8 @@ impl Tools {
         if let Some(w) = &mut self.writing {
             let size = (self.letters * 1.44 * page.screen.k / page.scale).clamp(12.0, 60.0) as f32;
             let mut at = page.screen.at(w.at) - Vec2::new(4.0, size);
-            if hands::ask(ui.ctx(), |h| h.touched()) {
-                // The keyboard of a tablet covers the lower half of the screen.
-                at.y = at.y.min(ui.ctx().content_rect().height() * 0.4);
+            if let Some(foot) = hands::clear_of_keyboard(ui.ctx()) {
+                at.y = at.y.min(foot - size * 2.0 - 16.0);
             }
             if let Some(from) = w.leader {
                 let ends = [page.screen.at(from), page.screen.at(w.at)];

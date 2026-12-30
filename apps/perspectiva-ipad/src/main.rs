@@ -2,6 +2,9 @@
 //! graphics, with the files of the Files app. See `docs/IPAD.md`.
 
 #[cfg(target_os = "ios")]
+mod desk;
+
+#[cfg(target_os = "ios")]
 use winit::{
     application::ApplicationHandler,
     event::{DeviceEvent, DeviceId, StartCause, WindowEvent},
@@ -117,7 +120,10 @@ fn main() -> eframe::Result {
     let app = eframe::create_native(
         "perspectiva",
         options,
-        Box::new(|cc| Ok(Box::new(perspectiva_ui::App::new(cc, session)))),
+        Box::new(|cc| {
+            cc.egui_ctx.add_plugin(desk::Hears);
+            Ok(Box::new(perspectiva_ui::App::new(cc, session)))
+        }),
         &events,
     );
     events.run_app(&mut Keys(app))?;

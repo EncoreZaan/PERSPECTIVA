@@ -223,9 +223,9 @@ impl SpaceView {
             self.orbit.turn(-f64::from(d.x) * 0.008, f64::from(d.y) * 0.008);
         }
         if response.hovered() {
-            let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta().y, i.zoom_delta()));
-            self.orbit
-                .zoom(f64::from(pinch) * f64::from(scroll * 0.003).exp());
+            let (slide, zoom) = crate::hands::wheel(ui);
+            self.orbit.zoom(f64::from(zoom));
+            pan(&mut self.orbit, slide);
         }
     }
 }

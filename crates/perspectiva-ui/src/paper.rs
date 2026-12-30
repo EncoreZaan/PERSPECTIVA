@@ -113,8 +113,9 @@ impl PaperView {
             drag = response.drag_delta();
         }
         if let Some(p) = response.hover_pos().filter(|_| touch.is_none()) {
-            let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta().y, i.zoom_delta()));
-            zoom = pinch * (scroll * 0.003).exp();
+            let slide;
+            (slide, zoom) = hands::wheel(ui);
+            drag += slide;
             around = p;
         }
         if zoom != 1.0 || drag != Vec2::ZERO {
