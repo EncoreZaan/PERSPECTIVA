@@ -1,6 +1,6 @@
 # Avancement
 
-État au 30 décembre 2026, version 0.3.0. Ce document suffit pour reprendre le projet sans l'historique des discussions. À mettre à jour à chaque chantier fini.
+État au 30 décembre 2026, version 0.3.0 publiée. Ce document suffit pour reprendre le projet sans l'historique des discussions. À mettre à jour à chaque chantier fini.
 
 ## En une phrase
 
@@ -30,6 +30,8 @@ PERSPECTIVA transforme une maquette d'architecture en dessin de perspective exac
 | IA | 58 outils MCP, seuls ou dans la fenêtre ouverte (port 7979) |
 | Diffusion | web hors ligne, installateur Windows, vérifications automatiques à chaque `push` |
 | 0.3.0 : BIMCraft et SketchCraft | extensions officielles dans les deux, projet ouvert suivi en direct, caméras devenues vues, dessin posé sur une feuille |
+
+**Essayé pour la 0.3.0** : tous les essais automatiques, sur Linux et Windows ; le programme d'installation publié ; le lien avec de vraies fenêtres de BIMCraft 0.12.0, et avec SketchCraft (moteur 0.3.30, boutons vus dans la fenêtre 0.3.28), sur des maquettes d'exemple. **Pas essayé** : cliquer les boutons à la souris dans une fenêtre SketchCraft (leur code a tourné hors fenêtre, avec le vrai moteur).
 
 **Choix du lien** : les logiciels restent séparés, reliés par des extensions officielles et un lien direct. Modifier BIMCraft ou SketchCraft aurait demandé d'en entretenir une copie, dépassée à chacune de leurs mises à jour.
 
