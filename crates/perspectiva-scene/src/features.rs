@@ -2,8 +2,7 @@
 //! They are measured on the mesh; what does not fit within the tolerances is left out.
 
 use crate::{Mesh, TopoEdge};
-use perspectiva_geometry::{Point3, Vector3, triangle_normal};
-use std::collections::HashMap;
+use perspectiva_geometry::{Point3, QuickMap, QuickSet, Vector3, triangle_normal};
 
 /// A circle whose polygon was found in a mesh, or one drawn by hand.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -112,7 +111,7 @@ fn facets(mesh: &Mesh) -> Vec<Facet> {
         .iter()
         .map(|t| mesh.corners(*t).and_then(triangle_normal))
         .collect();
-    let mut sides: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
+    let mut sides: QuickMap<(u32, u32), Vec<usize>> = QuickMap::default();
     for (i, t) in mesh.triangles.iter().enumerate() {
         for k in 0..3 {
             sides.entry((t[k], t[(k + 1) % 3])).or_default().push(i);
@@ -155,9 +154,9 @@ fn facets(mesh: &Mesh) -> Vec<Facet> {
 impl Facet {
     /// Its outline and those of its holes. One that crosses itself is left out.
     fn loops(&self, mesh: &Mesh) -> Vec<Vec<Point3>> {
-        let mut next: HashMap<u32, u32> = HashMap::new();
+        let mut next: QuickMap<u32, u32> = QuickMap::default();
         let mut order = Vec::new();
-        let inner: std::collections::HashSet<(u32, u32)> = self
+        let inner: QuickSet<(u32, u32)> = self
             .triangles
             .iter()
             .flat_map(|t| (0..3).map(|k| (t[k], t[(k + 1) % 3])))

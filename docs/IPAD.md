@@ -2,7 +2,7 @@
 
 | | Installer | Fichiers | Puissance |
 | --- | --- | --- | --- |
-| **Application** (iPadOS 16 ou plus) | avec votre compte Apple, voir ci-dessous | app Fichiers, et « Partager » d'une autre app | celle de l'iPad : tous les cœurs du processeur, et sa partie graphique par Metal |
+| **Application** (iPadOS 16 ou plus) | avec votre compte Apple, voir ci-dessous | app Fichiers, et « Partager » d'une autre app | celle de l'iPad : tous les cœurs du processeur pour le dessin, les ombres et les maquettes, et sa partie graphique par Metal pour la 3D et les traits |
 | **Version web**, dans Safari | rien : https://encorezaan.github.io/PERSPECTIVA/, puis Partager → Sur l'écran d'accueil | app Fichiers | un seul cœur du processeur ; partie graphique par WebGPU, sinon WebGL 2 |
 | **Dessin d'un ordinateur, en direct** | rien : viser le carré que montre l'ordinateur | ceux de l'ordinateur | comme la version web |
 

@@ -3,8 +3,7 @@
 //! other, calculated from the two planes. Objects that only touch have none: the edges in contact
 //! are theirs already. See `docs/GEOMETRY.md`.
 
-use crate::spread;
-use perspectiva_geometry::{Point3, Vector3, triangle_normal};
+use perspectiva_geometry::{Point3, Vector3, gather, triangle_normal};
 use perspectiva_scene::{Object, weld};
 use std::collections::BTreeMap;
 
@@ -257,25 +256,24 @@ pub fn seams<'a>(objects: impl IntoIterator<Item = (usize, &'a Object)>) -> Vec<
         .collect();
     let start = |o: &Object| o.bounds[0].x;
     all.sort_by(|a, b| start(a.1).total_cmp(&start(b.1)).then(a.0.cmp(&b.0)));
-    let mut pairs = Vec::new();
-    for (i, a) in all.iter().enumerate() {
-        for b in all.iter().skip(i + 1) {
-            if start(b.1) > a.1.bounds[1].x {
-                break;
-            }
+    let ranks: Vec<usize> = (0..all.len()).collect();
+    let mut pairs = gather(&ranks, |i, pairs| {
+        let Some((a, after)) = all.get(*i..).and_then(|l| l.split_first()) else {
+            return;
+        };
+        for b in after.iter().take_while(|b| start(b.1) <= a.1.bounds[1].x) {
             if meet(&a.1.bounds, &b.1.bounds) {
                 pairs.push(if a.0 < b.0 { (*a, *b) } else { (*b, *a) });
             }
         }
-    }
+    });
     pairs.sort_by_key(|(a, b)| (a.0, b.0));
-    let found = spread(&pairs, |((i, a), (j, b))| {
+    gather(&pairs, |((i, a), (j, b)), out| {
         let owner = if a.category.is_structure() && !b.category.is_structure() {
             *j
         } else {
             *i
         };
-        between(a, b).into_iter().map(|r| (owner, r)).collect::<Vec<_>>()
-    });
-    found.into_iter().flatten().collect()
+        out.extend(between(a, b).into_iter().map(|r| (owner, r)));
+    })
 }

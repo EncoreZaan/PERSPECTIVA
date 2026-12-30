@@ -2,7 +2,7 @@
 //! floors, and the room around a point.
 
 use crate::{Category, Object, Scene};
-use perspectiva_geometry::{Plane3, Point3, UprightBox, Vector3, triangle_normal, trig};
+use perspectiva_geometry::{Plane3, Point3, UprightBox, Vector3, spread, triangle_normal, trig};
 use std::f64::consts::TAU;
 
 /// Steps of a quarter turn directions are first counted in: half a degree.
@@ -341,6 +341,9 @@ impl Scene {
         /// Smaller ones are cupboards and shafts, metres.
         const NARROWEST: f64 = 1.2;
         const TRIES: u32 = 12;
+        /// Points measured at the same time. Some for nothing, when the first of them finds the room
+        /// of the others: a browser, which has one thread, takes them one by one.
+        const TOGETHER: usize = if cfg!(target_family = "wasm") { 1 } else { 16 };
         let mut points: Vec<Point3> = Vec::new();
         // On both sides of each wall there may be a room.
         for o in self.objects.iter().filter(|o| o.category == Category::Wall) {
@@ -366,20 +369,31 @@ impl Scene {
             }));
         }
         let mut found: Vec<(Point3, Room)> = Vec::new();
-        for p in points {
+        let mut points = points.into_iter();
+        loop {
             // What is known already is not measured again.
-            if found.iter().any(|(_, r)| r.volume.contains_in_plan(p)) {
-                continue;
+            let known =
+                |found: &[(Point3, Room)], p: Point3| found.iter().any(|(_, r)| r.volume.contains_in_plan(p));
+            let some: Vec<Point3> = points
+                .by_ref()
+                .filter(|p| !known(&found, *p))
+                .take(TOGETHER)
+                .collect();
+            if some.is_empty() {
+                break;
             }
-            let Some(room) = self.room_around(p, floor, yaw) else {
-                continue;
-            };
-            let s = room.volume.size;
-            // From a corner of a room that is no rectangle, one sees a part of it only.
-            let again = found.iter().any(|(q, _)| room.volume.contains_in_plan(*q));
-            let here = room.volume.floor_z() > floor - 0.8;
-            if here && room.covered && s.x.min(s.y) > NARROWEST && room.open > 0.4 && !again {
-                found.push((p.with_z(floor), room));
+            let around = spread(&some, |p| self.room_around(*p, floor, yaw));
+            for (p, room) in some.into_iter().zip(around) {
+                let Some(room) = room.filter(|_| !known(&found, p)) else {
+                    continue;
+                };
+                let s = room.volume.size;
+                // From a corner of a room that is no rectangle, one sees a part of it only.
+                let again = found.iter().any(|(q, _)| room.volume.contains_in_plan(*q));
+                let here = room.volume.floor_z() > floor - 0.8;
+                if here && room.covered && s.x.min(s.y) > NARROWEST && room.open > 0.4 && !again {
+                    found.push((p.with_z(floor), room));
+                }
             }
         }
         let area = |r: &Room| {

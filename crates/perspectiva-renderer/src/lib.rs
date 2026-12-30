@@ -1,8 +1,11 @@
-//! Draws the 3D viewport with wgpu into a texture. It is given triangles, lines and a matrix, and
-//! calculates nothing about the architecture.
+//! Draws the 3D viewport with wgpu into a texture, and the lines of the drawing into the window. It is
+//! given triangles, lines and a matrix, and calculates nothing about the architecture.
+
+mod lines;
 
 use bytemuck::{Pod, Zeroable};
 use glam::Mat4;
+pub use lines::{Line, Lines, View};
 
 /// A corner of a triangle or an end of a line. Positions are in metres near the origin.
 #[repr(C)]

@@ -1,5 +1,4 @@
-use perspectiva_geometry::{Point3, Vector3, triangle_normal};
-use std::collections::HashMap;
+use perspectiva_geometry::{Point3, QuickMap, Vector3, triangle_normal};
 
 /// Triangles over shared vertices, counter-clockwise seen from their front.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -48,7 +47,7 @@ pub fn weld(points: &[Point3], tolerance: f64) -> (Vec<Point3>, Vec<u32>) {
     /// How near the side of its cell a point is looked for in the next one too: computed twice,
     /// the same corner may fall on either side.
     const EDGE: f64 = 0.01;
-    let mut index: HashMap<_, u32> = HashMap::new();
+    let mut index: QuickMap<_, u32> = QuickMap::default();
     let mut kept: Vec<Point3> = Vec::new();
     let map = points
         .iter()
@@ -134,7 +133,7 @@ impl Mesh {
     /// Winds every triangle like its neighbours, and those of a closed body so that their front is
     /// outside. Programs where faces are drawn one by one leave them turned either way.
     pub fn outward(&mut self) {
-        let mut sides: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
+        let mut sides: QuickMap<(u32, u32), Vec<usize>> = QuickMap::default();
         for (i, t) in self.triangles.iter().enumerate() {
             for k in 0..3 {
                 let (a, b) = (t[k], t[(k + 1) % 3]);
@@ -200,7 +199,7 @@ impl Mesh {
     /// The edges that can show: those between coplanar triangles are left out. Order is that of
     /// the triangles, so the same mesh always gives the same list.
     pub fn edges(&self) -> Vec<TopoEdge> {
-        let mut index: HashMap<(u32, u32), usize> = HashMap::new();
+        let mut index: QuickMap<(u32, u32), usize> = QuickMap::default();
         let mut edges: Vec<(TopoEdge, bool)> = Vec::new();
         for t in &self.triangles {
             let Some(corners) = self.corners(*t) else { continue };

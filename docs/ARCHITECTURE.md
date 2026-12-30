@@ -27,7 +27,7 @@ graph TD
 
 | Caisse | Rôle | Ne fait pas |
 | --- | --- | --- |
-| `geometry` | Points, plans, coupes, conversions d'unités et d'axes | Connaître l'architecture ou l'écran |
+| `geometry` | Points, plans, coupes, conversions d'unités et d'axes ; répartir un calcul sur les cœurs | Connaître l'architecture ou l'écran |
 | `camera` | Observateur, objectif, composition des vues | Projeter |
 | `projection` | Projection, points de fuite, horizon | Dessiner |
 | `scene` | Objets maillés, arêtes, sélection, coupes, plan, étages et pièces | Choisir un point de vue |
@@ -39,7 +39,7 @@ graph TD
 | `project` | Document, session annulable, bilan, étapes à la main, suivi de la maquette, caméras devenues vues | Afficher |
 | `share` | Montrer le projet sur un iPad du même Wi-Fi ([détail](IPAD.md)) | Recevoir quoi que ce soit de lui |
 | `mcp` | Outils pour les IA | Calculer quoi que ce soit |
-| `renderer` | Triangles et lignes vers la carte graphique | Calculer de l'architecture |
+| `renderer` | Triangles de la vue 3D et traits du dessin vers la carte graphique | Calculer de l'architecture |
 | `platform` | Ouvrir, convertir et enregistrer, bureau, web et iPad | — |
 | `ui` | Interface egui commune ; doigts et stylet ([détail](IPAD.md)) | Géométrie de la perspective |
 | `setup` | Programme d'installation Windows : lui-même suivi d'une archive | Demander des droits d'administrateur |
@@ -47,6 +47,14 @@ graph TD
 ## Une seule source de vérité
 
 `Session` contient le document et son historique. La fenêtre et le serveur MCP partagent la même session (`SharedSession`) : ce qu'une IA change apparaît dans la fenêtre, et s'annule comme le reste. À chaque révision, le dessin est recalculé en entier à partir du document ; les retouches à la main sont des données du document, appliquées en dernier.
+
+## Vitesse
+
+Trois règles, dans cet ordre :
+
+1. **Le calcul se partage entre tous les cœurs** par `spread`, `gather` et `both` (`geometry/src/spread.rs`, sur `rayon`). Les résultats reviennent toujours dans l'ordre des entrées : le dessin est le même au bit près sur un cœur ou sur vingt. Rien n'est partagé dans un navigateur, qui n'offre qu'un cœur sans réglage particulier du serveur.
+2. **La fenêtre n'attend pas** (`ui/src/aside.rs`). Elle laisse 10 ms au dessin pour arriver, puis garde l'ancien et prend le nouveau quand il est là. Pendant une rotation, un seul dessin se calcule à la fois ; le suivant part de l'état le plus récent. Au-delà de 250 ms, une roue le signale. Pas à pas, exports et recherche de points de vue se font aussi à côté.
+3. **Les traits sont gardés par la carte graphique** (`renderer/src/lines.rs`, `ui/src/strokes.rs`). Elle place chaque trait, son épaisseur et ses tirets ; déplacer la feuille ne lui envoie que la vue. Les traits sont coupés en `f64` à une zone trois fois plus large que la vue, puis donnés en `f32` depuis son milieu ; ils sont renvoyés quand la vue en sort, ou qu'elle devient 64 fois plus petite. Les textes, les croix et les retouches restent à egui, entre les calques. Sans carte graphique, les traits sont faits un par un, comme avant.
 
 ## Décisions
 

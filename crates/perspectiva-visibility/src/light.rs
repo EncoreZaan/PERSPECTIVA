@@ -3,7 +3,7 @@
 //! sides of a cube.
 
 use crate::{Beam, Faces, Occluder, SIDE_SLACK, Span, spans};
-use perspectiva_geometry::{Point3, Vector3, clip_linear};
+use perspectiva_geometry::{Point3, Vector3, clip_linear, gather};
 use perspectiva_projection::{Basis, Projector};
 
 /// Faces nearer than this to a lamp are its own body, metres.
@@ -111,16 +111,17 @@ impl Shadows {
 
     /// Faces to be found again with [`Self::facing`], all of them kept.
     pub fn receivers(light: Light, faces: &[[Point3; 3]]) -> Self {
-        fn part<S: crate::Source>(
+        fn part<S: crate::Source + Sync>(
             source: S,
             faces: &[[Point3; 3]],
-            keep: impl Fn(&Occluder) -> bool,
+            keep: impl Fn(&Occluder) -> bool + Sync,
         ) -> (Faces<S>, Vec<u32>) {
-            let (faces, places) = (0..)
-                .zip(faces)
-                .filter_map(|(i, t)| Some((Faces::occluder(&source, *t)?, i)))
-                .filter(|(f, _)| keep(f))
-                .unzip();
+            let ranked: Vec<(u32, &[Point3; 3])> = (0..).zip(faces).collect();
+            let found = gather(&ranked, |(i, t), out| {
+                let f = Faces::occluder(&source, **t);
+                out.extend(f.filter(&keep).map(|f| (f, *i)));
+            });
+            let (faces, places) = found.into_iter().unzip();
             (Faces::new(source, faces), places)
         }
         let parts = match light {

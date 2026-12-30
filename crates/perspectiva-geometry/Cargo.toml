@@ -12,3 +12,7 @@ workspace = true
 [dependencies]
 glam.workspace = true
 libm.workspace = true
+
+# Browsers give a single thread.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+rayon.workspace = true

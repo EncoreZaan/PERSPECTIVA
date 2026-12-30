@@ -19,6 +19,8 @@ Principe : vérifier par un autre chemin que le code testé.
 | Projet | relecture exacte, fichiers `fixtures/`, refus des valeurs fausses, annulation |
 | MCP | le vrai programme, interrogé par entrée/sortie standard et par HTTP |
 | Installation | le vrai programme dans un dossier et un registre d'essai : installer, mettre à jour, retirer ; Windows relit les raccourcis |
+| Traits à l'écran | la même page dessinée par la carte graphique et par egui, à six zooms, trait allumé, calque masqué, épaisseur changée : moins d'un pixel sur 200 diffère |
+| Calcul à côté de la fenêtre | document changé plus vite qu'il n'est dessiné : le dernier dessin est celui du dernier document |
 | Interface | la vraie interface, sans fenêtre, sur la carte graphique : bureau, iPad, téléphone ; accessibilité des commandes contrôlée |
 
 Les tests d'interface passent l'un après l'autre : ouvrir plusieurs cartes graphiques virtuelles à la fois fait planter le pilote DirectX 12 de certaines machines. L'application n'en ouvre qu'une.

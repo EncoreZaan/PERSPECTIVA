@@ -4,11 +4,11 @@
 
 use crate::build::Builder;
 use crate::{Layer, Place};
-use perspectiva_geometry::{Point3, UprightBox};
+use perspectiva_geometry::{Point3, QuickMap, QuickSet, UprightBox};
 use perspectiva_projection::VanishingPoint;
 use perspectiva_scene::{Category, Object, Scene};
 use perspectiva_visibility::{DrawnEdge, Sight};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Shorter edges are the facets of something round, unless they follow the sides of the object.
 const SHORT: f64 = 0.05;
@@ -19,7 +19,8 @@ const MOST_HEIGHTS: usize = 24;
 /// Places met before, each with its rank. Two nearer than `reach` are one, wherever they fall.
 struct Places {
     reach: f64,
-    cells: HashMap<[i64; 3], Vec<(Point3, usize)>>,
+    /// Cells many times larger than the reach: most places are only looked for in their own.
+    cells: QuickMap<[i64; 3], Vec<(Point3, usize)>>,
     count: usize,
 }
 
@@ -27,23 +28,41 @@ impl Places {
     fn new(reach: f64) -> Self {
         Self {
             reach,
-            cells: HashMap::new(),
+            cells: QuickMap::default(),
             count: 0,
         }
     }
 
     /// The rank of a place, and whether it is new.
     fn rank(&mut self, p: Point3) -> (usize, bool) {
-        let cell = |q: Point3| (q / self.reach).floor().as_i64vec3().to_array();
-        let own = cell(p);
-        for i in 0..27 {
-            let next = [own[0] + i % 3 - 1, own[1] + i / 3 % 3 - 1, own[2] + i / 9 - 1];
-            let here = self.cells.get(&next).into_iter().flatten();
-            if let Some(known) = here.into_iter().find(|k| k.0.distance(p) < self.reach) {
-                return (known.1, false);
+        const LARGER: f64 = 16.0;
+        let cell = |q: Point3| (q / (self.reach * LARGER)).floor().as_i64vec3();
+        let (from, to) = (cell(p - self.reach), cell(p + self.reach));
+        // Where several are near enough, always the same one: by place, then by rank.
+        let order = |q: Point3, rank: usize| {
+            let [x, y, z] = (q / self.reach).floor().as_i64vec3().to_array();
+            ([z, y, x], rank)
+        };
+        let mut found: Option<([i64; 3], usize)> = None;
+        for x in from.x..=to.x {
+            for y in from.y..=to.y {
+                for z in from.z..=to.z {
+                    for (q, rank) in self.cells.get(&[x, y, z]).into_iter().flatten() {
+                        if q.distance(p) < self.reach {
+                            let one = order(*q, *rank);
+                            found = Some(found.map_or(one, |f| f.min(one)));
+                        }
+                    }
+                }
             }
         }
-        self.cells.entry(own).or_default().push((p, self.count));
+        if let Some((_, rank)) = found {
+            return (rank, false);
+        }
+        self.cells
+            .entry(cell(p).to_array())
+            .or_default()
+            .push((p, self.count));
         self.count += 1;
         (self.count - 1, true)
     }
@@ -52,11 +71,11 @@ impl Places {
 /// What was already drawn, for lines many edges share to be drawn once.
 struct Known {
     places: Places,
-    segments: HashSet<(Layer, [usize; 2])>,
+    segments: QuickSet<(Layer, [usize; 2])>,
     vanishing: Places,
     /// The angles lines have at their vanishing point.
     angles: Places,
-    lines: HashSet<[usize; 2]>,
+    lines: QuickSet<[usize; 2]>,
     /// The points objects have of their own.
     own: Places,
 }
@@ -65,10 +84,10 @@ impl Known {
     fn new() -> Self {
         Self {
             places: Places::new(5e-4),
-            segments: HashSet::new(),
+            segments: QuickSet::default(),
             vanishing: Places::new(1e-2),
             angles: Places::new(1e-4),
-            lines: HashSet::new(),
+            lines: QuickSet::default(),
             own: Places::new(1e-2),
         }
     }

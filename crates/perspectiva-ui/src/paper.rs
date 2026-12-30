@@ -1,4 +1,6 @@
+use crate::strokes::{Strokes, Which};
 use crate::{hands, layers::ink};
+use eframe::egui_wgpu::RenderState;
 use egui::{
     Align2, Color32, FontId, Painter, PointerButton, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind,
     Ui, Vec2, emath::Rot2, epaint::TextShape,
@@ -13,7 +15,8 @@ pub const LINE: f32 = 3.0;
 /// Size of a font over the height of its capitals, and what of it is over the line it stands on.
 const EM: f64 = 1.44;
 const ASCENT: f32 = 0.93;
-const HALO: Color32 = Color32::from_rgba_premultiplied(110, 80, 0, 110);
+/// Under what is lit.
+pub const HALO: Color32 = Color32::from_rgba_premultiplied(110, 80, 0, 110);
 
 /// How the drawing is looked at. Changes nothing in it.
 #[derive(Default)]
@@ -23,12 +26,13 @@ pub struct PaperView {
     placed: Option<(Point2, f64)>,
     /// Whether following the drawing means its construction too.
     pub all: bool,
+    strokes: Strokes,
 }
 
 /// From picture millimetres to the screen and back.
 #[derive(Clone, Copy)]
 pub struct Screen {
-    view: Rect,
+    pub view: Rect,
     centre: Point2,
     /// Screen points for a picture millimetre.
     pub k: f64,
@@ -44,11 +48,24 @@ impl Screen {
         let d = p - self.view.center();
         self.centre + Point2::new(f64::from(d.x), -f64::from(d.y)) / self.k
     }
+
+    /// What of the drawing is in the view, and a little around for the width of lines.
+    pub fn visible(&self) -> Rect2 {
+        let size = Point2::new(f64::from(self.view.width()), f64::from(self.view.height()));
+        let margin = size * (0.5 / self.k);
+        Rect2 {
+            min: self.centre - margin,
+            max: self.centre + margin,
+        }
+        .grown(4.0 / self.k)
+    }
 }
 
 /// What is drawn, and what of it is lit.
 pub struct Shown<'a> {
     pub drawing: &'a Drawing,
+    /// Tells it from any other drawing.
+    pub which: Which,
     pub document: &'a Document,
     /// The kind of line being set.
     pub layer: Option<Layer>,
@@ -56,6 +73,16 @@ pub struct Shown<'a> {
     pub touched: Option<Touched>,
     /// What to show when the construction is to be seen too, if not that of the drawing.
     pub whole: Option<Rect2>,
+}
+
+impl Shown<'_> {
+    pub fn lit(&self, layer: Layer, object: Option<usize>) -> bool {
+        match self.touched {
+            Some(t) if t.object.is_some() => t == Touched { layer, object },
+            Some(t) => t.layer == layer,
+            None => self.layer == Some(layer),
+        }
+    }
 }
 
 /// The drawing as it was shown, for the tools to work on.
@@ -77,14 +104,20 @@ impl PaperView {
         self.all = all;
     }
 
-    /// Shows the drawing. `pan` tells whether one finger, or the main button, moves the paper.
-    pub fn show(&mut self, ui: &mut Ui, shown: &Shown<'_>, pan: bool) -> Option<Page> {
+    /// Shows the drawing. `pan` tells whether one finger, or the main button, moves the paper. Without
+    /// a graphics card the lines are made one by one, for as long as that takes.
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        render: Option<&RenderState>,
+        shown: &Shown<'_>,
+        pan: bool,
+    ) -> Option<Page> {
         let Shown {
             drawing,
             document: d,
-            layer: chosen,
-            touched,
             whole,
+            ..
         } = *shown;
         let (response, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
         let view = response.rect;
@@ -134,22 +167,16 @@ impl PaperView {
 
         let screen = Screen { view, centre, k };
         let at = |p: Point2| screen.at(p);
-        // Lines are cut in f64 before reaching the screen: vanishing points can be very far.
-        let margin = Point2::new(f64::from(view.width()), f64::from(view.height())) * (0.5 / k);
-        let visible = Rect2 {
-            min: centre - margin,
-            max: centre + margin,
-        }
-        .grown(4.0 / k);
         let sheet = Rect::from_two_pos(at(drawing.window.min), at(drawing.window.max));
         painter.rect_filled(sheet, 0.0, Color32::WHITE);
 
         let scale = Sheet::scale_of(drawing, &d.sheet_options(100.0));
-        let lit = |layer: Layer, object: Option<usize>| match touched {
-            Some(t) if t.object.is_some() => t == Touched { layer, object },
-            Some(t) => t.layer == layer,
-            None => chosen == Some(layer),
-        };
+        let lit = |layer: Layer, object: Option<usize>| shown.lit(layer, object);
+        let mut strokes = render
+            .and_then(|r| self.strokes.of(r, shown, &screen, ui.pixels_per_point()))
+            .map(Vec::into_iter)
+            .map(Iterator::peekable);
+        let visible = screen.visible();
         let mut texts = Vec::new();
         let mut shapes = Vec::new();
         for layer in Layer::ALL.into_iter().filter(|l| d.shows(*l)) {
@@ -157,13 +184,23 @@ impl PaperView {
             let color = ink(&s);
             let width = (s.width * LINE).max(0.5);
             let stroke = Stroke::new(width, color);
-            for l in drawing.layer(layer) {
+            if let Some(strokes) = &mut strokes {
+                shapes.extend(strokes.next_if(|s| s.0 == layer).map(|s| s.1));
+            }
+            // Cut in f64 before they reach the screen: vanishing points can be very far.
+            for l in drawing.layer(layer).filter(|_| strokes.is_none()) {
                 let Some([a, b]) = visible.clip_segment([l.a, l.b]) else {
                     continue;
                 };
-                let ends = [at(a), at(b)];
+                let mut ends = [at(a), at(b)];
                 if lit(layer, l.object) {
                     shapes.push(Shape::line_segment(ends, Stroke::new(width + 5.0, HALO)));
+                }
+                if let Some([on, off]) = s.dash {
+                    // Dashes are counted from the end of the line, not from the edge of the view.
+                    let period = f64::from((on + off) * LINE);
+                    let before = ((a - l.a).length() * screen.k).rem_euclid(period) as f32;
+                    ends[0] -= (ends[1] - ends[0]).normalized() * before;
                 }
                 line(&mut shapes, &ends, stroke, s.dash);
             }
@@ -268,4 +305,110 @@ fn text(ui: &Ui, view: Rect, at: Pos2, m: &Mark, mm: f64, color: Color32) -> (Re
 fn scale_to_fit(r: &Rect2, view: Rect) -> f64 {
     let room = view.shrink(24.0).size().max(Vec2::splat(10.0));
     (f64::from(room.x) / r.size().x).min(f64::from(room.y) / r.size().y)
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use egui_kittest::Harness;
+    use perspectiva_construction::Level;
+    use perspectiva_project::Template;
+
+    /// A page alone in its window, its lines drawn by the graphics card or one by one.
+    struct Page {
+        document: Document,
+        drawing: Drawing,
+        paper: PaperView,
+        touched: Option<Touched>,
+        by_card: bool,
+    }
+
+    impl eframe::App for Page {
+        fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
+            let shown = Shown {
+                drawing: &self.drawing,
+                which: Which::Drawing(1),
+                document: &self.document,
+                layer: None,
+                touched: self.touched,
+                whole: None,
+            };
+            let render = frame.wgpu_render_state().filter(|_| self.by_card);
+            assert_eq!(render.is_some(), self.by_card);
+            self.paper.show(ui, render, &shown, true);
+        }
+    }
+
+    /// The same page both ways, looked at from near and far, moved as a hand would.
+    #[test]
+    fn the_graphics_card_draws_what_was_asked() {
+        let mut document = Document::new(Template::Cube);
+        document.level = Level::Complete;
+        document.light = Some(document.default_light());
+        let drawing = document.drawing().unwrap();
+        let touched = Some(Touched {
+            layer: Layer::VanishingLines,
+            object: None,
+        });
+        let page = Page {
+            document: document.clone(),
+            drawing: drawing.clone(),
+            paper: PaperView::default(),
+            touched,
+            by_card: true,
+        };
+        // One graphics device for both: the drivers of some machines fall with two.
+        let mut window = Harness::builder()
+            .with_size([600.0, 450.0])
+            .with_pixels_per_point(2.0)
+            .wgpu()
+            .build_eframe(move |_| page);
+        let mut agree = |what: &str, change: &dyn Fn(&mut Page)| {
+            change(window.state_mut());
+            let [card, shapes] = [true, false].map(|by_card| {
+                window.state_mut().by_card = by_card;
+                window.run_steps(2);
+                window.render().unwrap()
+            });
+            let apart = |a: &[u8; 4], b: &[u8; 4]| (0..3).map(|i| a[i].abs_diff(b[i])).max().unwrap();
+            let (mut inked, mut wrong) = (0_u32, 0_u32);
+            for (a, b) in card.pixels().zip(shapes.pixels()) {
+                inked += u32::from(apart(&b.0, &[255; 4]) > 40 && apart(&b.0, &[236; 4]) > 40);
+                wrong += u32::from(apart(&a.0, &b.0) > 90);
+            }
+            // The edges of lines are not smoothed in quite the same way.
+            assert!(
+                inked > 2000 && wrong * 200 < inked,
+                "{what}: {wrong} pixels of {inked}"
+            );
+        };
+        let middle = drawing.window.center();
+        let views = [
+            (0.0, 5.0),
+            (3.0, 5.0),
+            (3.0, 6.0),
+            (0.5, 90.0),
+            (0.0, 1.0),
+            (0.0, 1500.0),
+        ];
+        for (off, zoom) in views {
+            agree(&format!("{off} mm, {zoom}"), &|p| {
+                p.paper.placed = Some((middle + Point2::new(off, 0.2 * off), zoom));
+            });
+        }
+        agree("nothing lit", &|p| {
+            p.touched = None;
+            p.paper.fit(true);
+        });
+        agree("a kind hidden", &|p| {
+            p.document.layers.insert(Layer::VanishingLines, false);
+        });
+        agree("another width", &|p| {
+            let mut style = p.document.style(Layer::PrimaryContours);
+            style.width *= 3.0;
+            p.document.styles.0.insert(Layer::PrimaryContours, style);
+        });
+    }
 }

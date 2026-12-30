@@ -9,7 +9,7 @@ use perspectiva_construction::{
     RetouchKind, Styles, Touched, build, natural_offset,
 };
 use perspectiva_export::{Fit, Format, Paper, SheetOptions, export, export_pages};
-use perspectiva_geometry::{Point2, Point3, UprightBox, Vector3, trig};
+use perspectiva_geometry::{Point2, Point3, UprightBox, Vector3, spread, trig};
 use perspectiva_import::Adjustment;
 use perspectiva_projection::{PerspectiveKind, Projector, VanishingPoint};
 use perspectiva_scene::{Category, Room, Scene};
@@ -1261,15 +1261,17 @@ impl Document {
     /// archive of files named after the views.
     pub fn export_views(&self, format: Format, dpi: f64) -> Result<(Vec<u8>, &'static str), ProjectError> {
         let world = self.world();
-        let mut d = self.clone();
-        let mut drawn = Vec::new();
-        for v in &self.views {
+        let drawn = spread(&self.views, |v| {
+            let mut d = self.clone();
             d.open_view(&v.id)?;
-            drawn.push((d.drawing_of(world.clone())?, d.sheet_options(dpi)));
-        }
+            Ok((d.drawing_of(world.clone())?, d.sheet_options(dpi)))
+        });
+        let drawn = drawn.into_iter().collect::<Result<Vec<_>, ProjectError>>()?;
+        let extension = Self::views_extension(format);
         if format == Format::Pdf {
-            return Ok((export_pages(&drawn)?, "pdf"));
+            return Ok((export_pages(&drawn)?, extension));
         }
+        // One after the other: a picture of a large sheet takes hundreds of megabytes while it is made.
         let files: Result<Vec<(String, Vec<u8>)>, ProjectError> = (1..)
             .zip(self.views.iter().zip(&drawn))
             .map(|(i, (v, (drawing, options)))| {
@@ -1277,7 +1279,12 @@ impl Document {
                 Ok((name, export(drawing, options, format)?))
             })
             .collect();
-        Ok((bundle(&files?)?, "zip"))
+        Ok((bundle(&files?)?, extension))
+    }
+
+    /// The kind of file [`Document::export_views`] gives: the pages of one, or an archive of them.
+    pub fn views_extension(format: Format) -> &'static str {
+        if format == Format::Pdf { "pdf" } else { "zip" }
     }
 
     /// Shows only one layer of construction with the drawing itself.

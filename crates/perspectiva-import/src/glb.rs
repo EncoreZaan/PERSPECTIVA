@@ -1,15 +1,35 @@
 use crate::{ImportError, MAX_TRIANGLES, category_of};
 use gltf::material::AlphaMode;
 use gltf::mesh::Mode;
-use perspectiva_geometry::{DAffine3, DMat4, LENGTH_TOLERANCE, LengthUnit, Point3, UpAxis, source_to_world};
+use perspectiva_geometry::{
+    DAffine3, DMat4, LENGTH_TOLERANCE, LengthUnit, Point3, UpAxis, source_to_world, spread,
+};
 use perspectiva_scene::{Category, Mesh, Object};
 use std::collections::HashSet;
 
 /// Nodes deeper than this in the file's tree are not read: only a damaged file has them.
 const DEEPEST: usize = 64;
 
+/// Triangles read before they are made into objects: a whole model of loose corners would weigh much
+/// more than its objects.
+const TOGETHER: usize = 200_000;
+
+/// An object as the file has it.
+struct Raw {
+    guid: Option<String>,
+    kind: Option<String>,
+    label: String,
+    category: Category,
+    mesh: Mesh,
+    /// The same without its glass, when it has some.
+    opaque: Option<Mesh>,
+}
+
 struct Reader<'a> {
     blob: &'a [u8],
+    raw: Vec<Raw>,
+    /// Triangles in `raw`.
+    waiting: usize,
     objects: Vec<Object>,
     names: HashSet<String>,
     triangles: usize,
@@ -34,6 +54,8 @@ pub fn read(bytes: &[u8], adjustment: DAffine3) -> Result<Vec<Object>, ImportErr
     let blob = file.blob.as_deref().ok_or(ImportError::Empty)?;
     let mut reader = Reader {
         blob,
+        raw: Vec::new(),
+        waiting: 0,
         objects: Vec::new(),
         names: HashSet::new(),
         triangles: 0,
@@ -47,6 +69,7 @@ pub fn read(bytes: &[u8], adjustment: DAffine3) -> Result<Vec<Object>, ImportErr
     for node in scene.nodes() {
         reader.node(&node, world, None, 0)?;
     }
+    reader.make();
     Ok(reader.objects)
 }
 
@@ -84,22 +107,17 @@ impl Reader<'_> {
 
         if let Some(mesh) = node.mesh() {
             let (mesh, opaque) = self.mesh(&mesh, place)?;
-            if !mesh.triangles.is_empty() {
-                // BIMCraft names nodes by number: its category says more.
-                let numbered = label.chars().all(|c| c.is_ascii_digit());
-                let name = match (&kind, numbered) {
-                    (Some(k), true) => format!("{k} {label}"),
-                    _ if label.is_empty() => format!("Objet {}", self.objects.len() + 1),
-                    _ => label.to_owned(),
-                };
-                let mut id = said("guid").unwrap_or_else(|| name.clone());
-                while !self.names.insert(id.clone()) {
-                    id = format!("{id}-{}", self.objects.len());
-                }
-                self.objects.push(Object {
-                    opaque: opaque.map(Into::into),
-                    ..Object::new(id, name, category.unwrap_or_default(), mesh)
-                });
+            self.waiting += mesh.triangles.len();
+            self.raw.push(Raw {
+                guid: said("guid"),
+                kind,
+                label: label.to_owned(),
+                category: category.unwrap_or_default(),
+                mesh,
+                opaque,
+            });
+            if self.waiting > TOGETHER {
+                self.make();
             }
         }
         for child in node.children() {
@@ -108,7 +126,38 @@ impl Reader<'_> {
         Ok(())
     }
 
-    /// The mesh and, when some of it is glass, the rest of it.
+    /// Makes the objects read so far, in their order.
+    fn make(&mut self) {
+        // glTF repeats a vertex for every face it belongs to; edges need them to be one.
+        let weld = |m: &Mesh| m.welded(LENGTH_TOLERANCE * 10.0);
+        let raw = std::mem::take(&mut self.raw);
+        self.waiting = 0;
+        let made = spread(&raw, |r| {
+            let mesh = weld(&r.mesh);
+            // Named below, one after the other.
+            (!mesh.triangles.is_empty()).then(|| Object {
+                opaque: r.opaque.as_ref().map(|m| weld(m).into()),
+                ..Object::new("", "", r.category, mesh)
+            })
+        });
+        for (r, object) in raw.into_iter().zip(made) {
+            let Some(object) = object else { continue };
+            // BIMCraft names nodes by number: its category says more.
+            let numbered = r.label.chars().all(|c| c.is_ascii_digit());
+            let name = match (&r.kind, numbered) {
+                (Some(k), true) => format!("{k} {}", r.label),
+                _ if r.label.is_empty() => format!("Objet {}", self.objects.len() + 1),
+                _ => r.label,
+            };
+            let mut id = r.guid.unwrap_or_else(|| name.clone());
+            while !self.names.insert(id.clone()) {
+                id = format!("{id}-{}", self.objects.len());
+            }
+            self.objects.push(Object { id, name, ..object });
+        }
+    }
+
+    /// The mesh and, when some of it is glass, the rest of it, with their corners as the file has them.
     fn mesh(&mut self, mesh: &gltf::Mesh, place: DAffine3) -> Result<(Mesh, Option<Mesh>), ImportError> {
         let mut out = Mesh::default();
         let mut opaque = Vec::new();
@@ -171,10 +220,10 @@ impl Reader<'_> {
         if !out.positions.iter().all(|p| p.is_finite()) {
             return Err(ImportError::Damaged("a point is nowhere"));
         }
-        // glTF repeats a vertex for every face it belongs to; edges need them to be one.
-        let weld = |m: &Mesh| m.welded(LENGTH_TOLERANCE * 10.0);
-        let whole = weld(&out);
-        out.triangles = opaque;
-        Ok((whole, glass.then(|| weld(&out))))
+        let opaque = glass.then(|| Mesh {
+            positions: out.positions.clone(),
+            triangles: opaque,
+        });
+        Ok((out, opaque))
     }
 }

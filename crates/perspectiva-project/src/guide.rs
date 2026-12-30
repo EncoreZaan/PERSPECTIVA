@@ -1,5 +1,5 @@
 use crate::{Document, ProjectError};
-use perspectiva_construction::Layer;
+use perspectiva_construction::{Drawing, Layer};
 use perspectiva_export::Sheet;
 use perspectiva_geometry::Point2;
 use perspectiva_projection::Projector;
@@ -22,9 +22,13 @@ impl Document {
     /// How to redraw the view by hand on the chosen paper. Every measurement, in millimetres from
     /// the lower left corner of the frame, is read from the drawing.
     pub fn steps(&self) -> Result<Vec<Step>, ProjectError> {
-        let drawing = self.drawing()?;
+        self.steps_of(&self.drawing()?)
+    }
+
+    /// [`Document::steps`], from what [`Document::drawing`] gave.
+    pub fn steps_of(&self, drawing: &Drawing) -> Result<Vec<Step>, ProjectError> {
         let projector = Projector::new(&self.camera())?;
-        let sheet = Sheet::lay_out(&drawing, &self.sheet_options(150.0))?;
+        let sheet = Sheet::lay_out(drawing, &self.sheet_options(150.0))?;
         let volume = self.subject(&self.world()).0;
         let k = sheet.scale;
         let on_paper = |p: Point2| (p - drawing.window.min) * k;

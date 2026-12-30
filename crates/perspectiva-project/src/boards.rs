@@ -6,6 +6,7 @@ use perspectiva_construction::{
     Drawing, Layer, Line, Part, Setting, Stage, Stages, metres, setup_plan, setup_profile,
 };
 use perspectiva_export::{Fit, Panel, Sheet, SheetOptions, boards, export_sheets, picture_of};
+use perspectiva_geometry::spread;
 use perspectiva_scene::{Category, Object, Scene};
 
 /// Pictures on a sheet, once the whole construction has had its own.
@@ -242,9 +243,12 @@ fn tell(d: &Document, stages: &Stages, scene: &Scene, s: &Stage) -> Step {
 impl Document {
     /// The stages the view drawn is made in. `world` is what [`Document::world`] gave.
     pub fn making(&self, world: Scene) -> Result<Making, ProjectError> {
-        let scene = self.scene_of(world.clone());
-        let mut drawing = self.plain_drawing_of(world)?;
-        self.retouch(&mut drawing);
+        self.making_of(self.drawing_of(world.clone())?, world)
+    }
+
+    /// [`Document::making`], from what [`Document::drawing_of`] gave.
+    pub fn making_of(&self, drawing: Drawing, world: Scene) -> Result<Making, ProjectError> {
+        let scene = self.scene_of(world);
         let stages = Stages::new(drawing, &scene, &self.camera())?;
         let steps = stages
             .list
@@ -349,13 +353,13 @@ impl Document {
         if !every {
             return Ok(export_sheets(&self.boards_of(world)?));
         }
-        let mut d = self.clone();
-        let mut all = Vec::new();
-        for v in &self.views {
+        let all = spread(&self.views, |v| {
+            let mut d = self.clone();
             d.open_view(&v.id)?;
-            all.extend(d.boards_of(world.clone())?);
-        }
-        Ok(export_sheets(&all))
+            d.boards_of(world.clone())
+        });
+        let all = all.into_iter().collect::<Result<Vec<_>, ProjectError>>()?;
+        Ok(export_sheets(&all.concat()))
     }
 
     /// One board of the view drawn as a picture, and how many there are.

@@ -4,7 +4,7 @@
 use crate::build::Builder;
 use crate::station::arc;
 use crate::{Layer, Place};
-use perspectiva_geometry::{Line2, Point2, Point3, UprightBox, Vector3};
+use perspectiva_geometry::{Line2, Point2, Point3, UprightBox, Vector3, gather};
 use perspectiva_projection::{Projector, VanishingPoint};
 use perspectiva_scene::{Category, Circle, Scene};
 use perspectiva_visibility::{DrawnEdge, Sight};
@@ -155,68 +155,72 @@ impl Builder<'_> {
     /// Circles found on what is seen, with what they are drawn from, then those drawn by hand.
     pub fn circles(&mut self, scene: &Scene, sight: &Sight, own: &[Circle]) {
         // With the object it is of, or its rank among those drawn by hand.
-        let mut all: Vec<(Circle, Result<usize, usize>)> = Vec::new();
-        for (i, o) in scene.visible().filter(|(_, o)| sight.frame.may_show(o)) {
+        let found: Vec<_> = scene
+            .visible()
+            .filter(|(_, o)| sight.frame.may_show(o))
+            .flat_map(|(i, o)| o.features.circles.iter().map(move |c| (i, o.bounds, c)))
+            .collect();
+        let mut all: Vec<(Circle, Result<usize, usize>)> = gather(&found, |(i, bounds, c), out| {
             // Those the volume was cut from, or that are hidden, are not drawn.
-            let seen = o.features.circles.iter().filter(|c| {
-                let points = rim(c, &scene.volume, 16);
-                points
-                    .windows(2)
-                    .any(|w| scene_holds(o.bounds, w[0]) && !sight.seen(w[0], w[1]).is_empty())
-            });
-            all.extend(seen.map(|c| (*c, Ok(i))));
-        }
+            let points = rim(c, &scene.volume, 16);
+            let mut sides = points.windows(2);
+            if sides.any(|w| scene_holds(*bounds, w[0]) && !sight.seen(w[0], w[1]).is_empty()) {
+                out.push((**c, Ok(*i)));
+            }
+        });
         all.extend(own.iter().enumerate().map(|(rank, c)| (*c, Err(rank))));
-        for (c, of) in all {
-            let object = of.ok();
-            let [u, v] = plane_axes(c.normal, &scene.volume);
-            let corner = |a: f64, b: f64| c.center + (u * a + v * b) * c.radius;
-            // The square around it, its diagonals and its middles.
-            let mut guides = vec![
-                (corner(-1., -1.), corner(1., -1.)),
-                (corner(1., -1.), corner(1., 1.)),
-                (corner(1., 1.), corner(-1., 1.)),
-                (corner(-1., 1.), corner(-1., -1.)),
-                (corner(-1., -1.), corner(1., 1.)),
-                (corner(1., -1.), corner(-1., 1.)),
-                (corner(-1., 0.), corner(1., 0.)),
-                (corner(0., -1.), corner(0., 1.)),
-            ];
-            // The circle crosses the diagonals at 7/10 of the way, or exactly 1/√2.
-            let k = FRAC_1_SQRT_2;
-            guides.push((corner(-1., -k), corner(1., -k)));
-            guides.push((corner(-1., k), corner(1., k)));
-            for (a, b) in guides {
-                self.segment(Layer::CircleGuides, a, b, object);
-            }
-            for (a, b) in [
-                (1., 0.),
-                (0., 1.),
-                (-1., 0.),
-                (0., -1.),
-                (k, k),
-                (-k, k),
-                (-k, -k),
-                (k, -k),
-            ] {
-                if let Some(p) = self
-                    .projector
-                    .project(corner(a, b))
-                    .filter(|p| self.window.contains(*p))
-                {
-                    for d in [Point2::new(0.12, 0.12), Point2::new(0.12, -0.12)] {
-                        self.line(Layer::CircleGuides, [p - d, p + d], object);
-                    }
+        self.each(&all, |b, (c, of)| b.circle(c, *of, &scene.volume, sight));
+    }
+
+    fn circle(&mut self, c: &Circle, of: Result<usize, usize>, volume: &UprightBox, sight: &Sight) {
+        let object = of.ok();
+        let [u, v] = plane_axes(c.normal, volume);
+        let corner = |a: f64, b: f64| c.center + (u * a + v * b) * c.radius;
+        // The square around it, its diagonals and its middles.
+        let mut guides = vec![
+            (corner(-1., -1.), corner(1., -1.)),
+            (corner(1., -1.), corner(1., 1.)),
+            (corner(1., 1.), corner(-1., 1.)),
+            (corner(-1., 1.), corner(-1., -1.)),
+            (corner(-1., -1.), corner(1., 1.)),
+            (corner(1., -1.), corner(-1., 1.)),
+            (corner(-1., 0.), corner(1., 0.)),
+            (corner(0., -1.), corner(0., 1.)),
+        ];
+        // The circle crosses the diagonals at 7/10 of the way, or exactly 1/√2.
+        let k = FRAC_1_SQRT_2;
+        guides.push((corner(-1., -k), corner(1., -k)));
+        guides.push((corner(-1., k), corner(1., k)));
+        for (a, b) in guides {
+            self.segment(Layer::CircleGuides, a, b, object);
+        }
+        for (a, b) in [
+            (1., 0.),
+            (0., 1.),
+            (-1., 0.),
+            (0., -1.),
+            (k, k),
+            (-k, k),
+            (-k, -k),
+            (k, -k),
+        ] {
+            if let Some(p) = self
+                .projector
+                .project(corner(a, b))
+                .filter(|p| self.window.contains(*p))
+            {
+                for d in [Point2::new(0.12, 0.12), Point2::new(0.12, -0.12)] {
+                    self.line(Layer::CircleGuides, [p - d, p + d], object);
                 }
             }
-            for w in rim(&c, &scene.volume, 128).windows(2) {
-                let Err(rank) = of else {
-                    self.segment(Layer::CircleGuides, w[0], w[1], object);
-                    continue;
-                };
-                for [a, b] in sight.seen(w[0], w[1]) {
-                    self.segment(Layer::Circles, a, b, Some(rank));
-                }
+        }
+        for w in rim(c, volume, 128).windows(2) {
+            let Err(rank) = of else {
+                self.segment(Layer::CircleGuides, w[0], w[1], object);
+                continue;
+            };
+            for [a, b] in sight.seen(w[0], w[1]) {
+                self.segment(Layer::Circles, a, b, Some(rank));
             }
         }
     }

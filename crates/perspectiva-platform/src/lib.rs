@@ -65,6 +65,8 @@ pub enum Event {
     Unreadable(String, String),
     /// The project left last time, if there is one.
     Recalled(Option<Vec<u8>>),
+    /// A file made, to be written where the person chooses: its name, its extension, what it holds.
+    Made(String, String, Result<Vec<u8>, ProjectError>),
     /// A file written: its name, and where it is on a computer.
     Saved(String, Option<PathBuf>),
     Failed(String),
@@ -239,6 +241,26 @@ impl Inbox {
             }
             wake();
         });
+    }
+
+    /// Makes a file to be saved, away from the interface: a large drawing takes a while. In a browser
+    /// it is made at once, for the download to follow what the person touched.
+    pub fn make(
+        &self,
+        name: String,
+        extension: String,
+        work: impl FnOnce() -> Result<Vec<u8>, ProjectError> + Send + 'static,
+        wake: impl FnOnce() + Send + 'static,
+    ) {
+        let sender = self.sender.clone();
+        let make = move || {
+            let _ = sender.send(Event::Made(name, extension, work()));
+            wake();
+        };
+        #[cfg(target_arch = "wasm32")]
+        make();
+        #[cfg(not(target_arch = "wasm32"))]
+        std::thread::spawn(make);
     }
 
     /// Lets the person choose where to write a file: a download, in a browser.

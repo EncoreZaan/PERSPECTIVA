@@ -1,6 +1,6 @@
 # Avancement
 
-État au 30 décembre 2026 : version 0.5.0, publiée pour Windows, Mac, Linux et iPad. Ce document suffit pour reprendre le projet sans l'historique des discussions. À mettre à jour à chaque chantier fini.
+État au 31 décembre 2026 : version 0.6.0, pour Windows, Mac, Linux et iPad. Ce document suffit pour reprendre le projet sans l'historique des discussions. À mettre à jour à chaque chantier fini.
 
 ## En une phrase
 
@@ -32,6 +32,19 @@ PERSPECTIVA transforme une maquette d'architecture en dessin de perspective exac
 | Diffusion | web hors ligne, installateur Windows, vérifications automatiques à chaque `push` |
 | 0.3.0 : BIMCraft et SketchCraft | extensions officielles dans les deux, projet ouvert suivi en direct, caméras devenues vues, dessin posé sur une feuille |
 | 0.4.0 : à la demande | PERSPECTIVA s'ouvre quand un bouton de BIMCraft ou SketchCraft le demande ; feuilles gardées à jour. Deux cases à cocher |
+
+### 0.6.0 : la puissance
+
+Mesuré sur un ordinateur à 20 cœurs logiques et puce graphique intégrée (Radeon 880M), avec tous les traits et le soleil, sur deux villes d'essai de 1 200 et 5 300 objets. Le détail des règles est dans [ARCHITECTURE](ARCHITECTURE.md), « Vitesse ».
+
+| Chantier | Avant → après (1 200 objets) | (5 300 objets) | Essayé |
+| --- | --- | --- | --- |
+| Calcul sur tous les cœurs, ombres surtout | 413 → 50 ms | 1 950 → 227 ms | dessins, étapes et points de vue comparés à ceux d'avant, au bit près, à 1, 2 et 3 points de fuite, sans lumière, au soleil et à la lampe |
+| Sur un seul cœur (navigateur) | | 1 832 → 1 295 ms | mesuré sur ordinateur, limité à un cœur ; pas sur un iPad |
+| Traits gardés par la carte graphique | une image : 41 → 14 ms | 151 → 23 ms | image comparée à celle d'egui, au pixel, avec DirectX 12, Vulkan et OpenGL |
+| La fenêtre ne se fige plus | attend le dessin 10 ms au plus, puis le montre quand il est prêt | de même ; elle restait figée près de 2 s | essais d'interface, dont un document changé plus vite que dessiné |
+| Ouvrir une maquette GLB | 107 → 36 ms | 866 → 219 ms | mesuré ; dessins identiques ensuite |
+| Exports PDF, planches | | 347 → 167 ms, 634 → 457 ms | mesurés |
 
 ### 0.5.0
 
@@ -85,6 +98,7 @@ Pistes étudiées le 30 décembre 2026. Reste, dans l'ordre conseillé :
 
 | Limite | Comment la lever | Dépend de nous |
 | --- | --- | --- |
+| Navigateur sur un seul cœur | un serveur qui envoie les en-têtes COOP et COEP, ce que GitHub Pages ne fait pas, et une version de Rust non stable. L'application n'a pas cette limite | en partie |
 | Meubles de Revit en boîtes | BIMCraft doit lire la géométrie des familles ; en attendant, exporter en IFC | non |
 | Revit de plus de 100 Mo dans un navigateur | mémoire du navigateur : l'application, ou l'IFC | non |
 | Pencil : double-toucher, pincement | à demander au système dans `desk.rs`, comme le reste | oui |
@@ -99,6 +113,11 @@ Les commandes à passer avant de rendre un travail sont dans [AGENTS.md](../AGEN
 
 **Pièges déjà rencontrés**
 
+- Les essais d'interface tournent exprès sur un moteur graphique logiciel : leurs temps d'affichage ne disent rien d'une vraie carte. Pour mesurer, choisir l'adaptateur par `WgpuTestRenderer::from_setup`.
+- Un calcul partagé doit rendre ses résultats dans l'ordre des entrées : passer par `spread` et `gather`, jamais par une liste commune.
+- Dans les essais d'interface, `App::waiting()` fait attendre le dessin ; sans lui, la fenêtre peut encore montrer l'ancien.
+- Ce qui change l'aspect des traits doit entrer dans `Look` (`ui/src/strokes.rs`), sinon la carte graphique garde les anciens.
+- Exporter plusieurs PNG en même temps prendrait des gigaoctets : ils passent l'un après l'autre.
 - Essayer le lien sans toucher aux vrais réglages : `BIMCRAFT_FAVORITES`, `BIMCRAFT_PLUGINS` et `SKETCHCRAFT_DOC` désignent un dossier à part. Travailler sur des copies, jamais sur de vrais projets, et n'en publier aucun.
 - `APPDATA` déplace les réglages de PERSPECTIVA (`sheets.json`, verrous), sauf `data/app.ron`, qu'egui demande à Windows : fermer la fenêtre d'essai avant qu'elle n'enregistre.
 - L'essai du veilleur écrit une vraie valeur `PERSPECTIVA` dans `HKCU\…\Run` : la retirer à la fin.

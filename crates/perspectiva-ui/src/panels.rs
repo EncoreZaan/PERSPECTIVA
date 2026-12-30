@@ -80,8 +80,17 @@ pub struct Chosen<'a> {
     pub light: &'a mut Option<LightSetup>,
     /// Set when a line to cut along is to be drawn on the plan.
     pub cutting: &'a mut bool,
-    /// Views proposed, once asked for.
-    pub suggested: &'a mut Option<Vec<Suggestion>>,
+    pub suggested: &'a mut Suggested,
+}
+
+/// Views proposed.
+#[derive(Default)]
+pub enum Suggested {
+    #[default]
+    No,
+    /// Asked for, and being looked for.
+    Asked,
+    Found(Vec<Suggestion>),
 }
 
 /// Everything about the view and its drawing. `room` tells whether a room is drawn, rather than a
@@ -238,16 +247,21 @@ fn compose(ui: &mut Ui, d: &mut Document, view: &mut ViewRequest, room: bool) {
 }
 
 /// Points of view worth trying, each opened as a view of its own.
-fn suggestions(ui: &mut Ui, d: &mut Document, suggested: &mut Option<Vec<Suggestion>>) {
-    let Some(all) = suggested else {
-        if ui
+fn suggestions(ui: &mut Ui, d: &mut Document, suggested: &mut Suggested) {
+    let Suggested::Found(all) = suggested else {
+        if matches!(suggested, Suggested::Asked) {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label("Recherche des points de vue…");
+            });
+        } else if ui
             .button("Proposer des points de vue")
             .on_hover_text(
                 "Essaie chaque côté et chaque angle, et garde ceux qui montrent le mieux les objets",
             )
             .clicked()
         {
-            *suggested = Some(d.suggest_views().unwrap_or_default());
+            *suggested = Suggested::Asked;
         }
         return;
     };
@@ -265,7 +279,7 @@ fn suggestions(ui: &mut Ui, d: &mut Document, suggested: &mut Option<Vec<Suggest
         }
     }
     if ui.button("Fermer la liste").clicked() {
-        *suggested = None;
+        *suggested = Suggested::No;
     }
 }
 

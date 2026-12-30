@@ -1,5 +1,7 @@
 use crate::{Mesh, Object, Scene, TopoEdge};
-use perspectiva_geometry::{LENGTH_TOLERANCE, Plane3, Point3, clip_linear, clip_polygon, triangle_normal};
+use perspectiva_geometry::{
+    LENGTH_TOLERANCE, Plane3, Point3, clip_linear, clip_polygon, spread, triangle_normal,
+};
 
 /// The part of a segment on the positive side of every plane.
 fn keep(planes: &[&Plane3], a: Point3, b: Point3) -> Option<[Point3; 2]> {
@@ -16,6 +18,7 @@ impl Scene {
     /// the list, emptied when nothing is left of them.
     pub fn cut(&self, planes: &[Plane3]) -> Self {
         let mut out = self.clone();
+        let mut through = Vec::new();
         for (i, o) in out.objects.iter_mut().enumerate() {
             let (mut crossing, mut gone) = (Vec::new(), false);
             for p in planes {
@@ -34,8 +37,13 @@ impl Scene {
                     ..Object::new(&*o.id, &*o.name, o.category, Mesh::default())
                 };
             } else if !crossing.is_empty() {
-                let (cut, lines) = o.cut(&crossing);
-                out.section.extend(lines.into_iter().map(|l| (i, l)));
+                through.push((i, o.clone(), crossing));
+            }
+        }
+        let cuts = spread(&through, |(_, o, crossing)| o.cut(crossing));
+        for ((i, ..), (cut, lines)) in through.iter().zip(cuts) {
+            out.section.extend(lines.into_iter().map(|l| (*i, l)));
+            if let Some(o) = out.objects.get_mut(*i) {
                 *o = cut;
             }
         }

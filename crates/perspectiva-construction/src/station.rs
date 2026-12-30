@@ -3,11 +3,10 @@
 
 use crate::build::Builder;
 use crate::{Layer, Place};
-use perspectiva_geometry::{DVec2, Point2, Point3, UprightBox, Vector3, trig};
+use perspectiva_geometry::{DVec2, Point2, Point3, QuickSet, UprightBox, Vector3, trig};
 use perspectiva_projection::VanishingPoint;
 use perspectiva_scene::Scene;
 use perspectiva_visibility::DrawnEdge;
-use std::collections::HashSet;
 use std::f64::consts::PI;
 
 /// Strokes for half a turn: at 96, a stroke is within a 7000th of the radius from the curve.
@@ -213,7 +212,7 @@ impl Builder<'_> {
         self.mark(Layer::PlanView, Point2::new(reach[1], trace), "T", Place::Line);
         self.mark(Layer::PlanView, eye, "O", Place::Below);
 
-        let mut known = HashSet::new();
+        let mut known = QuickSet::default();
         let uprights = edges.iter().filter(|e| e.visible && e.crease).filter_map(|e| {
             let d = e.b - e.a;
             let upright = d.truncate().length() < 1e-3 * d.length();

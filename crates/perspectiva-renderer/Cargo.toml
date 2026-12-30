@@ -1,6 +1,6 @@
 [package]
 name = "perspectiva-renderer"
-description = "wgpu renderer of the 3D viewport"
+description = "wgpu renderer of the 3D viewport and of the lines of the drawing"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

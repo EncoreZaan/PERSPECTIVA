@@ -4,14 +4,18 @@
 //! This crate knows nothing about cameras, scenes or user interfaces.
 
 mod plane;
+mod quick;
 mod rect;
+mod spread;
 mod transform;
 pub mod trig;
 mod upright_box;
 
 pub use glam::{DAffine3, DMat3, DMat4, DVec2, DVec3, DVec4};
 pub use plane::{Plane3, Ray3};
+pub use quick::{QuickMap, QuickSet};
 pub use rect::{Line2, Rect2};
+pub use spread::{both, gather, spread};
 pub use transform::{LengthUnit, UpAxis, source_to_world};
 pub use upright_box::UprightBox;
 

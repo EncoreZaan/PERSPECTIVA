@@ -33,7 +33,7 @@ fn show(document: Document, size: [f32; 2]) -> (Harness<'static, App>, SharedSes
         .with_size(size)
         .with_max_steps(20)
         .wgpu()
-        .build_eframe(|cc| App::new(cc, shared));
+        .build_eframe(|cc| App::new(cc, shared).waiting());
     h.run_steps(4);
     (h, session)
 }
@@ -686,7 +686,7 @@ fn tablet(document: Document, size: [f32; 2]) -> (Harness<'static, App>, SharedS
         .with_step_dt(1.0 / 60.0)
         .with_max_steps(200)
         .wgpu()
-        .build_eframe(|cc| App::new(cc, shared));
+        .build_eframe(|cc| App::new(cc, shared).waiting());
     h.run_steps(4);
     (h, session)
 }

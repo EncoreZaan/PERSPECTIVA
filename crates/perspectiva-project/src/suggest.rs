@@ -2,6 +2,7 @@
 
 use crate::{Document, ProjectError, View, ViewRequest};
 use perspectiva_construction::{Drawing, Layer};
+use perspectiva_geometry::spread;
 use perspectiva_scene::{Category, Object, Scene};
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -74,33 +75,33 @@ impl Document {
         let world = self.world();
         let mut plain = self.clone();
         (plain.light, plain.constructed) = (None, Some(Default::default()));
-        let mut found = Vec::new();
-        for view in [View::TwoPoint, View::OnePoint] {
-            for wall in 0..4 {
-                let request = ViewRequest::new(view, wall);
-                let mut d = plain.clone();
-                d.compose(request);
-                let scene = d.scene_of(world.clone());
-                // A camera that cannot stand there is not a suggestion.
-                let Ok(drawing) = d.plain_drawing_of(world.clone()) else {
-                    continue;
-                };
-                let all = lengths(&drawing, &scene);
-                let sum = all.values().fold([0.0, 0.0], |s, l| [s[0] + l[0], s[1] + l[1]]);
-                let seen = |l: &&[f64; 2]| l[0] > 0.0 && l[0] >= SEEN * (l[0] + l[1]);
-                found.push(Suggestion {
-                    name: name_of(&request),
-                    request,
-                    shown: all.values().filter(seen).count(),
-                    of: all.len(),
-                    clear: if sum[0] > 0.0 {
-                        sum[0] / (sum[0] + sum[1])
-                    } else {
-                        0.0
-                    },
-                });
-            }
-        }
+        let tried: Vec<ViewRequest> = [View::TwoPoint, View::OnePoint]
+            .into_iter()
+            .flat_map(|view| (0..4).map(move |wall| ViewRequest::new(view, wall)))
+            .collect();
+        let found = spread(&tried, |request| {
+            let request = *request;
+            let mut d = plain.clone();
+            d.compose(request);
+            let scene = d.scene_of(world.clone());
+            // A camera that cannot stand there is not a suggestion.
+            let drawing = d.plain_drawing_of(world.clone()).ok()?;
+            let all = lengths(&drawing, &scene);
+            let sum = all.values().fold([0.0, 0.0], |s, l| [s[0] + l[0], s[1] + l[1]]);
+            let seen = |l: &&[f64; 2]| l[0] > 0.0 && l[0] >= SEEN * (l[0] + l[1]);
+            Some(Suggestion {
+                name: name_of(&request),
+                request,
+                shown: all.values().filter(seen).count(),
+                of: all.len(),
+                clear: if sum[0] > 0.0 {
+                    sum[0] / (sum[0] + sum[1])
+                } else {
+                    0.0
+                },
+            })
+        });
+        let mut found: Vec<Suggestion> = found.into_iter().flatten().collect();
         let of = found.iter().map(|s| s.of).max().unwrap_or(0);
         found.iter_mut().for_each(|s| s.of = of);
         // Sorted stably: among equals, an angle comes before a face.

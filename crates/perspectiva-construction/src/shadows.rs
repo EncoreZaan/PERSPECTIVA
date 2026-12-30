@@ -7,12 +7,15 @@
 //! the faces behind it, and what other faces already keep in the dark is left out.
 
 use crate::build::Builder;
-use crate::{Layer, Line, Place};
-use perspectiva_geometry::{LENGTH_TOLERANCE, Point3, UprightBox, Vector3, clip_linear, triangle_normal};
+use crate::{Layer, Place};
+use perspectiva_geometry::{
+    LENGTH_TOLERANCE, Point3, QuickMap, QuickSet, UprightBox, Vector3, clip_linear, gather, spread,
+    triangle_normal,
+};
 use perspectiva_projection::VanishingPoint;
 use perspectiva_scene::{Scene, TopoEdge};
-use perspectiva_visibility::{Light, Shadows, Sight, spread};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use perspectiva_visibility::{Light, Shadows, Sight};
+use std::collections::BTreeMap;
 
 /// A light and how its shadows are drawn.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,53 +58,39 @@ impl Builder<'_> {
         let mut ruled = self.ruled(scene, sight);
         ruled.extend(ground.and_then(|z| self.ground(casters, light, z)));
         let spacing = hatch * distance / self.projector.focal();
-        let hatching = spread(&ruled, |r| {
-            self.apart(|b| b.hatch(r, &scene.volume, &shadows, sight, [spacing, distance]))
+        self.each(&ruled, |b, r| {
+            b.hatch(r, &scene.volume, &shadows, sight, [spacing, distance]);
         });
-        self.lines.extend(hatching.into_iter().flatten());
         self.outlines(casters, &ruled, &shadows, sight);
         self.light_points(light, &scene.volume);
-    }
-
-    /// The lines a part of the work draws, to be added in order once all parts are done.
-    fn apart(&self, work: impl FnOnce(&mut Self)) -> Vec<Line> {
-        let mut b = Self {
-            projector: self.projector,
-            window: self.window,
-            lines: Vec::new(),
-            marks: Vec::new(),
-        };
-        work(&mut b);
-        b.lines
     }
 
     /// The faces that may be seen, gathered by plane.
     fn ruled(&self, scene: &Scene, sight: &Sight) -> Vec<Ruled> {
         let eye = self.projector.eye();
-        let mut out: Vec<Ruled> = Vec::new();
-        let mut places: HashMap<_, usize> = HashMap::new();
-        for (object, o) in scene.visible().filter(|(_, o)| sight.frame.may_show(o)) {
+        let shown: Vec<_> = scene.visible().filter(|(_, o)| sight.frame.may_show(o)).collect();
+        let ruled = spread(&shown, |(object, o)| {
+            let mut out: Vec<Ruled> = Vec::new();
+            let mut places: QuickMap<_, usize> = QuickMap::default();
             // The back of a closed body is never seen.
             let closed = o.edges.iter().all(|e| e.normals[1].is_some());
             let middle = (o.bounds[0] + o.bounds[1]) / 2.0;
             let faces: Vec<_> = o.mesh.faces().collect();
-            let kept = spread(&faces, |t| {
-                let n = triangle_normal(*t)?;
+            let kept = gather(&faces, |t, out| {
+                let Some(n) = triangle_normal(*t) else { return };
                 let front = n.dot(eye - t[0]);
-                if closed && front <= 0.0 || sight.occluders.covers(t) {
-                    return None;
+                if !(closed && front <= 0.0 || sight.occluders.covers(t)) {
+                    out.push((*t, if front < 0.0 { -n } else { n }));
                 }
-                Some((*t, if front < 0.0 { -n } else { n }))
             });
-            for (t, normal) in kept.into_iter().flatten() {
+            for (t, normal) in kept {
                 let key = (
-                    object,
                     (normal * 1e4).round().as_i64vec3(),
                     (normal.dot(t[0] - middle) * 1e3).round() as i64,
                 );
                 let at = *places.entry(key).or_insert_with(|| {
                     out.push(Ruled {
-                        object: Some(object),
+                        object: Some(*object),
                         normal,
                         faces: Vec::new(),
                     });
@@ -111,8 +100,9 @@ impl Builder<'_> {
                     r.faces.push(t);
                 }
             }
-        }
-        out
+            out
+        });
+        ruled.into_iter().flatten().collect()
     }
 
     /// The part of a level ground the shadows of the model can reach.
@@ -214,6 +204,7 @@ impl Builder<'_> {
         }
         // A hair in front of the plane, which must not hide its own hatching.
         let height = r.normal.dot(origin) + 2.0 * LENGTH_TOLERANCE;
+        let mut ruled = Vec::new();
         for (k, mut parts) in lines {
             parts.sort_by(|a, b| a[0].total_cmp(&b[0]));
             let mut joined: Vec<[f64; 2]> = Vec::new();
@@ -224,10 +215,9 @@ impl Builder<'_> {
                 }
             }
             let point = |t: f64| r.normal * height + across * (k as f64 * spacing) + along * t;
-            for [t0, t1] in joined {
-                self.rule(r.object, point(t0), point(t1), lit, shadows, sight);
-            }
+            ruled.extend(joined.into_iter().map(|ends| ends.map(point)));
         }
+        self.each(&ruled, |b, [p, q]| b.rule(r.object, *p, *q, lit, shadows, sight));
     }
 
     /// A line of hatching: whole on an unlit face, in its shadows on a lit one.
@@ -261,12 +251,15 @@ impl Builder<'_> {
 
     fn outlines(&mut self, casters: &Scene, ruled: &[Ruled], shadows: &Shadows, sight: &Sight) {
         let light = shadows.light();
-        let receivers: Vec<Receiver> = ruled
+        let all: Vec<(&Ruled, &[Point3; 3])> = ruled
             .iter()
             .flat_map(|r| r.faces.iter().map(move |f| (r, f)))
-            .filter(|(r, f)| r.normal.dot(light.toward(f[0])) > 1e-9 && !shadows.covers(*f))
-            .map(|(r, f)| (r.object, *f))
             .collect();
+        let receivers: Vec<Receiver> = gather(&all, |(r, f), out| {
+            if r.normal.dot(light.toward(f[0])) > 1e-9 && !shadows.covers(*f) {
+                out.push((r.object, **f));
+            }
+        });
         let faces: Vec<[Point3; 3]> = receivers.iter().map(|r| r.1).collect();
         let behind = Shadows::receivers(light, &faces);
         let mut edges = Vec::new();
@@ -283,26 +276,20 @@ impl Builder<'_> {
                 _ => true,
             }
         });
-        let outlines = spread(&edges, |e| {
-            self.apart(|b| {
-                if !shadows.covers(&[e.a, e.b]) {
-                    b.outline(e, &receivers, &behind, shadows, sight);
-                }
-            })
+        self.each(&edges, |b, e| {
+            if !shadows.covers(&[e.a, e.b]) {
+                b.outline(e, &receivers, &behind, shadows, sight);
+            }
         });
-        self.lines.extend(outlines.into_iter().flatten());
 
-        let mut known = HashSet::new();
+        let mut known = QuickSet::default();
         let points: Vec<Point3> = edges
             .iter()
             .filter(|e| e.is_crease())
             .flat_map(|e| [e.a, e.b])
             .filter(|p| known.insert((*p * 1e3).round().as_i64vec3()))
             .collect();
-        let rays = spread(&points, |p| {
-            self.apart(|b| b.ray(*p, &receivers, &behind, shadows, sight))
-        });
-        self.lines.extend(rays.into_iter().flatten());
+        self.each(&points, |b, p| b.ray(*p, &receivers, &behind, shadows, sight));
     }
 
     /// What an edge between light and shadow draws on the faces behind it.

@@ -4,7 +4,7 @@ members = ["crates/*", "apps/*", "vendor/*"]
 exclude = ["apps/perspectiva-ipad"]
 
 [workspace.package]
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.95"
 publish = false
@@ -58,6 +58,9 @@ base64 = "0.22"
 # The code a tablet must know, and the square its camera reads.
 getrandom = "0.4"
 qrcodegen = "1.8"
+
+# The calculation of a drawing on all processors.
+rayon = "1.12"
 
 # Exports: rasterising, and PDF. Both pure Rust and permissive.
 tiny-skia = "0.12"

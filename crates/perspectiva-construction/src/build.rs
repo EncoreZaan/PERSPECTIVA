@@ -1,10 +1,13 @@
 use crate::{Dimension, Drawing, Layer, Lighting, Line, Mark, Note, Place, Retouch, TEXT_HEIGHT};
 use perspectiva_camera::{Camera, CameraError};
-use perspectiva_geometry::{DVec2, LENGTH_TOLERANCE, Line2, Point2, Point3, Rect2, UprightBox, Vector3};
+use perspectiva_geometry::{
+    DVec2, LENGTH_TOLERANCE, Line2, Point2, Point3, QuickMap, QuickSet, Rect2, UprightBox, Vector3, both,
+    gather,
+};
 use perspectiva_projection::{Projector, VanishingPoint};
-use perspectiva_scene::{Circle, Scene};
+use perspectiva_scene::{Circle, Object, Scene};
 use perspectiva_visibility::{DrawnEdge, EdgeRole, Sight};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::BTreeSet;
 
 /// What is drawn beside the model itself.
 #[derive(Clone, Copy, Debug, Default)]
@@ -47,12 +50,7 @@ pub fn build(scene: &Scene, camera: &Camera, options: ConstructionOptions) -> Re
             .vanishing_point(d)
             .unwrap_or(VanishingPoint::Infinite(DVec2::Y))
     });
-    let mut b = Builder {
-        projector,
-        window,
-        lines: Vec::new(),
-        marks: Vec::new(),
-    };
+    let mut b = Builder::new(projector);
 
     let sight = Sight::new(projector, scene);
     let edges = sight.edges(scene);
@@ -69,22 +67,42 @@ pub fn build(scene: &Scene, camera: &Camera, options: ConstructionOptions) -> Re
     b.grids(volume, scene.interior, options.grid);
     b.diagonals(volume);
     let (picture_plane, corner) = b.ground_line(volume, scene.interior);
-    let constructed = b.objects(scene, &sight, &edges, corner, options.only);
-    b.axes(volume);
-    b.principal_lines();
-    b.face_diagonals(volume, scene.interior);
-    if let Some(corner) = corner {
-        b.height_scale(volume, corner);
-        b.measuring(volume, corner);
-    }
-    b.station(volume);
-    b.vision_cone();
-    b.plan(scene, &edges, picture_plane);
-    b.slopes(scene, &edges, &vanishing);
-    b.circles(scene, &sight, options.circles);
-    if let Some(lighting) = options.lighting {
-        let casters = options.casters.unwrap_or(scene);
-        b.shadows(scene, casters, options.ground, &sight, lighting, picture_plane);
+    // None of these needs another: made at the same time, and put in the drawing in this order.
+    let objects = || {
+        Builder::apart(projector, |b| {
+            b.objects(scene, &sight, &edges, corner, options.only)
+        })
+    };
+    let around = || {
+        Builder::apart(projector, |b| {
+            b.axes(volume);
+            b.principal_lines();
+            b.face_diagonals(volume, scene.interior);
+            if let Some(corner) = corner {
+                b.height_scale(volume, corner);
+                b.measuring(volume, corner);
+            }
+            b.station(volume);
+            b.vision_cone();
+            b.plan(scene, &edges, picture_plane);
+            b.slopes(scene, &edges, &vanishing);
+        })
+    };
+    let circles = || Builder::apart(projector, |b| b.circles(scene, &sight, options.circles));
+    let shadows = || {
+        Builder::apart(projector, |b| {
+            if let Some(lighting) = options.lighting {
+                let casters = options.casters.unwrap_or(scene);
+                b.shadows(scene, casters, options.ground, &sight, lighting, picture_plane);
+            }
+        })
+    };
+    let (((constructed, objects), ((), around)), (((), circles), (((), shadows), corners))) = both(
+        || both(objects, around),
+        || both(circles, || both(shadows, || corners(projector, scene, &edges))),
+    );
+    for part in [objects, around, circles, shadows] {
+        b.add(part);
     }
     for (rank, d) in options.dimensions.iter().enumerate() {
         b.dimension(d, rank);
@@ -100,7 +118,7 @@ pub fn build(scene: &Scene, camera: &Camera, options: ConstructionOptions) -> Re
         lines: b.lines,
         marks: b.marks,
         freehand: Vec::new(),
-        corners: corners(projector, scene, &edges),
+        corners,
         picture_plane,
         scale: projector.focal() / picture_plane,
         true_corner: corner,
@@ -118,12 +136,7 @@ pub(crate) fn alone(
     corner: Option<Point3>,
 ) -> Result<(Vec<Line>, Vec<Mark>), CameraError> {
     let projector = &Projector::new(camera)?;
-    let mut b = Builder {
-        projector,
-        window: projector.window(),
-        lines: Vec::new(),
-        marks: Vec::new(),
-    };
+    let mut b = Builder::new(projector);
     b.object_alone(scene, rank, corner);
     Ok((b.lines, b.marks))
 }
@@ -137,7 +150,7 @@ fn corners(projector: &Projector, scene: &Scene, edges: &[DrawnEdge]) -> Vec<(Po
     let place = |p: Point3| (p * 1e3).round().as_i64vec3();
     // An edge cut short ends where the lines of the cut across its two faces meet. Looked for on both
     // sides, for rounding not to matter.
-    let ends: HashSet<_> = scene.section.iter().flat_map(|(_, s)| *s).map(place).collect();
+    let ends: QuickSet<_> = scene.section.iter().flat_map(|(_, s)| *s).map(place).collect();
     let cut = |p: Point3| {
         let around = |i: i32| {
             let side = |bit: i32| {
@@ -159,8 +172,8 @@ fn corners(projector: &Projector, scene: &Scene, edges: &[DrawnEdge]) -> Vec<(Po
         of_room.find(|c| scene.interior && c.distance(p) < HAIR)
     };
     // In the order of the edges, for the list to be the same each time.
-    let mut places: HashMap<_, usize> = HashMap::new();
-    let mut found: Vec<(Point3, bool, Vec<Vector3>)> = Vec::new();
+    let mut places: QuickMap<_, usize> = QuickMap::default();
+    let mut found: Vec<(Point3, bool, Ways)> = Vec::new();
     for e in edges {
         for (p, other, whole) in [(e.a, e.b, e.whole[0]), (e.b, e.a, e.whole[1])] {
             let Some(p) = own(p).filter(|_| whole) else {
@@ -168,26 +181,85 @@ fn corners(projector: &Projector, scene: &Scene, edges: &[DrawnEdge]) -> Vec<(Po
             };
             let at = *places.entry(place(p)).or_insert(found.len());
             if at == found.len() {
-                found.push((p, false, Vec::new()));
+                found.push((p, false, Ways::default()));
             }
             if let Some((_, seen, ways)) = found.get_mut(at) {
                 *seen |= e.visible;
-                ways.extend((other - p).try_normalize());
+                if let Some(way) = (other - p).try_normalize() {
+                    ways.add(way);
+                }
             }
         }
     }
-    let straight = |ways: &[Vector3]| {
-        let along = |w: &Vector3| ways.first().map_or(0.0, |f| w.dot(*f));
-        ways.iter().all(|w| along(w).abs() > 1.0 - 1e-9) && ways.iter().any(|w| along(w) < 0.0)
-    };
     found
         .into_iter()
-        .filter(|(_, seen, ways)| *seen && !straight(ways))
+        .filter(|(_, seen, ways)| *seen && !ways.straight())
         .filter_map(|(p, _, _)| Some((projector.project(p)?, p)))
         .collect()
 }
 
+/// The ways edges leave a point.
+#[derive(Default)]
+struct Ways {
+    first: Option<Vector3>,
+    /// Whether one leaves along another line than the first, and one the other way along it.
+    aside: bool,
+    back: bool,
+}
+
+impl Ways {
+    fn add(&mut self, way: Vector3) {
+        let along = way.dot(*self.first.get_or_insert(way));
+        self.aside |= along.abs() <= 1.0 - 1e-9;
+        self.back |= along < 0.0;
+    }
+
+    /// Whether they make one line that goes through the point.
+    fn straight(&self) -> bool {
+        self.back && !self.aside
+    }
+}
+
+impl<'a> Builder<'a> {
+    fn new(projector: &'a Projector) -> Self {
+        Self {
+            projector,
+            window: projector.window(),
+            lines: Vec::new(),
+            marks: Vec::new(),
+        }
+    }
+
+    /// What a part of the work draws by itself, to be added in order once all parts are done.
+    pub fn apart<R>(projector: &'a Projector, work: impl FnOnce(&mut Self) -> R) -> (R, Self) {
+        let mut b = Self::new(projector);
+        (work(&mut b), b)
+    }
+
+    fn add(&mut self, part: Self) {
+        self.lines.extend(part.lines);
+        self.marks.extend(part.marks);
+    }
+}
+
 impl Builder<'_> {
+    /// Draws the lines of every item, in the order of the items.
+    pub fn each<T: Sync>(&mut self, items: &[T], draw: impl Fn(&mut Self, &T) + Sync) {
+        let (projector, window) = (self.projector, self.window);
+        let lines = gather(items, |item, lines| {
+            // The list goes in and out of a builder: one is not made for each item.
+            let mut b = Self {
+                projector,
+                window,
+                lines: std::mem::take(lines),
+                marks: Vec::new(),
+            };
+            draw(&mut b, item);
+            *lines = b.lines;
+        });
+        self.lines.extend(lines);
+    }
+
     pub fn line(&mut self, layer: Layer, [a, b]: [Point2; 2], object: Option<usize>) {
         if (b - a).length() > 1e-6 {
             self.lines.push(Line { layer, a, b, object });
@@ -206,14 +278,14 @@ impl Builder<'_> {
     }
 
     fn contours(&mut self, edges: &[DrawnEdge]) {
-        for e in edges {
+        self.each(edges, |b, e| {
             let layer = match (e.visible, e.role) {
                 (false, _) => Layer::Hidden,
                 (true, EdgeRole::Primary) => Layer::PrimaryContours,
                 (true, EdgeRole::Secondary) => Layer::SecondaryContours,
             };
-            self.segment(layer, e.a, e.b, Some(e.object));
-        }
+            b.segment(layer, e.a, e.b, Some(e.object));
+        });
     }
 
     /// The cutting plane through every face it meets.
@@ -222,9 +294,9 @@ impl Builder<'_> {
             self.segment(Layer::Section, *a, *b, Some(*object));
         }
         let near = self.projector.near();
-        for (object, o) in scene.visible() {
+        let cut = |b: &mut Self, (object, o): &(usize, &Object)| {
             for t in o.mesh.faces() {
-                let d = t.map(|p| self.projector.depth(p) - near);
+                let d = t.map(|p| b.projector.depth(p) - near);
                 let mut cut = Vec::with_capacity(2);
                 for i in 0..3 {
                     let j = (i + 1) % 3;
@@ -232,11 +304,12 @@ impl Builder<'_> {
                         cut.push(t[i].lerp(t[j], d[i] / (d[i] - d[j])));
                     }
                 }
-                if let [a, b] = cut[..] {
-                    self.segment(Layer::Section, a, b, Some(object));
+                if let [p, q] = cut[..] {
+                    b.segment(Layer::Section, p, q, Some(*object));
                 }
             }
-        }
+        };
+        self.each(&scene.visible().collect::<Vec<_>>(), cut);
     }
 
     pub fn mark(&mut self, layer: Layer, at: Point2, label: impl Into<String>, place: Place) {

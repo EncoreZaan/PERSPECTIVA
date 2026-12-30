@@ -1,10 +1,16 @@
 //! The drawing made again under one's eyes, stage after stage.
 
+use crate::aside::{Aside, State};
 use crate::paper::{PaperView, Shown};
+use crate::strokes::Which;
+use eframe::egui_wgpu::RenderState;
 use egui::{ComboBox, Key, RichText, Ui};
+use perspectiva_construction::Drawing;
 use perspectiva_construction::Layer;
 use perspectiva_geometry::Rect2;
 use perspectiva_project::{Document, Making, ProjectError};
+use perspectiva_scene::Scene;
+use std::time::Duration;
 
 /// Seconds a stage takes to be drawn, and seconds it stays while the stages follow by themselves.
 const DRAWN_IN: f32 = 2.5;
@@ -22,6 +28,8 @@ pub struct Walk {
     keep: bool,
     /// The revision it was made from.
     making: Option<(u64, Result<Making, String>)>,
+    /// What replaces it, being made.
+    coming: Option<(u64, Aside<Result<Making, ProjectError>>)>,
     /// The same document with every kind of line shown.
     document: Option<Document>,
     /// Whether the paper was last shown wide.
@@ -36,12 +44,34 @@ impl Walk {
         };
     }
 
-    /// Whether what is told is no longer what is drawn.
-    pub fn is_old(&self, revision: u64) -> bool {
-        self.making.as_ref().is_none_or(|m| m.0 != revision)
+    /// Follows the drawing: has it told again when it is another one than what is told.
+    pub fn follow(
+        &mut self,
+        ctx: &egui::Context,
+        revision: u64,
+        d: &Document,
+        (drawing, world): (&Drawing, &Scene),
+        wait: Duration,
+    ) {
+        let begun = self.coming.as_ref().map(|c| c.0);
+        if begun.or(self.making.as_ref().map(|m| m.0)) != Some(revision) {
+            let (own, drawing, world) = (d.clone(), drawing.clone(), world.clone());
+            let making = Aside::begin(ctx, move || own.making_of(drawing, world));
+            self.coming = Some((revision, making));
+        }
+        let Some((revision, making)) = &mut self.coming else {
+            return;
+        };
+        let (revision, made) = (*revision, making.take(wait));
+        match made {
+            State::Working => return,
+            State::Done(making) => self.renew(revision, d, making),
+            State::Lost => {}
+        }
+        self.coming = None;
     }
 
-    pub fn renew(&mut self, revision: u64, d: &Document, making: Result<Making, ProjectError>) {
+    fn renew(&mut self, revision: u64, d: &Document, making: Result<Making, ProjectError>) {
         let count = making.as_ref().map_or(0, |m| m.steps.len());
         // Another view starts from the beginning.
         if self.document.as_ref().is_some_and(|old| old.view != d.view) {
@@ -59,19 +89,27 @@ impl Walk {
         (self.stage, self.since) = (stage, 0.0);
     }
 
-    pub fn show(&mut self, ui: &mut Ui, paper: &mut PaperView) {
+    pub fn show(&mut self, ui: &mut Ui, render: Option<&RenderState>, paper: &mut PaperView) {
         let making = self.making.take();
         match &making {
-            Some((_, Ok(m))) => self.tell(ui, paper, m),
+            Some((revision, Ok(m))) => self.tell(ui, render, paper, (*revision, m)),
             Some((_, Err(e))) => {
                 ui.colored_label(ui.visuals().error_fg_color, e);
             }
-            None => {}
+            None => {
+                ui.spinner();
+            }
         }
         self.making = making;
     }
 
-    fn tell(&mut self, ui: &mut Ui, paper: &mut PaperView, making: &Making) {
+    fn tell(
+        &mut self,
+        ui: &mut Ui,
+        render: Option<&RenderState>,
+        paper: &mut PaperView,
+        (revision, making): (u64, &Making),
+    ) {
         let last = making.steps.len().saturating_sub(1);
         self.bar(ui, making, last);
         let Some(step) = making.steps.get(self.stage) else {
@@ -104,12 +142,18 @@ impl Walk {
         };
         let shown = Shown {
             drawing: &drawing,
+            which: Which::Stage {
+                revision,
+                stage: self.stage,
+                done,
+                keep: self.keep,
+            },
             document,
             layer: None,
             touched: None,
             whole: Some(whole),
         };
-        paper.show(ui, &shown, true);
+        paper.show(ui, render, &shown, true);
 
         if self.playing && self.since > DRAWN_IN + READ_IN {
             if self.stage < last {

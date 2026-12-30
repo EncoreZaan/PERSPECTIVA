@@ -1,7 +1,10 @@
+use crate::aside::{Aside, State};
 use crate::hands::{self, Hands, Wish};
+use crate::panels::Suggested;
 use crate::paper::{PaperView, Shown as Drawn};
 use crate::plan::{Change, PlanView, Tool};
 use crate::space::{Click, Shown, SpaceView};
+use crate::strokes::Which;
 use crate::tools::Tools;
 use crate::walk::Walk;
 use crate::{labels, panels};
@@ -24,8 +27,13 @@ const STORAGE: &str = "perspectiva.document";
 const LINK: &str = "perspectiva.link";
 /// How long a change waits before it is kept: a tablet ends pages and applications without a word.
 const KEEP_AFTER: Duration = Duration::from_secs(5);
-/// A drawing that takes longer than this waits for the end of a gesture.
+/// A drawing that takes longer than this waits for the end of a gesture, where the window waits for it.
 const SLOW: Duration = Duration::from_millis(60);
+/// A drawing made in this time shows at once, without a frame of the one before; for one that takes longer
+/// the window does not wait at all.
+const AT_ONCE: Duration = Duration::from_millis(10);
+/// One that takes longer than this is told to be coming.
+const LONG: Duration = Duration::from_millis(250);
 const UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
 const REDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Y);
 /// The same on a Mac and an iPad.
@@ -67,13 +75,23 @@ struct Built {
     /// The drawing before what was done to it by hand, and after.
     plain: Result<Drawing, String>,
     drawing: Result<Drawing, String>,
+    /// How many times it has changed.
+    drawn: u64,
     took: Duration,
-    /// The drawing is that of an older revision.
-    late: bool,
+    /// The drawing is that of an older revision, since then.
+    late: Option<web_time::Instant>,
+    /// The drawing being made, and what it is of.
+    coming: Option<(Document, Aside<Made>)>,
+    context: egui::Context,
+    /// How long the window waits for what is made beside it, if not as long as it should.
+    patience: Option<Duration>,
 }
 
+/// A drawing before what is done to it by hand, and the time it took.
+type Made = (Result<Drawing, String>, Duration);
+
 impl Built {
-    fn new(session: &Session) -> Self {
+    fn new(session: &Session, context: egui::Context) -> Self {
         let document = session.document().clone();
         let world = document.world();
         let mut built = Self {
@@ -87,8 +105,12 @@ impl Built {
             observer: None,
             plain: Err(String::new()),
             drawing: Err(String::new()),
+            drawn: 0,
             took: Duration::ZERO,
-            late: true,
+            late: None,
+            coming: None,
+            context,
+            patience: None,
             world,
             document,
         };
@@ -119,13 +141,13 @@ impl Built {
             self.look_at_floor(if moved { floor } else { self.floor });
         }
         self.observer = Projector::new(&next.camera()).ok();
-        if !self.late && old.draws_like(next) {
+        if self.late.is_none() && old.draws_like(next) {
             // Colours, layers and names are read when the drawing is shown.
             if old.retouches != next.retouches {
                 self.retouch();
             }
-        } else if busy && self.took > SLOW {
-            self.late = true;
+        } else if cfg!(target_arch = "wasm32") && busy && self.took > SLOW {
+            self.late.get_or_insert_with(web_time::Instant::now);
         } else {
             self.draw();
         }
@@ -137,19 +159,67 @@ impl Built {
         if let Ok(drawing) = &mut self.drawing {
             self.document.retouch(drawing);
         }
+        self.drawn += 1;
     }
 
+    /// Has the document drawn, and shows the drawing if it is soon there.
     fn draw(&mut self) {
-        let start = web_time::Instant::now();
         let d = &self.document;
         let (volume, room) = d.subject(&self.world);
         self.volume = volume;
         self.room = room.map(|r| r.volume);
         self.observer = Projector::new(&d.camera()).ok();
-        self.plain = d.plain_drawing_of(self.world.clone()).map_err(|e| e.to_string());
-        self.retouch();
-        self.took = start.elapsed();
-        self.late = false;
+        self.late.get_or_insert_with(web_time::Instant::now);
+        // One at a time: what changes meanwhile is drawn after it.
+        if self.coming.is_none() {
+            self.begin();
+        }
+        self.receive(if self.took > AT_ONCE {
+            Duration::ZERO
+        } else {
+            AT_ONCE
+        });
+    }
+
+    fn begin(&mut self) {
+        let (d, world) = (self.document.clone(), self.world.clone());
+        let work = move || {
+            let start = web_time::Instant::now();
+            let plain = d.plain_drawing_of(world).map_err(|e| e.to_string());
+            (plain, start.elapsed())
+        };
+        self.coming = Some((self.document.clone(), Aside::begin(&self.context, work)));
+    }
+
+    /// Takes the drawing that was being made, if it is there.
+    fn receive(&mut self, wait: Duration) {
+        while let Some((of, made)) = &mut self.coming {
+            let (plain, took) = match made.take(self.patience.unwrap_or(wait)) {
+                State::Working => return,
+                State::Done(made) => made,
+                State::Lost => (Err("le dessin n'a pas pu être calculé".into()), Duration::ZERO),
+            };
+            let now = &self.document;
+            let current = of.draws_like(now);
+            // While a camera moves, the drawing follows it as well as it can.
+            let follows = of.view == now.view && of.model == now.model && of.maquette == now.maquette;
+            self.coming = None;
+            self.took = took;
+            if current || follows {
+                self.plain = plain;
+                self.retouch();
+            }
+            if current {
+                self.late = None;
+            } else {
+                self.begin();
+            }
+        }
+    }
+
+    /// Whether the drawing shown is not yet that of the document.
+    fn is_late(&self) -> bool {
+        self.late.is_some()
     }
 
     /// What the 3D view shows: a building open at the storey, or the room made here whole.
@@ -157,6 +227,9 @@ impl Built {
         self.storey.as_ref().unwrap_or(&self.world)
     }
 }
+
+/// Makes a file of a document.
+type Export = dyn FnOnce(&Document) -> Result<Vec<u8>, ProjectError> + Send;
 
 enum Action {
     Undo,
@@ -276,7 +349,8 @@ pub struct App {
     /// Objects that can be asked for in an exercise, of a revision.
     placeable: Option<(u64, Vec<(String, String)>)>,
     /// Views proposed for a state of the building.
-    suggested: Option<(u64, Vec<Suggestion>)>,
+    suggested: Option<(u64, Suggested)>,
+    looking: Option<Aside<Vec<Suggestion>>>,
     /// Revision kept for the next start.
     kept: u64,
     /// What the computer that gave this page shows, and whether it answers.
@@ -344,7 +418,7 @@ impl App {
         let built = {
             let mut s = lock(&session);
             s.watch(move || context.request_repaint());
-            Built::new(&s)
+            Built::new(&s, cc.egui_ctx.clone())
         };
         cc.egui_ctx.add_plugin(Hands::default());
         cc.egui_ctx.all_styles_mut(|s| {
@@ -397,6 +471,7 @@ impl App {
             steps: None,
             placeable: None,
             suggested: None,
+            looking: None,
             kept,
             mirror: Mirror::default(),
             computer: computer.then_some(true),
@@ -406,6 +481,14 @@ impl App {
             inviting: false,
             mcp: None,
         }
+    }
+
+    /// Has the window wait for all that is made beside it, for what it shows not to depend on the speed of
+    /// the computer: for tests.
+    #[must_use]
+    pub fn waiting(mut self) -> Self {
+        self.built.patience = Some(Duration::from_secs(120));
+        self
     }
 
     /// The narrowest screen that shows the settings beside the drawing.
@@ -600,6 +683,15 @@ impl App {
                 }
                 Event::Recalled(_) => self.recalling = false,
                 Event::Computer(news) => self.hear(news, session),
+                Event::Made(name, extension, made) => match made {
+                    Ok(bytes) => {
+                        self.message = None;
+                        let ctx = ctx.clone();
+                        self.inbox
+                            .save(&name, &extension, bytes, move || ctx.request_repaint());
+                    }
+                    Err(e) => self.message = Some((labels::problem(&e), true)),
+                },
                 Event::Saved(name, path) => {
                     self.message = Some((format!("{name} est enregistré"), false));
                     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
@@ -800,7 +892,7 @@ impl App {
                 }
             }
             let built = &self.built;
-            if self.placeable.as_ref().is_none_or(|p| p.0 != built.revision) && !built.late {
+            if self.placeable.as_ref().is_none_or(|p| p.0 != built.revision) && !built.is_late() {
                 let all = built.drawing.as_ref().map_or(Vec::new(), |drawing| {
                     let scene = built.document.scene_of(built.world.clone());
                     built.document.placeable(&scene, drawing)
@@ -934,7 +1026,7 @@ impl App {
         asked.map(Action::Programs).or(keep)
     }
 
-    fn drawing(&mut self, ui: &mut Ui, d: &mut Document) {
+    fn drawing(&mut self, ui: &mut Ui, d: &mut Document, frame: &eframe::Frame) {
         ui.horizontal_wrapped(|ui| {
             match &self.built.drawing {
                 Ok(drawing) => ui.label(RichText::new(labels::kind(drawing.kind)).strong()),
@@ -976,18 +1068,24 @@ impl App {
                     self.paper.fit(false);
                 }
             }
-            if self.built.late {
-                ui.spinner();
+            match self.built.late.map(|since| since.elapsed()) {
+                Some(late) if late > LONG => {
+                    ui.spinner();
+                }
+                Some(late) => ui.ctx().request_repaint_after(LONG - late),
+                None => {}
             }
         });
+        let render = frame.wgpu_render_state();
         let world = &self.built.world;
         if self.walk.on {
-            let revision = self.built.revision;
-            if self.walk.is_old(revision) && !self.built.late {
-                let d = &self.built.document;
-                self.walk.renew(revision, d, d.making(world.clone()));
+            let built = &self.built;
+            if let (false, Ok(drawing)) = (built.is_late(), &built.drawing) {
+                let wait = built.patience.unwrap_or_default();
+                self.walk
+                    .follow(ui.ctx(), built.revision, &built.document, (drawing, world), wait);
             }
-            self.walk.show(ui, &mut self.paper);
+            self.walk.show(ui, render, &mut self.paper);
             return;
         }
         self.tools.bar(ui, d, world, &mut self.layer);
@@ -1000,12 +1098,13 @@ impl App {
         };
         let shown = Drawn {
             drawing,
+            which: Which::Drawing(self.built.drawn),
             document: d,
             layer: self.layer,
             touched: self.tools.touched,
             whole: None,
         };
-        if let Some(page) = self.paper.show(ui, &shown, self.tools.pans(ui.ctx())) {
+        if let Some(page) = self.paper.show(ui, render, &shown, self.tools.pans(ui.ctx())) {
             let from = d.clone();
             let scene = || from.scene_of(world.clone());
             self.tools.work(ui, &page, drawing, d, &mut self.layer, scene);
@@ -1155,11 +1254,19 @@ impl App {
         let built = &self.built;
         let mut cutting = false;
         // Another building has other views.
-        let mut suggested = self.suggested.take().filter(|s| s.0 == built.state).map(|s| s.1);
+        let mut suggested = match self.suggested.take() {
+            Some((state, found)) if state == built.state => found,
+            _ => Suggested::No,
+        };
         let steps = &mut self.steps;
         let steps = || {
-            if steps.as_ref().is_none_or(|s| s.0 != built.revision) && !built.late {
-                *steps = Some((built.revision, built.document.steps().unwrap_or_default()));
+            if steps.as_ref().is_none_or(|s| s.0 != built.revision)
+                && let (false, Ok(drawing)) = (built.is_late(), &built.drawing)
+            {
+                *steps = Some((
+                    built.revision,
+                    built.document.steps_of(drawing).unwrap_or_default(),
+                ));
             }
             steps.as_ref().map(|s| s.1.clone()).unwrap_or_default()
         };
@@ -1171,7 +1278,21 @@ impl App {
             suggested: &mut suggested,
         };
         panels::settings(ui, d, chosen, built.room.is_some(), steps);
-        self.suggested = suggested.map(|s| (self.built.state, s));
+        if matches!(suggested, Suggested::Asked) {
+            let looking = self.looking.get_or_insert_with(|| {
+                let d = built.document.clone();
+                Aside::begin(ui.ctx(), move || d.suggest_views().unwrap_or_default())
+            });
+            match looking.take(built.patience.unwrap_or_default()) {
+                State::Working => {}
+                State::Done(found) => suggested = Suggested::Found(found),
+                State::Lost => suggested = Suggested::No,
+            }
+        }
+        if !matches!(suggested, Suggested::Asked) {
+            self.looking = None;
+        }
+        self.suggested = Some((self.built.state, suggested));
         if cutting {
             self.plan.tool = Tool::Cut(None);
             (self.flat, self.large, self.pane) = (true, false, Pane::Plan);
@@ -1418,6 +1539,13 @@ impl App {
                 safe
             }
         };
+        let export = |name: String, extension: &str, work: Box<Export>| {
+            let d = session.document().clone();
+            let said = Some((format!("Préparation de {name}…"), false));
+            self.inbox
+                .make(name, extension.into(), move || work(&d), wake.clone());
+            said
+        };
         let result = match action {
             Action::Undo => {
                 self.tools.rest();
@@ -1486,28 +1614,32 @@ impl App {
                 self.inbox
                     .save(&format!("{base}.perspectiva"), "perspectiva", bytes, wake);
             }),
-            Action::Export(f) => session.document().export(f, 300.0).map(|bytes| {
-                self.inbox
-                    .save(&format!("{base}.{}", f.extension()), f.extension(), bytes, wake);
-            }),
-            Action::ExportBoards(every) => session.document().export_boards(every).map(|bytes| {
-                let name = format!("{base} - construction.pdf");
-                self.inbox.save(&name, "pdf", bytes, wake);
-            }),
-            Action::ExportExercise(kind, object) => {
-                let made = session.document().export_exercise(kind, object.as_deref());
-                made.map(|bytes| {
-                    let name = format!("{base} - exercice.pdf");
-                    self.inbox.save(&name, "pdf", bytes, wake);
-                })
+            Action::Export(f) => {
+                let name = format!("{base}.{}", f.extension());
+                self.message = export(name, f.extension(), Box::new(move |d| d.export(f, 300.0)));
+                return;
             }
-            Action::ExportViews(f) => session
-                .document()
-                .export_views(f, 300.0)
-                .map(|(bytes, extension)| {
-                    let name = format!("{base} - vues {}.{extension}", f.extension());
-                    self.inbox.save(&name, extension, bytes, wake);
-                }),
+            Action::ExportBoards(every) => {
+                let name = format!("{base} - construction.pdf");
+                self.message = export(name, "pdf", Box::new(move |d| d.export_boards(every)));
+                return;
+            }
+            Action::ExportExercise(kind, object) => {
+                let name = format!("{base} - exercice.pdf");
+                let work = move |d: &Document| d.export_exercise(kind, object.as_deref());
+                self.message = export(name, "pdf", Box::new(work));
+                return;
+            }
+            Action::ExportViews(f) => {
+                let extension = Document::views_extension(f);
+                let name = format!("{base} - vues {}.{extension}", f.extension());
+                self.message = export(
+                    name,
+                    extension,
+                    Box::new(move |d| Ok(d.export_views(f, 300.0)?.0)),
+                );
+                return;
+            }
         };
         self.message = result.err().map(|e| (labels::problem(&e), true));
     }
@@ -1536,7 +1668,8 @@ impl eframe::App for App {
             }
             self.view = session.document().view_request(self.view);
         }
-        if self.built.late && !busy {
+        self.built.receive(Duration::ZERO);
+        if self.built.is_late() && self.built.coming.is_none() && !busy {
             self.built.draw();
         }
         let mut d = session.document().clone();
@@ -1611,7 +1744,7 @@ impl eframe::App for App {
                     .default_size((width - 590.0) * 0.48)
                     .show(ui, |ui| self.site(ui, &mut d, frame));
             }
-            egui::CentralPanel::default().show(ui, |ui| self.drawing(ui, &mut d));
+            egui::CentralPanel::default().show(ui, |ui| self.drawing(ui, &mut d, frame));
         } else {
             if width >= self.medium() && self.pane == Pane::Settings {
                 self.pane = Pane::Drawing;
@@ -1622,7 +1755,7 @@ impl eframe::App for App {
                     .show(ui, |ui| self.settings(ui, &mut d));
             }
             egui::CentralPanel::default().show(ui, |ui| match self.pane {
-                Pane::Drawing => self.drawing(ui, &mut d),
+                Pane::Drawing => self.drawing(ui, &mut d, frame),
                 Pane::Plan => self.plan(ui, &mut d),
                 Pane::Space => self.space(ui, &mut d, frame),
                 Pane::Model => self.model(ui, &mut d),
@@ -1675,5 +1808,69 @@ impl eframe::App for App {
 
     fn auto_save_interval(&self) -> Duration {
         KEEP_AFTER
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use perspectiva_project::Maquette;
+
+    fn house() -> Document {
+        let glb = include_bytes!("../../../fixtures/bimcraft/maison.glb");
+        Document::from_maquette("maison", Maquette::from_glb(glb).unwrap())
+    }
+
+    /// What is changed faster than it is drawn: the window is never held, and ends with the drawing of
+    /// the last state, as if it had been waited for each time.
+    #[test]
+    fn the_last_drawing_asked_for_is_the_one_shown() {
+        let mut session = Session::new(house());
+        let mut built = Built::new(&session, egui::Context::default());
+        built.patience = Some(Duration::ZERO);
+        let mut behind = 0;
+        for step in 0..12 {
+            let mut d = session.document().clone();
+            let mut o = d.observer;
+            (o.x, o.y) = (o.x + 0.05 * f64::from(step), o.y - 0.03);
+            d.observer = o;
+            if step % 4 == 3 {
+                d.light = Some(d.default_light());
+            }
+            session.replace(d, None).unwrap();
+            built.update(&session, step % 2 == 0);
+            behind += usize::from(built.is_late());
+        }
+        assert!(behind > 0, "nothing was made beside the window");
+        built.receive(Duration::from_secs(60));
+        built.patience = None;
+        while built.is_late() {
+            built.receive(Duration::from_secs(60));
+        }
+        let shown = built.drawing.as_ref().unwrap();
+        assert_eq!(*shown, session.document().drawing().unwrap());
+    }
+
+    /// The drawing of a building closed meanwhile is not shown in the next one.
+    #[test]
+    fn a_drawing_of_another_model_is_left_aside() {
+        let mut session = Session::new(house());
+        let mut built = Built::new(&session, egui::Context::default());
+        built.patience = Some(Duration::ZERO);
+        let mut d = session.document().clone();
+        d.light = Some(d.default_light());
+        session.replace(d, None).unwrap();
+        built.update(&session, false);
+        session.replace(Document::new(Template::Cube), None).unwrap();
+        built.update(&session, false);
+        built.patience = None;
+        while built.is_late() {
+            built.receive(Duration::from_secs(60));
+        }
+        assert_eq!(
+            *built.drawing.as_ref().unwrap(),
+            session.document().drawing().unwrap()
+        );
     }
 }

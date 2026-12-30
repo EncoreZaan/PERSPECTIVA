@@ -6,18 +6,17 @@
 //! of these intervals over all faces. See `docs/GEOMETRY.md` for tolerances and limits.
 
 use perspectiva_geometry::{
-    LENGTH_TOLERANCE, Point2, Point3, Rect2, Vector3, clip_linear, clip_polygon, triangle_normal,
+    LENGTH_TOLERANCE, Point2, Point3, Rect2, Vector3, both, clip_linear, clip_polygon, gather, spread,
+    triangle_normal,
 };
 use perspectiva_projection::Projector;
 use perspectiva_scene::{Object, Scene};
 
 mod light;
 mod seams;
-mod spread;
 
 pub use light::{Light, Shadows};
 pub use seams::seams;
-pub use spread::spread;
 
 /// Slack of the pyramid's sides, metres. A line running exactly behind the common edge of two faces
 /// must be hidden by them, so the sides are inclusive.
@@ -138,7 +137,48 @@ pub struct Occluders(Faces<Projector>);
 struct Index {
     nodes: Vec<Node>,
     /// Faces in the order of the leaves.
-    order: Vec<u32>,
+    order: Vec<Leaf>,
+}
+
+/// What a search needs to know of a face, kept beside its neighbours: the face itself is far in memory.
+#[derive(Clone, Copy)]
+struct Leaf {
+    image: Rect2,
+    nearest: f64,
+    face: u32,
+}
+
+/// The image of what is looked for: a point or a segment. A box around a segment that runs aslant
+/// holds many times more faces than the segment meets, so that boxes aside of it are left out too.
+struct Trail {
+    around: Rect2,
+    /// Unit normal of the segment, null for a point, and its distance from the origin.
+    normal: Point2,
+    at: f64,
+}
+
+impl Trail {
+    /// Far above the rounding of an image, in its units.
+    const ASIDE: f64 = 1e-3;
+
+    /// Of the points of `ends` that have an image, one at least.
+    fn new(ends: [Option<Point2>; 2]) -> Option<Self> {
+        let around = image_of(ends.into_iter().flatten())?.grown(1e-6);
+        let normal = match ends {
+            [Some(a), Some(b)] => (b - a).perp().try_normalize().unwrap_or_default(),
+            _ => Point2::ZERO,
+        };
+        let at = normal.dot(ends.into_iter().flatten().next()?);
+        Some(Self { around, normal, at })
+    }
+
+    fn meets(&self, image: &Rect2) -> bool {
+        if !image.overlaps(&self.around) {
+            return false;
+        }
+        let (middle, half) = ((image.min + image.max) / 2.0, (image.max - image.min) / 2.0);
+        (self.normal.dot(middle) - self.at).abs() <= self.normal.abs().dot(half) + Self::ASIDE
+    }
 }
 
 struct Node {
@@ -153,22 +193,25 @@ struct Node {
 impl Index {
     const LEAF: usize = 8;
 
+    /// Halves of this many faces are worth another processor.
+    const LARGE: usize = 1024;
+
     fn new(faces: &[Occluder]) -> Self {
-        let mut out = Self {
-            nodes: Vec::new(),
-            order: (0..faces.len() as u32).collect(),
+        let leaf = |(face, f): (u32, &Occluder)| Leaf {
+            image: f.image,
+            nearest: f.nearest,
+            face,
         };
-        let mut order = std::mem::take(&mut out.order);
+        let mut order: Vec<Leaf> = (0..).zip(faces).map(leaf).collect();
+        let mut nodes = Vec::new();
         if !order.is_empty() {
-            out.grow(faces, &mut order, 0);
+            Self::grow(&mut nodes, &mut order, 0);
         }
-        out.order = order;
-        out
+        Self { nodes, order }
     }
 
-    fn grow(&mut self, faces: &[Occluder], part: &mut [u32], start: usize) {
-        let all = part.iter().filter_map(|i| faces.get(*i as usize));
-        let (image, nearest) = all.fold(
+    fn grow(nodes: &mut Vec<Node>, part: &mut [Leaf], start: usize) {
+        let (image, nearest) = part.iter().fold(
             (
                 Rect2 {
                     min: Point2::INFINITY,
@@ -186,9 +229,9 @@ impl Index {
                 )
             },
         );
-        let at = self.nodes.len();
+        let at = nodes.len();
         let leaf = part.len() <= Self::LEAF;
-        self.nodes.push(Node {
+        nodes.push(Node {
             image,
             nearest,
             first: start as u32,
@@ -199,39 +242,72 @@ impl Index {
         }
         let size = image.size();
         let wide = size.x > size.y;
-        let middle = |i: &u32| {
-            let sum = faces
-                .get(*i as usize)
-                .map_or(Point2::ZERO, |f| f.image.min + f.image.max);
+        let middle = |f: &Leaf| {
+            let sum = f.image.min + f.image.max;
             if wide { sum.x } else { sum.y }
         };
         let half = part.len() / 2;
         part.select_nth_unstable_by(half, |a, b| middle(a).total_cmp(&middle(b)));
-        let (left, right) = part.split_at_mut(half);
-        self.grow(faces, left, start);
-        let second = self.nodes.len() as u32;
-        if let Some(n) = self.nodes.get_mut(at) {
+        let apart = (half >= Self::LARGE).then(|| {
+            let grown = |part: &mut [Leaf], start| {
+                let mut nodes = Vec::with_capacity(part.len() / 2);
+                Self::grow(&mut nodes, part, start);
+                nodes
+            };
+            let (left, right) = part.split_at_mut(half);
+            both(|| grown(left, start), || grown(right, start + half))
+        });
+        let Some((left, right)) = apart else {
+            let (left, right) = part.split_at_mut(half);
+            Self::grow(nodes, left, start);
+            let second = nodes.len() as u32;
+            if let Some(n) = nodes.get_mut(at) {
+                n.first = second;
+            }
+            Self::grow(nodes, right, start + half);
+            return;
+        };
+        // Laid flat as if one had been grown after the other.
+        let mut put = |grown: Vec<Node>| {
+            let from = nodes.len() as u32;
+            nodes.extend(grown.into_iter().map(|n| Node {
+                first: if n.count == 0 { n.first + from } else { n.first },
+                ..n
+            }));
+            from
+        };
+        put(left);
+        let second = put(right);
+        if let Some(n) = nodes.get_mut(at) {
             n.first = second;
         }
-        self.grow(faces, right, start + half);
     }
 
-    /// Calls `each` with the faces whose image may meet `image`, nearer than `farthest`, until it
+    /// Calls `each` with the faces whose image may meet `trail`, nearer than `farthest`, until it
     /// answers that one is enough.
-    fn search(&self, image: &Rect2, farthest: f64, mut each: impl FnMut(usize) -> bool) {
-        let mut todo = vec![0];
-        while let Some(at) = todo.pop() {
-            let Some(n) = self.nodes.get(at) else { continue };
-            if n.nearest >= farthest || !n.image.overlaps(image) {
+    fn search(&self, trail: &Trail, farthest: f64, mut each: impl FnMut(usize) -> bool) {
+        // Halved each time, a tree of 2³² faces is not this deep.
+        let mut todo = [0u32; 64];
+        let mut left = 1;
+        while left > 0 {
+            left -= 1;
+            let Some(n) = todo.get(left).and_then(|at| self.nodes.get(*at as usize)) else {
+                continue;
+            };
+            if n.nearest >= farthest || !trail.meets(&n.image) {
                 continue;
             }
             if n.count == 0 {
-                todo.extend([at + 1, n.first as usize]);
+                // The first child is where its parent was in the list, the second above it.
+                if let Some([one, two]) = todo.get_mut(left..left + 2) {
+                    (*one, *two) = (*one + 1, n.first);
+                    left += 2;
+                }
                 continue;
             }
             let part = n.first as usize..(n.first + n.count) as usize;
-            for i in self.order.get(part).unwrap_or_default() {
-                if each(*i as usize) {
+            for f in self.order.get(part).unwrap_or_default() {
+                if f.nearest < farthest && trail.meets(&f.image) && each(f.face as usize) {
                     return;
                 }
             }
@@ -306,20 +382,13 @@ impl<S: Source> Faces<S> {
         let ends = range.map(|t| a.lerp(b, t));
         let farthest = ends.map(|p| self.source.depth(p));
         let farthest = farthest[0].max(farthest[1]);
-        let Some(image) = image_of(ends.into_iter().filter_map(|p| self.source.image(p))) else {
+        let Some(trail) = Trail::new(ends.map(|p| self.source.image(p))) else {
             return;
         };
-        let image = image.grown(1e-6);
         let origin = self.source.origin();
         let (da, db) = (a - origin, b - origin);
-        self.index.search(&image, farthest, |i| {
-            let Some(f) = self
-                .faces
-                .get(i)
-                .filter(|f| f.nearest < farthest && f.image.overlaps(&image))
-            else {
-                return false;
-            };
+        self.index.search(&trail, farthest, |i| {
+            let Some(f) = self.faces.get(i) else { return false };
             let depth = f.distance + LENGTH_TOLERANCE;
             let start = clip_linear(range, f.beyond.dot(da) - depth, f.beyond.dot(db) - depth);
             out.extend(start.and_then(|start| {
@@ -334,8 +403,8 @@ impl<S: Source> Faces<S> {
 
     /// Calls `each` with the faces that may be in line with the source and the segment.
     fn along(&self, a: Point3, b: Point3, each: &mut impl FnMut(usize)) {
-        if let Some(image) = image_of([a, b].into_iter().filter_map(|p| self.source.image(p))) {
-            self.index.search(&image.grown(1e-6), f64::INFINITY, |i| {
+        if let Some(trail) = Trail::new([a, b].map(|p| self.source.image(p))) {
+            self.index.search(&trail, f64::INFINITY, |i| {
                 each(i);
                 false
             });
@@ -344,12 +413,12 @@ impl<S: Source> Faces<S> {
 
     /// Whether a face hides a point.
     fn hides(&self, p: Point3) -> bool {
-        let Some(image) = self.source.image(p) else {
+        let Some(trail) = Trail::new([self.source.image(p), None]) else {
             return true;
         };
         let d = p - self.source.origin();
         let mut hidden = false;
-        self.index.search(&image_at(image), self.source.depth(p), |i| {
+        self.index.search(&trail, self.source.depth(p), |i| {
             hidden |= self.faces.get(i).is_some_and(|f| {
                 f.beyond.dot(d) >= f.distance + LENGTH_TOLERANCE
                     && f.sides
@@ -366,7 +435,7 @@ impl<S: Source> Faces<S> {
     fn covers(&self, corners: &[Point3]) -> bool {
         /// How far inside the border of the face the figure must be, metres.
         const INSIDE: f64 = 1e-6;
-        let Some(first) = corners.first().and_then(|p| self.source.image(*p)) else {
+        let Some(trail) = Trail::new([corners.first().and_then(|p| self.source.image(*p)), None]) else {
             return false;
         };
         if corners.iter().any(|p| self.source.front(*p) < 0.0) {
@@ -375,7 +444,7 @@ impl<S: Source> Faces<S> {
         let origin = self.source.origin();
         let farthest = self.source.depth(corners[0]);
         let mut covered = false;
-        self.index.search(&image_at(first), farthest, |i| {
+        self.index.search(&trail, farthest, |i| {
             covered = self.faces.get(i).is_some_and(|f| {
                 corners.iter().all(|p| {
                     let d = *p - origin;
@@ -400,10 +469,6 @@ impl<S: Source> Faces<S> {
         let faces = self.faces.into_iter().zip(kept);
         Self::new(self.source, faces.filter_map(|(f, k)| k.then_some(f)).collect())
     }
-}
-
-fn image_at(p: Point2) -> Rect2 {
-    Rect2 { min: p, max: p }.grown(1e-6)
 }
 
 /// Cuts a segment of the given length into spans, from the parts of `range` that are hidden.
@@ -454,14 +519,17 @@ impl Occluders {
     /// Only the faces that can hide something in the frame.
     fn in_frame(projector: &Projector, scene: &Scene, frame: &Frame) -> Self {
         let window = projector.window().grown(1e-3);
-        let (faces, corners): (Vec<_>, Vec<_>) = scene
+        let shown: Vec<[Point3; 3]> = scene
             .visible()
             .filter(|(_, o)| frame.may_show(o))
             .flat_map(|(_, o)| o.mesh.faces())
             .chain(scene.shown_caps())
-            .filter_map(|t| Some((Faces::occluder(projector, t)?, t)))
-            .filter(|(f, _)| f.image.overlaps(&window))
-            .unzip();
+            .collect();
+        let found = gather(&shown, |t, out| {
+            let f = Faces::occluder(projector, *t);
+            out.extend(f.filter(|f| f.image.overlaps(&window)).map(|f| (f, *t)));
+        });
+        let (faces, corners): (Vec<_>, Vec<_>) = found.into_iter().unzip();
         Self(Faces::new(*projector, faces).thinned(|i| corners.get(i).copied()))
     }
 
@@ -590,13 +658,13 @@ impl Sight {
                     .map(move |e| (object, o.category.is_structure(), e))
             })
             .collect();
-        let drawn = spread(&edges, |(object, structure, e)| {
+        let mut all = gather(&edges, |(object, structure, e), out| {
             let (outline, crease) = (e.is_outline(eye), e.is_crease());
             if !outline && !crease {
-                return Vec::new();
+                return;
             }
             let Some([t0, t1]) = self.frame.keep(e.a, e.b) else {
-                return Vec::new();
+                return;
             };
             let (a, b) = (e.a.lerp(e.b, t0), e.a.lerp(e.b, t1));
             let role = if outline || *structure {
@@ -604,20 +672,16 @@ impl Sight {
             } else {
                 EdgeRole::Secondary
             };
-            let spans = self.occluders.split(a, b).into_iter();
-            spans
-                .map(|s| DrawnEdge {
-                    a: a.lerp(b, s.range[0]),
-                    b: a.lerp(b, s.range[1]),
-                    object: *object,
-                    role,
-                    visible: s.visible,
-                    crease,
-                    whole: [t0 == 0.0 && s.range[0] == 0.0, t1 == 1.0 && s.range[1] == 1.0],
-                })
-                .collect()
+            out.extend(self.occluders.split(a, b).into_iter().map(|s| DrawnEdge {
+                a: a.lerp(b, s.range[0]),
+                b: a.lerp(b, s.range[1]),
+                object: *object,
+                role,
+                visible: s.visible,
+                crease,
+                whole: [t0 == 0.0 && s.range[0] == 0.0, t1 == 1.0 && s.range[1] == 1.0],
+            }));
         });
-        let mut all: Vec<DrawnEdge> = drawn.into_iter().flatten().collect();
         all.extend(self.seams(scene));
         all
     }
@@ -629,25 +693,21 @@ impl Sight {
             .iter()
             .flat_map(|(object, run)| run.windows(2).map(|w| (*object, [w[0], w[1]])))
             .collect();
-        let drawn = spread(&steps, |(object, [from, to])| {
+        gather(&steps, |(object, [from, to]), out| {
             let Some([t0, t1]) = self.frame.keep(*from, *to) else {
-                return Vec::new();
+                return;
             };
             let (a, b) = (from.lerp(*to, t0), from.lerp(*to, t1));
-            let spans = self.occluders.split(a, b).into_iter();
-            spans
-                .map(|s| DrawnEdge {
-                    a: a.lerp(b, s.range[0]),
-                    b: a.lerp(b, s.range[1]),
-                    object: *object,
-                    role: EdgeRole::Primary,
-                    visible: s.visible,
-                    crease: true,
-                    whole: [t0 == 0.0 && s.range[0] == 0.0, t1 == 1.0 && s.range[1] == 1.0],
-                })
-                .collect::<Vec<_>>()
-        });
-        drawn.into_iter().flatten().collect()
+            out.extend(self.occluders.split(a, b).into_iter().map(|s| DrawnEdge {
+                a: a.lerp(b, s.range[0]),
+                b: a.lerp(b, s.range[1]),
+                object: *object,
+                role: EdgeRole::Primary,
+                visible: s.visible,
+                crease: true,
+                whole: [t0 == 0.0 && s.range[0] == 0.0, t1 == 1.0 && s.range[1] == 1.0],
+            }));
+        })
     }
 }
 
