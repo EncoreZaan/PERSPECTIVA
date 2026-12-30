@@ -1,0 +1,19 @@
+[package]
+name = "perspectiva-programs"
+description = "BIMCraft and SketchCraft as they are open on this computer: what they show, and what is put back in them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+perspectiva-construction.workspace = true
+perspectiva-export.workspace = true
+perspectiva-geometry.workspace = true
+perspectiva-import.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

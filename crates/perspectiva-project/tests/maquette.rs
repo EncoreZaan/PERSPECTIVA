@@ -123,8 +123,8 @@ fn a_newer_state_of_the_model_keeps_the_views() {
 #[test]
 fn a_bimcraft_project_gives_the_same_house() {
     match convert(PROJECT, "bimc") {
-        Ok(glb) => {
-            let d = Document::from_maquette("Maison", Maquette::from_glb(&glb).unwrap());
+        Ok(read) => {
+            let d = Document::from_maquette("Maison", Maquette::from_glb(&read.glb).unwrap());
             assert_eq!(d.world().rooms(0.0, d.yaw()).len(), ROOMS.len());
             assert_eq!(d.observer, house().observer);
         }

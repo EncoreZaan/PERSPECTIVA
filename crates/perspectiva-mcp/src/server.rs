@@ -4,8 +4,9 @@ use perspectiva_construction::{Layer, LineStyle, Note, Palette, Retouch, Retouch
 use perspectiva_export::Format;
 use perspectiva_geometry::{Point2, Point3, Vector3};
 use perspectiva_project::{
-    Adjustment, Annotation, Document, Item, Opening, ProjectError, SCHEMA, Session, SharedSession, Stamp,
-    Template, View, ViewRequest, file_name, lock, read_model, recent_models, remember_link, remembered_link,
+    Adjustment, Annotation, Document, Folders, Item, Opening, Origin, Program, ProjectError, Reading, SCHEMA,
+    Session, SharedSession, Template, View, ViewRequest, file_name, lock, open_models, read_model, read_open,
+    recent_models, remember_link, remembered_link, send_camera, send_sheet,
 };
 use perspectiva_projection::{Projector, VanishingPoint};
 use perspectiva_scene::Object;
@@ -50,6 +51,8 @@ direction of the building's walls. An observer's eye is 1.60 m above the floor u
 The 45° of a two-point view is its heading, not its field of view. \
 With a model made elsewhere (BIMCraft, SketchUp, SketchCraft, OBJ, GLB): recent_models finds it, import_model opens \
 it, frames its main room at once and then follows its file: what is saved there changes here; \
+open_live opens what is open in BIMCraft or SketchCraft and follows it without saving, its cameras as views; \
+send_to_sheet draws views on that model's sheets, send_camera places cameras in it; \
 survey_model lists storeys and rooms; frame_room or place_camera (where one stands, then what one looks at, as \
 the camera of a building modeller) add views, orient_view turns them square or at 45° to the walls. \
 With a room made here: new_project, set_volume, add_openings, add_objects, compose_view, render_drawing to look at the \
@@ -194,6 +197,31 @@ impl Server {
         answer(changed.map_err(Failure::from).and_then(|d| reply(&d)))
     }
 
+    /// Does something with views in another program, away from the clients' own thread.
+    async fn send(
+        &self,
+        views: Vec<String>,
+        each: fn(&SharedSession, &str) -> Result<Value, ProjectError>,
+    ) -> Outcome {
+        let session = self.session.clone();
+        let sent = tokio::task::spawn_blocking(move || {
+            let views = if views.is_empty() {
+                vec![lock(&session).document().view.clone()]
+            } else {
+                views
+            };
+            views
+                .iter()
+                .map(|v| each(&session, v))
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .await;
+        answer(
+            sent.map_err(Failure::from)
+                .and_then(|r| Ok(json!({ "sent": r? }))),
+        )
+    }
+
     fn step(&self, go: fn(&mut Session) -> bool, nothing: &str) -> Outcome {
         let mut session = lock(&self.session);
         if !go(&mut session) {
@@ -228,7 +256,10 @@ fn views(d: &Document) -> Value {
     let list: Vec<Value> = d
         .views
         .iter()
-        .map(|v| json!({ "id": v.id, "name": v.name, "drawn": v.id == d.view }))
+        .map(|v| {
+            let from = v.camera.as_ref().map(|c| c.program.name());
+            json!({ "id": v.id, "name": v.name, "drawn": v.id == d.view, "camera_of": from })
+        })
         .collect();
     json!({ "views": list })
 }
@@ -299,10 +330,15 @@ fn link(session: &Session) -> Value {
     match session.link() {
         None => json!({ "file": null }),
         Some(l) => json!({
-            "file": l.path,
+            "file": l.origin.path,
+            "name": l.name(),
             "followed": l.follow,
+            // Changes show here without being saved there.
+            "open_in": l.origin.live.map(Program::name),
             "times_renewed": l.renewed,
             "problem": l.problem.as_ref().map(ToString::to_string),
+            "cameras_not_drawable": l.apart,
+            "drawn_on_sheets": l.placed,
         }),
     }
 }
@@ -357,7 +393,7 @@ impl Server {
             session.replace(next, None)?;
             session.unlink();
             if let Some(model) = remembered_link(&path) {
-                session.link_to(model, None);
+                session.link_to(Origin::unread(model));
             }
             Ok(summary(session.document()))
         };
@@ -379,7 +415,7 @@ impl Server {
                 d.to_bytes()?
             };
             write_file(&path, &bytes, p.overwrite)?;
-            let model = lock(&self.session).link().map(|l| l.path.clone());
+            let model = lock(&self.session).link().and_then(|l| l.origin.path.clone());
             remember_link(&path, model.as_deref())?;
             Ok(json!({ "saved": path }))
         };
@@ -401,9 +437,14 @@ impl Server {
     // ---- Imported model
 
     #[tool(annotations(read_only_hint = true, open_world_hint = false))]
-    /// The models opened lately in BIMCraft and SketchCraft on this computer, the last changed first,
-    /// with the paths import_model takes.
+    /// The models open now in BIMCraft and SketchCraft on this computer, for open_live, and those opened
+    /// lately, the last changed first, with the paths import_model takes.
     async fn recent_models(&self) -> Outcome {
+        let open = tokio::task::spawn_blocking(open_models).await.unwrap_or_default();
+        let open: Vec<Value> = open
+            .into_iter()
+            .map(|o| json!({ "program": o.program, "name": o.name, "path": o.path }))
+            .collect();
         let list: Vec<Value> = recent_models()
             .into_iter()
             .map(|r| {
@@ -411,7 +452,7 @@ impl Server {
                 json!({ "program": r.program, "path": r.path, "changed_minutes_ago": ago })
             })
             .collect();
-        answer(Ok(json!({ "models": list })))
+        answer(Ok(json!({ "open_now": open, "models": list })))
     }
 
     #[tool(annotations(destructive_hint = false, open_world_hint = false))]
@@ -429,20 +470,20 @@ impl Server {
         let given = p.path.clone();
         let read = tokio::task::spawn_blocking(move || {
             let path = checked_path(&given, &MODEL_EXTENSIONS)?;
-            let stamp = Stamp::of(&path);
+            let origin = Origin::file(path.clone());
             let model = read_model(&path, adjustment)?;
-            Ok::<_, Failure>((path, stamp, model))
+            Ok::<_, Failure>((path, origin, model))
         })
         .await;
         let put = || {
-            let (path, stamp, maquette) = read??;
+            let (path, origin, reading) = read??;
             let mut session = lock(&self.session);
             session.edit(|d| {
                 if !p.keep_views {
                     let name = path.file_stem().unwrap_or_default().to_string_lossy();
-                    *d = Document::from_maquette(&name, maquette);
+                    *d = Document::from_reading(&name, reading);
                 } else if d.maquette.is_some() {
-                    d.update_maquette(maquette);
+                    d.update_from(reading);
                 } else {
                     return Err(ProjectError::Invalid(
                         "there is no imported model to renew: leave keep_views out".into(),
@@ -450,7 +491,7 @@ impl Server {
                 }
                 Ok(())
             })?;
-            session.link_to(path, stamp);
+            session.link_to(origin);
             session.follow_link(p.follow.unwrap_or(true));
             Ok(summary(session.document()))
         };
@@ -458,10 +499,10 @@ impl Server {
     }
 
     #[tool(annotations(destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
-    /// The file the model comes from: whether it is followed, and to read it again now. Without any
-    /// field, only tells.
+    /// Where the model comes from: the file, the program that has it open if its changes show without
+    /// being saved, whether it is followed, and to read it again now. Without any field, only tells.
     async fn follow_model(&self, Parameters(p): Parameters<FollowModel>) -> Outcome {
-        let (path, adjustment) = {
+        let (from, adjustment) = {
             let mut session = lock(&self.session);
             if let Some(f) = p.follow {
                 session.follow_link(f);
@@ -472,20 +513,96 @@ impl Server {
             let Some(l) = session.link() else {
                 return answer(fail("no file is linked to the model: import_model links one"));
             };
-            (l.path.clone(), session.document().adjustment)
+            (l.origin.clone(), session.document().adjustment)
         };
-        let from = path.clone();
-        let read =
-            tokio::task::spawn_blocking(move || (Stamp::of(&from), read_model(&from, adjustment))).await;
+        let asked = from.clone();
+        let read = tokio::task::spawn_blocking(move || match (&asked.live, &asked.path) {
+            (Some(program), _) => read_open(*program, adjustment).map(|(o, r)| (o, Ok(r))),
+            (None, Some(path)) => Ok((Origin::file(path.clone()), read_model(path, adjustment))),
+            (None, None) => Err(ProjectError::NotOpen(asked.name.clone())),
+        })
+        .await;
         let renew = || {
-            let (stamp, read) = read?;
+            let (origin, read) = read??;
+            // Another project may have been opened there meanwhile.
+            if origin.path != from.path {
+                return Err(ProjectError::NotOpen(from.name.clone()).into());
+            }
             let mut session = lock(&self.session);
-            if session.link().is_some_and(|l| l.path == path) {
-                session.renew(stamp, read);
+            if session.link().is_some_and(|l| l.origin.path == from.path) {
+                session.renew(origin, read);
             }
             Ok(link(&session))
         };
         answer(renew())
+    }
+
+    #[tool(annotations(destructive_hint = false, open_world_hint = false))]
+    /// Open what is open now in BIMCraft or SketchCraft, saved or not, and follow it live: what is
+    /// changed there shows in the drawing by itself. Each camera placed there (BIMCraft's Camera tool,
+    /// SketchCraft's scenes) is a view here and stays in step with it. That model is only read.
+    async fn open_live(&self, Parameters(p): Parameters<OpenLive>) -> Outcome {
+        let read = tokio::task::spawn_blocking(move || read_open(p.program, Adjustment::default())).await;
+        let put = || {
+            let (origin, reading): (Origin, Reading) = read??;
+            let mut session = lock(&self.session);
+            session.edit(|d| {
+                *d = Document::from_reading(origin.title(), reading);
+                Ok(())
+            })?;
+            session.link_to(origin);
+            Ok(summary(session.document()))
+        };
+        answer(put())
+    }
+
+    #[tool(annotations(destructive_hint = false, open_world_hint = false))]
+    /// Draw views on sheets of the BIMCraft or SketchCraft model they come from, which must be open
+    /// there: real lines with their pens and texts, one step to undo there. A view drawn there before is
+    /// replaced where it stands. The kinds of lines shown here are those drawn.
+    async fn send_to_sheet(&self, Parameters(p): Parameters<SendViews>) -> Outcome {
+        self.send(p.views, |session, view| {
+            let placed = send_sheet(session, view)?;
+            Ok(json!({ "view": view, "sheet": placed.sheet, "replaced": placed.renewed }))
+        })
+        .await
+    }
+
+    #[tool(annotations(destructive_hint = false, open_world_hint = false))]
+    /// Place the camera of views in the BIMCraft or SketchCraft model they come from, which must be open
+    /// there, or move the camera a view comes from. A picture reframed without tilting (shift) keeps its
+    /// eye and sight, not its framing: those programs have no such thing.
+    async fn send_camera(&self, Parameters(p): Parameters<SendViews>) -> Outcome {
+        self.send(p.views, |session, view| {
+            let camera = send_camera(session, view)?;
+            Ok(json!({ "view": view, "camera": camera }))
+        })
+        .await
+    }
+
+    #[tool(annotations(destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
+    /// The buttons PERSPECTIVA can add to BIMCraft and SketchCraft of this computer (an extension of
+    /// each: cameras at eye height, drawings asked for from there): tells whether they are there, or
+    /// installs or removes them. The programs show them at their next start.
+    async fn program_buttons(&self, Parameters(p): Parameters<ProgramButtons>) -> Outcome {
+        let work = || {
+            let mut all = Vec::new();
+            for e in Folders::of_this_computer().extensions() {
+                if p.program.is_some_and(|w| w != e.program) {
+                    continue;
+                }
+                match p.action {
+                    ButtonsWanted::Tell => {}
+                    ButtonsWanted::Install => e.install()?,
+                    ButtonsWanted::Remove => e.remove()?,
+                }
+                all.push(json!({
+                    "program": e.program, "folder": e.folder(), "installed": e.installed(), "up_to_date": e.current(),
+                }));
+            }
+            Ok(json!({ "programs": all }))
+        };
+        answer(work())
     }
 
     #[tool(annotations(destructive_hint = false, idempotent_hint = true, open_world_hint = false))]

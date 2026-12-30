@@ -25,7 +25,12 @@ fn hello() -> Value {
 
 impl Client {
     fn start() -> Self {
+        Self::start_with(&[])
+    }
+
+    fn start_with(variables: &[(&str, std::path::PathBuf)]) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_perspectiva-mcp"))
+            .envs(variables.iter().map(|(k, v)| (k, v)))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -95,7 +100,7 @@ fn every_tool_is_described() {
         .as_array()
         .unwrap()
         .clone();
-    assert!(tools.len() >= 54, "{}", tools.len());
+    assert!(tools.len() >= 58, "{}", tools.len());
     for t in &tools {
         assert!(t["description"].as_str().unwrap().len() > 20, "{}", t["name"]);
         assert_eq!(t["inputSchema"]["type"], "object", "{}", t["name"]);
@@ -553,5 +558,48 @@ fn a_model_is_followed_while_its_author_works() {
     );
     assert_eq!(count(&written["written"]), 2);
     assert!(folder.join("vues/views-pdf.pdf").exists() && folder.join("vues/views-png.zip").exists());
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn the_buttons_of_other_programs_are_put_and_taken_away() {
+    let folder = std::env::temp_dir().join(format!("perspectiva-mcp-buttons-{}", std::process::id()));
+    let (plugins, models) = (folder.join("bimcraft/plugins"), folder.join("sketchcraft"));
+    std::fs::create_dir_all(&plugins).unwrap();
+    std::fs::create_dir_all(&models).unwrap();
+    let mut c = Client::start_with(&[
+        ("BIMCRAFT_FAVORITES", folder.join("bimcraft/favorites.json")),
+        ("BIMCRAFT_PLUGINS", plugins.clone()),
+        ("SKETCHCRAFT_DOC", models.join("live.sketchcraft")),
+    ]);
+    let installed = |r: &Value| -> Vec<bool> {
+        let all = r["programs"].as_array().unwrap();
+        all.iter().map(|p| p["installed"].as_bool().unwrap()).collect()
+    };
+    assert_eq!(installed(&c.call("program_buttons", json!({}))), [false, false]);
+    assert_eq!(count(&c.call("recent_models", json!({}))["open_now"]), 0);
+    let r = c.call(
+        "program_buttons",
+        json!({ "action": "install", "program": "bimcraft" }),
+    );
+    assert_eq!(installed(&r), [true]);
+    assert!(plugins.join("perspectiva/perspectiva.wasm").is_file());
+    assert!(!models.join("Plugins").exists());
+    c.call("program_buttons", json!({ "action": "install" }));
+    assert!(models.join("Plugins/perspectiva/main.js").is_file());
+    assert_eq!(installed(&c.call("program_buttons", json!({}))), [true, true]);
+    let r = c.call("program_buttons", json!({ "action": "remove" }));
+    assert_eq!(installed(&r), [false, false]);
+    assert!(!plugins.join("perspectiva").exists() && !models.join("Plugins/perspectiva").exists());
+
+    // Nothing is open there: said, and the project is left as it was.
+    let before = c.call("get_project", json!({}));
+    for tool in ["send_to_sheet", "send_camera"] {
+        assert!(!c.refusal(tool, json!({})).is_empty());
+    }
+    for program in ["bimcraft", "sketchcraft"] {
+        assert!(c.refusal("open_live", json!({ "program": program })).len() > 20);
+    }
+    assert_eq!(c.call("get_project", json!({})), before);
     std::fs::remove_dir_all(&folder).unwrap();
 }

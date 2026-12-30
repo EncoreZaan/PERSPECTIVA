@@ -1,6 +1,8 @@
-//! The file a model comes from, followed while its author goes on working on it.
+//! Where a model comes from, followed while its author goes on working on it: a file, or the project
+//! open in the program it is made with. See `docs/LINKS.md`.
 
 use crate::{Maquette, ProjectError};
+use perspectiva_import::Program;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -24,103 +26,109 @@ impl Stamp {
     }
 }
 
-/// The file the model came from. It is known to the session and never written in the project.
+/// One state of a model, to tell it from the next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Seen {
+    File(Stamp),
+    /// As its program had it open, saved or not.
+    #[cfg_attr(
+        target_arch = "wasm32",
+        expect(dead_code, reason = "a browser reaches no program")
+    )]
+    Open(u64),
+}
+
+/// Where a model was read, and in which state. Never written in the project.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Origin {
+    /// None for a project open in BIMCraft and never saved.
+    pub path: Option<PathBuf>,
+    /// What people call it.
+    pub name: String,
+    /// The program that has it open, and whose work shows here without being saved.
+    pub live: Option<Program>,
+    /// The state read last; none to read it at once.
+    pub(crate) seen: Option<Seen>,
+}
+
+impl Origin {
+    /// The name without what tells the kind of file, for a project made from it.
+    pub fn title(&self) -> &str {
+        let stem = self.path.as_ref().and(self.name.rsplit_once('.'));
+        stem.map_or(&self.name, |s| s.0)
+    }
+
+    /// Whether the program it comes from can be given cameras and drawings.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn can_receive(&self) -> bool {
+        use perspectiva_import::BIMCRAFT_EXTENSIONS;
+        let extension = self.path.as_ref().and_then(|p| p.extension());
+        let extension = extension.map(|e| e.to_string_lossy().to_lowercase());
+        self.live.is_some() || extension.is_none_or(|e| BIMCRAFT_EXTENSIONS.contains(&&*e))
+    }
+
+    /// A file about to be read. To be made before reading it: what is written meanwhile is then seen
+    /// as new.
+    pub fn file(path: PathBuf) -> Self {
+        Self {
+            seen: Stamp::of(&path).map(Seen::File),
+            ..Self::unread(path)
+        }
+    }
+
+    /// A file to read again as soon as it is followed.
+    pub fn unread(path: PathBuf) -> Self {
+        let name = path.file_name().unwrap_or_default();
+        Self {
+            name: name.to_string_lossy().into_owned(),
+            path: Some(path),
+            live: None,
+            seen: None,
+        }
+    }
+}
+
+/// Where the model came from, and how following it goes.
 #[derive(Debug)]
 pub struct Link {
-    pub path: PathBuf,
-    /// Take each new state of the file as soon as it is saved.
+    pub origin: Origin,
+    /// Take each new state as soon as it is there.
     pub follow: bool,
-    /// Why its last state could not be taken.
+    /// Why the last state could not be taken, or the last drawing asked for not be made.
     pub problem: Option<ProjectError>,
     /// How many times it was taken anew.
     pub renewed: u32,
-    /// The state read last; none to read it at once.
-    pub(crate) seen: Option<Stamp>,
-    /// The models that came from it. When an undo brings back another, the file is not its own.
+    /// Cameras placed there that cannot be drawn.
+    pub apart: Vec<String>,
+    /// Sheets drawn on there because they waited for it, in order.
+    pub placed: Vec<String>,
+    /// The models that came from it. When an undo brings back another, the origin is not its own.
     pub(crate) prints: BTreeSet<u64>,
 }
 
 impl Link {
-    pub(crate) fn new(path: PathBuf, seen: Option<Stamp>, model: &Maquette) -> Self {
+    pub(crate) fn new(origin: Origin, model: &Maquette) -> Self {
         Self {
-            path,
+            origin,
             follow: true,
             problem: None,
             renewed: 0,
-            seen,
+            apart: Vec::new(),
+            placed: Vec::new(),
             prints: BTreeSet::from([model.print()]),
         }
     }
 
-    /// Its name, without its folder.
-    pub fn name(&self) -> String {
-        let name = self.path.file_name().unwrap_or_default();
-        name.to_string_lossy().into_owned()
+    pub fn name(&self) -> &str {
+        &self.origin.name
     }
 }
-
-#[cfg(not(target_arch = "wasm32"))]
-mod watch {
-    use super::Stamp;
-    use crate::{SharedSession, lock, read_model};
-    use std::sync::Arc;
-    use std::time::Duration;
-
-    /// Between two looks at the file.
-    const PERIOD: Duration = Duration::from_millis(500);
-
-    /// Looks once at the file of the session's link, and takes its new state if it has one that has
-    /// not changed since `last`, the look before: a file is not read while it is being written.
-    pub(crate) fn look(session: &SharedSession, last: &mut Option<Stamp>) {
-        let (path, adjustment) = {
-            let session = lock(session);
-            let Some(link) = session.link().filter(|l| l.follow) else {
-                return;
-            };
-            let Some(stamp) = Stamp::of(&link.path) else {
-                return;
-            };
-            let own = session.document().maquette.as_ref();
-            if link.seen == Some(stamp) || !own.is_some_and(|m| link.prints.contains(&m.print())) {
-                return;
-            }
-            if *last != Some(stamp) {
-                *last = Some(stamp);
-                return;
-            }
-            (link.path.clone(), session.document().adjustment)
-        };
-        // Read with the session free: it takes seconds.
-        let read = read_model(&path, adjustment);
-        let mut session = lock(session);
-        let same = session.link().is_some_and(|l| l.path == path && l.follow);
-        if same && session.document().adjustment == adjustment {
-            session.renew(*last, read);
-        }
-    }
-
-    /// Follows the file of the session's link for as long as the session is used: a wall moved in
-    /// BIMCraft moves in the drawing once saved.
-    pub fn follow(session: &SharedSession) {
-        let session = Arc::downgrade(session);
-        std::thread::spawn(move || {
-            let mut last = None;
-            loop {
-                std::thread::sleep(PERIOD);
-                let Some(session) = session.upgrade() else { return };
-                look(&session, &mut last);
-            }
-        });
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub use watch::follow;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    use crate::follow::Watcher;
     use crate::{Adjustment, Document, lock, read_model, share};
 
     fn block(height: f64) -> String {
@@ -136,10 +144,10 @@ mod tests {
     fn a_model_saved_again_is_taken_and_its_views_are_kept() {
         let path = std::env::temp_dir().join(format!("perspectiva-link-{}.obj", std::process::id()));
         std::fs::write(&path, block(2.0)).unwrap();
-        let stamp = Stamp::of(&path);
+        let origin = Origin::file(path.clone());
         let first = read_model(&path, Adjustment::default()).unwrap();
-        let session = share(Document::from_maquette("bloc", first));
-        lock(&session).link_to(path.clone(), stamp);
+        let session = share(Document::from_reading("bloc", first));
+        lock(&session).link_to(origin);
         let top = || {
             let s = lock(&session);
             s.document().maquette.as_ref().unwrap().objects()[0].bounds[1].z
@@ -150,17 +158,17 @@ mod tests {
                 Ok(())
             })
             .unwrap();
-        let mut last = None;
+        let mut watcher = Watcher::apart();
         for _ in 0..3 {
-            watch::look(&session, &mut last);
+            watcher.look(&session);
         }
         assert_eq!((top(), lock(&session).link().unwrap().renewed), (2.0, 0));
 
         // Seen once, it may still be being written; seen twice the same, it is read.
         std::fs::write(&path, block(3.25)).unwrap();
-        watch::look(&session, &mut last);
+        watcher.look(&session);
         assert_eq!(top(), 2.0);
-        watch::look(&session, &mut last);
+        watcher.look(&session);
         assert_eq!(top(), 3.25);
         assert_eq!(lock(&session).link().unwrap().renewed, 1);
         assert_eq!(lock(&session).document().views.len(), 2);
@@ -168,7 +176,7 @@ mod tests {
         // A file broken meanwhile leaves the model as it was, and says why.
         std::fs::write(&path, "o nothing\n").unwrap();
         for _ in 0..2 {
-            watch::look(&session, &mut last);
+            watcher.look(&session);
         }
         assert_eq!(top(), 3.25);
         assert!(lock(&session).link().unwrap().problem.is_some());
@@ -178,7 +186,7 @@ mod tests {
         assert_eq!(top(), 2.0);
         std::fs::write(&path, block(5.5)).unwrap();
         for _ in 0..2 {
-            watch::look(&session, &mut last);
+            watcher.look(&session);
         }
         assert_eq!(top(), 5.5);
         lock(&session)
@@ -186,7 +194,7 @@ mod tests {
             .unwrap();
         std::fs::write(&path, block(6.75)).unwrap();
         for _ in 0..3 {
-            watch::look(&session, &mut last);
+            watcher.look(&session);
         }
         assert!(lock(&session).document().maquette.is_none());
         std::fs::remove_file(path).unwrap();

@@ -1,8 +1,8 @@
 //! SketchCraft models: JSON, in metres, Z up, whatever unit the program shows.
 
-use crate::ImportError;
 use crate::category::is_glass;
 use crate::parts::{Node, Tree};
+use crate::{Camera, ImportError, Program, Sight};
 use perspectiva_geometry::{DAffine3, DMat4, Point3};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -90,6 +90,39 @@ struct Instance {
     hidden: bool,
     #[serde(default)]
     parent: Option<u64>,
+}
+
+/// The scenes of a model that are cameras: photographs matched to it are left out, as their picture
+/// is not one that can be drawn over.
+pub fn cameras(bytes: &[u8]) -> Result<Vec<Camera>, ImportError> {
+    #[derive(Deserialize)]
+    struct Scenes {
+        #[serde(default)]
+        views: Vec<Scene>,
+    }
+    #[derive(Deserialize)]
+    struct Scene {
+        name: String,
+        eye: [f64; 3],
+        target: [f64; 3],
+        fov: f64,
+        #[serde(default)]
+        photo: Option<serde::de::IgnoredAny>,
+    }
+    let scenes = serde_json::from_slice::<Scenes>(bytes)?.views;
+    let one = |s: Scene| Camera {
+        program: Program::Sketchcraft,
+        id: s.name.clone(),
+        name: s.name,
+        eye: s.eye,
+        target: s.target,
+        sight: Sight::Upright(s.fov),
+    };
+    Ok(scenes
+        .into_iter()
+        .filter(|s| s.photo.is_none())
+        .map(one)
+        .collect())
 }
 
 pub fn read(bytes: &[u8]) -> Result<Tree, ImportError> {

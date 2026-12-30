@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "apps/*", "vendor/*"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.95"
 publish = false
@@ -17,6 +17,7 @@ perspectiva-visibility = { path = "crates/perspectiva-visibility" }
 perspectiva-construction = { path = "crates/perspectiva-construction" }
 perspectiva-export = { path = "crates/perspectiva-export" }
 perspectiva-import = { path = "crates/perspectiva-import" }
+perspectiva-programs = { path = "crates/perspectiva-programs" }
 perspectiva-project = { path = "crates/perspectiva-project" }
 perspectiva-mcp = { path = "crates/perspectiva-mcp" }
 perspectiva-platform = { path = "crates/perspectiva-platform" }

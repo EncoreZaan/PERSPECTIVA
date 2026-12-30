@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Version of the project format.
-pub const SCHEMA: u32 = 3;
+pub const SCHEMA: u32 = 4;
 
 /// Most views a project keeps.
 const MAX_VIEWS: usize = 500;
@@ -147,6 +147,9 @@ pub struct SavedView {
     pub id: String,
     pub name: String,
     pub observer: Observer,
+    /// The camera of BIMCraft or SketchCraft it comes from, as it was seen there last.
+    #[serde(default)]
+    pub camera: Option<perspectiva_import::Camera>,
 }
 
 /// Kinds of view that can be composed automatically.
@@ -232,6 +235,9 @@ pub struct Document {
     /// Identifier of the view being drawn.
     #[serde(default)]
     pub view: String,
+    /// Cameras of the program the model comes from whose view was taken away: they do not come back.
+    #[serde(default)]
+    pub left_out: BTreeSet<String>,
     /// Identifiers of the objects not shown.
     #[serde(default)]
     pub hidden: BTreeSet<String>,
@@ -325,6 +331,7 @@ impl Document {
             adjustment: Adjustment::default(),
             views: Vec::new(),
             view: String::new(),
+            left_out: BTreeSet::new(),
             observer: Observer {
                 x: 0.0,
                 y: 0.0,
@@ -423,6 +430,7 @@ impl Document {
         self.maquette = new.maquette;
         (self.imported, self.adjustment) = (true, adjustment);
         (self.observer, self.views, self.view) = (new.observer, new.views, new.view);
+        self.left_out.clear();
         self.circles.clear();
         self.dimensions.clear();
         self.notes.clear();
@@ -455,6 +463,7 @@ impl Document {
             id: id.clone(),
             name,
             observer: self.observer,
+            camera: None,
         });
         self.view.clone_from(&id);
         id
@@ -579,7 +588,8 @@ impl Document {
         if self.views.len() == 1 {
             return invalid("a project keeps at least one view");
         }
-        self.views.remove(i);
+        let gone = self.views.remove(i);
+        self.left_out.extend(gone.camera.map(|c| c.id));
         self.circles.retain(|c| c.view != id);
         self.dimensions.retain(|c| c.view != id);
         self.notes.retain(|c| c.view != id);
@@ -773,6 +783,8 @@ impl Document {
                 return invalid(format!("the view identifier `{}` is empty or used twice", v.id));
             }
             Self::check_observer(&v.observer)?;
+            let mut camera = v.camera.iter().flat_map(|c| c.eye.into_iter().chain(c.target));
+            camera.try_for_each(|v| within("a camera", v, -1e6, 1e6))?;
         }
         Self::check_observer(&self.observer)?;
         within("the grid spacing", self.grid, 0.01, 100.0)?;
@@ -849,7 +861,7 @@ impl Document {
         Ok(())
     }
 
-    fn check_observer(o: &Observer) -> Result<(), ProjectError> {
+    pub(crate) fn check_observer(o: &Observer) -> Result<(), ProjectError> {
         within(
             "the eye height",
             o.eye_height,
@@ -1334,7 +1346,8 @@ impl Document {
         }
         let mut d: Self = serde_json::from_str(text)?;
         // Format 1 had a single view, kept in `observer` alone; format 2 had no light, no
-        // annotations and no opacities, whose absence means none and full.
+        // annotations and no opacities, whose absence means none and full; format 3 had no view that
+        // came from the camera of another program.
         d.schema = SCHEMA;
         d.maquette = maquette;
         d.keep_view();

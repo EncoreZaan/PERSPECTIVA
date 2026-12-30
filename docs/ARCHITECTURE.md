@@ -8,6 +8,7 @@ graph TD
   scene --> visibility --> construction --> export
   export --> project
   scene --> import --> project
+  programs --> project
   project --> platform
   scene --> project
   project --> mcp
@@ -27,11 +28,12 @@ graph TD
 | `camera` | Observateur, objectif, composition des vues | Projeter |
 | `projection` | Projection, points de fuite, horizon | Dessiner |
 | `scene` | Objets maillés, arêtes, sélection, coupes, plan, étages et pièces | Choisir un point de vue |
-| `import` | SketchUp, OBJ, SketchCraft et GLB vers objets ; lancer BIMCraft pour ses projets | Projeter, choisir une vue |
+| `import` | SketchUp, OBJ, SketchCraft et GLB vers objets, caméras des projets ; lancer BIMCraft pour les siens | Projeter, choisir une vue |
 | `visibility` | Parties cachées, vues de l'œil ou de la lumière, et rôle des arêtes | Choisir des couleurs |
 | `construction` | Le `Drawing` : lignes et repères par calque, ombres, cotes, retouches ([détail](CONSTRUCTION.md)) | Mettre en page |
 | `export` | Feuille, SVG, PDF, DXF, PNG | Recalculer la perspective |
-| `project` | Document, session annulable, bilan, étapes à la main, suivi du fichier de la maquette | Afficher |
+| `programs` | Parler aux fenêtres de BIMCraft et SketchCraft, y poser dessins et caméras, installer leurs boutons ([détail](LINKS.md)) | Calculer un dessin |
+| `project` | Document, session annulable, bilan, étapes à la main, suivi de la maquette, caméras devenues vues | Afficher |
 | `mcp` | Outils pour les IA | Calculer quoi que ce soit |
 | `renderer` | Triangles et lignes vers la carte graphique | Calculer de l'architecture |
 | `platform` | Ouvrir, convertir et enregistrer, bureau et web | — |
@@ -51,6 +53,8 @@ graph TD
 - **MCP tôt** : demandé en cours de route, d'où `project`, `export` et `mcp` dès la première version.
 
 - **BIMCraft hors du projet** : son moteur (590 000 lignes) prend 15 minutes à compiler. Le bureau appelle le programme installé ; le web charge un convertisseur compilé à part, dans `converters/`, qui a son propre espace de travail. Aucune caisse de l'application n'en dépend.
+
+- **Des extensions, pas de copie modifiée** de BIMCraft ni de SketchCraft : elles passent par ce que ces logiciels offrent à tous, et survivent à leurs mises à jour. Voir [LINKS](LINKS.md).
 
 ## Écarts avec la structure prévue
 

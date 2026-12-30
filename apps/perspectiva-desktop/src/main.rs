@@ -1,16 +1,17 @@
 //! PERSPECTIVA on Windows, macOS and Linux.
 //!
 //! `perspectiva-desktop [file] [--mcp [port]]`: opens a model or a project, and lets the AI clients of
-//! this computer work in the window.
+//! this computer work in the window. `perspectiva-desktop --extensions install|remove`: adds our
+//! buttons to BIMCraft and SketchCraft, or takes them away, without a window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use perspectiva_project::{Document, SharedSession, Template, follow, share};
+use perspectiva_project::{Document, Folders, SharedSession, Template, follow, share};
 use std::error::Error;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::mpsc::channel;
 
-const PORT: u16 = 7878;
+const PORT: u16 = 7979;
 
 /// Starts the MCP server on a thread of its own and waits until it listens.
 fn start_mcp(session: SharedSession, port: u16) -> Result<SocketAddr, String> {
@@ -51,10 +52,29 @@ fn main() -> Result<(), Box<dyn Error>> {
                 // The window still opens, and says so.
                 Err(e) => e,
             });
+        } else if arg == "--extensions" {
+            let all = Folders::of_this_computer().extensions();
+            return match args.next().as_deref().and_then(|a| a.to_str()) {
+                Some("install") => Ok(all.iter().try_for_each(|e| e.install())?),
+                Some("remove") => Ok(all.iter().try_for_each(|e| e.remove())?),
+                _ => Err("--extensions takes install or remove".into()),
+            };
         } else if arg.to_string_lossy().starts_with("--") {
             return Err(format!("unknown option {}; try [file] [--mcp [port]]", arg.display()).into());
         } else {
             file = Some(PathBuf::from(arg));
+        }
+    }
+    // Those a former version installed follow this one.
+    for e in Folders::of_this_computer().extensions() {
+        if e.installed()
+            && !e.current()
+            && let Err(why) = e.install()
+        {
+            tracing::warn!(
+                "the buttons in {} are those of a former version: {why}",
+                e.program.name()
+            );
         }
     }
     let options = eframe::NativeOptions {

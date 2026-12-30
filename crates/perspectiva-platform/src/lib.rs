@@ -12,7 +12,9 @@ use desktop as host;
 #[cfg(target_arch = "wasm32")]
 use web as host;
 
-use perspectiva_project::{Adjustment, BIMCRAFT_EXTENSIONS, Maquette, ProjectError, READ_EXTENSIONS, Stamp};
+use perspectiva_project::{
+    Adjustment, BIMCRAFT_EXTENSIONS, Maquette, Origin, ProjectError, READ_EXTENSIONS, Reading,
+};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
@@ -41,10 +43,9 @@ impl File {
 /// A model read, or why it could not be.
 pub struct Model {
     pub name: String,
-    pub path: Option<PathBuf>,
-    /// The state of its file when it was read.
-    pub stamp: Option<Stamp>,
-    pub read: Result<Maquette, ProjectError>,
+    /// Where it was read, on a computer.
+    pub origin: Option<Origin>,
+    pub read: Result<Reading, ProjectError>,
 }
 
 pub enum Event {
@@ -57,6 +58,11 @@ pub enum Event {
     /// A file written: its name, and where it is on a computer.
     Saved(String, Option<PathBuf>),
     Failed(String),
+    /// The models BIMCraft and SketchCraft have open.
+    #[cfg(not(target_arch = "wasm32"))]
+    Open(Vec<perspectiva_project::OpenModel>),
+    /// Something done in one of them: what to say of it, or why it was not.
+    Done(Result<String, ProjectError>),
 }
 
 /// Runs dialogs and holds their outcome until it is read.
@@ -129,15 +135,10 @@ impl Inbox {
         let sender = self.sender.clone();
         run(async move {
             // Taken before reading: what is written meanwhile is then seen as new.
-            let stamp = file.path.as_deref().and_then(Stamp::of);
-            let (name, path) = (file.name.clone(), file.path.clone());
+            let origin = file.path.clone().map(Origin::file);
+            let name = file.name.clone();
             let read = host::read_model(file, adjustment).await;
-            let model = Model {
-                name,
-                path,
-                stamp,
-                read,
-            };
+            let model = Model { name, origin, read };
             let _ = sender.send(Event::Model(Box::new(model)));
             wake();
         });
@@ -149,11 +150,20 @@ impl Inbox {
         run(async move {
             let model = Model {
                 name,
-                path: None,
-                stamp: None,
-                read: Maquette::adjusted(&glb, to),
+                origin: None,
+                read: Maquette::adjusted(&glb, to).map(Reading::from),
             };
             let _ = sender.send(Event::Model(Box::new(model)));
+            wake();
+        });
+    }
+
+    /// Does something with BIMCraft or SketchCraft away from the interface, which waits for neither.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn ask(&self, work: impl FnOnce() -> Event + Send + 'static, wake: impl FnOnce() + Send + 'static) {
+        let sender = self.sender.clone();
+        std::thread::spawn(move || {
+            let _ = sender.send(work());
             wake();
         });
     }

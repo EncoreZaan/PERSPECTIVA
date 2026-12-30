@@ -1,0 +1,31 @@
+# A workspace of its own: a plugin of BIMCraft is a WebAssembly module, and its SDK needs `unsafe` at
+# the border of the sandbox, which PERSPECTIVA's own workspace refuses.
+[workspace]
+members = ["sdk"]
+
+[package]
+name = "perspectiva-bimcraft"
+description = "The buttons PERSPECTIVA adds to BIMCraft"
+version = "0.3.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+bimcraft-plugin-sdk = { path = "sdk" }
+serde_json = "1"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

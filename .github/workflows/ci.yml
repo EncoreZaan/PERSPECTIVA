@@ -40,6 +40,23 @@ jobs:
           path: shots
           retention-days: 14
 
+  extension:
+    name: Extension BIMCraft
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: integrations/bimcraft
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install
+      - run: rustup target add wasm32-unknown-unknown
+      # Only ours: the kit in sdk/ stays as BIMCraft publishes it.
+      - run: cargo fmt -p perspectiva-bimcraft -- --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --release --locked --target wasm32-unknown-unknown
+
   licences:
     name: Licences
     runs-on: ubuntu-latest

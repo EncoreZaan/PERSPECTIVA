@@ -9,7 +9,7 @@ use perspectiva_export::Format;
 use perspectiva_geometry::UprightBox;
 use perspectiva_platform::{Event, File, Inbox, Model};
 use perspectiva_project::{
-    Adjustment, Document, LightSetup, Maquette, ProjectError, Session, SharedSession, Step, Template, View,
+    Adjustment, Document, LightSetup, Origin, ProjectError, Session, SharedSession, Step, Template, View,
     ViewRequest, file_name, lock, tenths,
 };
 use perspectiva_projection::Projector;
@@ -163,7 +163,31 @@ enum Action {
     Adjust(Adjustment),
     Follow(bool),
     #[cfg(not(target_arch = "wasm32"))]
+    Programs(Programs),
+}
+
+/// What is done with BIMCraft and SketchCraft.
+#[cfg(not(target_arch = "wasm32"))]
+enum Programs {
     OpenPath(std::path::PathBuf),
+    /// Opens what one has open, and follows it.
+    OpenLive(perspectiva_project::Program),
+    /// Draws the view on a sheet there.
+    Sheet,
+    /// Puts the camera of the view there.
+    Camera,
+    /// Adds our buttons to one, or takes them away.
+    Buttons(perspectiva_project::Extension, bool),
+}
+
+/// What the menu of BIMCraft and SketchCraft lists, looked for while it is open.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Default)]
+struct Listed {
+    at: Option<web_time::Instant>,
+    recent: Vec<perspectiva_project::Recent>,
+    open: Vec<perspectiva_project::OpenModel>,
+    extensions: Vec<(perspectiva_project::Extension, bool)>,
 }
 
 /// What to do with the model being read.
@@ -208,10 +232,12 @@ pub struct App {
     /// The file followed at the last save, and how many times it was taken anew at the last frame.
     linked: Option<std::path::PathBuf>,
     renewed: u32,
+    /// How many sheets were drawn on because they waited for it, at the last frame.
+    placed: usize,
     /// What the panel of the model asks for.
     adjusting: Option<Adjustment>,
     #[cfg(not(target_arch = "wasm32"))]
-    recent: Option<(web_time::Instant, Vec<perspectiva_project::Recent>)>,
+    listed: Listed,
     steps: Option<(u64, Vec<Step>)>,
     /// Revision kept for the next start.
     kept: u64,
@@ -277,9 +303,10 @@ impl App {
             linked: recalled.clone(),
             recalled,
             renewed: 0,
+            placed: 0,
             adjusting: None,
             #[cfg(not(target_arch = "wasm32"))]
-            recent: None,
+            listed: Listed::default(),
             steps: None,
             kept,
             mcp: None,
@@ -306,7 +333,7 @@ impl App {
             #[cfg(not(target_arch = "wasm32"))]
             if let Some(model) = file.path.and_then(|p| perspectiva_project::remembered_link(&p)) {
                 // Read again at once: it may have changed since.
-                session.link_to(model, None);
+                session.link_to(Origin::unread(model));
             }
             self.show_whole(session.document());
             self.message = Some((format!("{} est ouvert", file.name), false));
@@ -334,20 +361,23 @@ impl App {
         let Some((_, what)) = self.reading.take() else {
             return;
         };
-        let (name, path, stamp) = (model.name, model.path, model.stamp);
-        let put = |m: Maquette, session: &mut Session| {
+        let (name, origin) = (model.name, model.origin);
+        let live = origin.as_ref().and_then(|o| o.live);
+        let put = |r: perspectiva_project::Reading, session: &mut Session| {
             let mut d = session.document().clone();
             match what {
                 Reading::New => {
                     let stem = name.rsplit_once('.').map_or(name.as_str(), |n| n.0);
-                    d = Document::from_maquette(stem, m);
+                    d = Document::from_reading(origin.as_ref().map_or(stem, |o| o.title()), r);
                 }
-                Reading::Renewed => d.update_maquette(m),
-                Reading::Adjusted(a) => d.take_adjusted(m, a),
+                Reading::Renewed => {
+                    d.update_from(r);
+                }
+                Reading::Adjusted(a) => d.take_adjusted(r.maquette, a),
             }
             session.replace(d, None)?;
-            match path {
-                Some(p) => session.link_to(p, stamp),
+            match origin {
+                Some(o) => session.link_to(o),
                 None if what == Reading::New => session.unlink(),
                 None => session.keep_link(),
             }
@@ -358,7 +388,9 @@ impl App {
             self.message = Some((format!("{name} ne s'ouvre pas : {why}"), true));
             return;
         }
-        self.renewed = 0;
+        (self.renewed, self.placed) = (0, 0);
+        let cameras = session.document().views.iter().filter(|v| v.camera.is_some());
+        let cameras = cameras.count();
         let count = session
             .document()
             .maquette
@@ -367,7 +399,17 @@ impl App {
         self.message = Some((
             match what {
                 Reading::New => {
-                    format!("{name} est ouvert : {count} objets. Placez vos caméras sur le plan.")
+                    let open = if live.is_some() {
+                        "ouvert en direct"
+                    } else {
+                        "ouvert"
+                    };
+                    let next = match cameras {
+                        0 => "Placez vos caméras sur le plan.".to_owned(),
+                        1 => "Sa caméra est devenue une vue.".to_owned(),
+                        n => format!("Ses {n} caméras sont devenues des vues."),
+                    };
+                    format!("{name} est {open} : {count} objets. {next}")
                 }
                 Reading::Renewed => format!("Maquette mise à jour ({count} objets)"),
                 Reading::Adjusted(_) => "Maquette remise à sa taille".into(),
@@ -419,7 +461,7 @@ impl App {
                         if session.start_from(d).is_err() {
                             self.message = Some(("Le dernier projet n'a pas pu être rouvert".into(), true));
                         } else if let Some(p) = self.recalled.take().filter(|p| p.is_file()) {
-                            session.link_to(p, None);
+                            session.link_to(Origin::unread(p));
                         }
                     }
                 }
@@ -428,7 +470,7 @@ impl App {
                     self.message = Some((format!("{name} est enregistré"), false));
                     #[cfg(not(target_arch = "wasm32"))]
                     if let Some(p) = path.filter(|_| name.to_lowercase().ends_with(".perspectiva")) {
-                        let model = session.link().map(|l| l.path.as_path());
+                        let model = session.link().and_then(|l| l.origin.path.as_deref());
                         if let Err(e) = perspectiva_project::remember_link(&p, model) {
                             tracing::warn!("the model of {name} is not remembered: {e}");
                         }
@@ -436,17 +478,29 @@ impl App {
                     #[cfg(target_arch = "wasm32")]
                     drop(path);
                 }
+                #[cfg(not(target_arch = "wasm32"))]
+                Event::Open(models) => self.listed.open = models,
+                Event::Done(done) => {
+                    self.message = Some(match done {
+                        Ok(said) => (said, false),
+                        Err(e) => (labels::problem(&e), true),
+                    });
+                }
                 Event::Failed(e) => self.message = Some((format!("L'enregistrement a échoué : {e}"), true)),
             }
         }
-        // Another thread takes what is saved in BIMCraft; here it is only said.
-        let renewed = session.link().map_or(0, |l| l.renewed);
-        if renewed > self.renewed
-            && let Some(l) = session.link()
-        {
-            self.message = Some((format!("{} a changé : le dessin est à jour", l.name()), false));
+        // Another thread takes what is done in BIMCraft and draws on its sheets; here it is only said.
+        let (renewed, placed) = session.link().map_or((0, 0), |l| (l.renewed, l.placed.len()));
+        if let Some(l) = session.link() {
+            if renewed > self.renewed {
+                self.message = Some((format!("{} a changé : le dessin est à jour", l.name()), false));
+            }
+            if placed > self.placed {
+                let sheets = l.placed.get(self.placed..).unwrap_or_default().join(", ");
+                self.message = Some((format!("Dessin posé sur la feuille {sheets}"), false));
+            }
         }
-        self.renewed = renewed;
+        (self.renewed, self.placed) = (renewed, placed);
     }
 
     fn top(&mut self, ui: &mut Ui, d: &mut Document, session: &Session) -> Option<Action> {
@@ -463,8 +517,8 @@ impl App {
                 action = Some(Action::Open);
             }
             #[cfg(not(target_arch = "wasm32"))]
-            if let Some(path) = self.recent(ui) {
-                action = Some(Action::OpenPath(path));
+            if let Some(asked) = self.programs(ui, session) {
+                action = Some(Action::Programs(asked));
             }
             ui.menu_button("Projet", |ui| {
                 for t in Template::ALL {
@@ -487,7 +541,7 @@ impl App {
                     let mut follow = link.follow;
                     if ui
                         .checkbox(&mut follow, format!("Suivre {}", link.name()))
-                        .on_hover_text("Reprend la maquette à chaque enregistrement et garde les vues")
+                        .on_hover_text("Reprend la maquette à chaque changement et garde les vues")
                         .changed()
                     {
                         action = Some(Action::Follow(follow));
@@ -556,35 +610,90 @@ impl App {
         action
     }
 
-    /// The models opened lately in BIMCraft and SketchCraft. The one chosen, if any.
+    /// What BIMCraft and SketchCraft have open or had lately, and what is sent to them.
     #[cfg(not(target_arch = "wasm32"))]
-    fn recent(&mut self, ui: &mut Ui) -> Option<std::path::PathBuf> {
+    fn programs(&mut self, ui: &mut Ui, session: &Session) -> Option<Programs> {
+        use perspectiva_project::{Folders, Program, open_models, recent_models};
         const FRESH: Duration = Duration::from_secs(3);
-        let mut chosen = None;
+        let mut asked = None;
         ui.menu_button("BIMCraft et SketchCraft", |ui| {
-            if self.recent.as_ref().is_none_or(|r| r.0.elapsed() > FRESH) {
-                self.recent = Some((web_time::Instant::now(), perspectiva_project::recent_models()));
+            if self.listed.at.is_none_or(|t| t.elapsed() > FRESH) {
+                self.listed.at = Some(web_time::Instant::now());
+                self.listed.recent = recent_models();
+                let all = Folders::of_this_computer().extensions();
+                self.listed.extensions = all.into_iter().map(|e| (e.clone(), e.installed())).collect();
+                let ctx = ui.ctx().clone();
+                self.inbox
+                    .ask(|| Event::Open(open_models()), move || ctx.request_repaint());
             }
-            let all = self.recent.as_ref().map_or(&[][..], |r| &r.1);
-            if all.is_empty() {
-                ui.weak("Aucune maquette récente");
+            for o in &self.listed.open {
+                let text = match o.program {
+                    Program::Bimcraft => format!("Ouvrir en direct : {}", o.name),
+                    Program::Sketchcraft => "Ouvrir en direct le modèle de SketchCraft".into(),
+                };
+                let button = ui
+                    .button(RichText::new(text).strong())
+                    .on_hover_text("Le dessin suit ce que vous y faites, même sans enregistrer. Les caméras placées là-bas deviennent des vues");
+                if button.clicked() {
+                    asked = Some(Programs::OpenLive(o.program));
+                    ui.close();
+                }
             }
-            for program in ["BIMCraft", "SketchCraft"] {
-                let mut own = all.iter().filter(|r| r.program == program).peekable();
+            if session.link().is_some_and(|l| l.origin.can_receive()) {
+                ui.separator();
+                if ui
+                    .button("Mettre ce dessin sur une feuille")
+                    .on_hover_text("Dans le projet d'où vient la maquette, ouvert dans son logiciel. Un dessin déjà posé est remplacé là où il est")
+                    .clicked()
+                {
+                    asked = Some(Programs::Sheet);
+                    ui.close();
+                }
+                if ui
+                    .button("Y placer la caméra de cette vue")
+                    .on_hover_text("Ou déplacer celle d'où vient la vue")
+                    .clicked()
+                {
+                    asked = Some(Programs::Camera);
+                    ui.close();
+                }
+            }
+            for program in Program::ALL {
+                let mut own = self.listed.recent.iter().filter(|r| r.program == program.name()).peekable();
                 if own.peek().is_some() {
-                    ui.weak(program);
+                    ui.separator();
+                    ui.weak(format!("{}, derniers fichiers", program.name()));
                 }
                 for r in own {
                     let name = r.path.file_name().unwrap_or_default().to_string_lossy();
                     let button = ui.button(name).on_hover_text(r.path.display().to_string());
                     if button.clicked() {
-                        chosen = Some(r.path.clone());
+                        asked = Some(Programs::OpenPath(r.path.clone()));
                         ui.close();
                     }
                 }
             }
+            if self.listed.recent.is_empty() && self.listed.open.is_empty() {
+                ui.weak("Aucune maquette récente");
+            }
+            if !self.listed.extensions.is_empty() {
+                ui.separator();
+            }
+            for (e, installed) in &mut self.listed.extensions {
+                if ui
+                    .checkbox(installed, format!("Boutons PERSPECTIVA dans {}", e.program.name()))
+                    .on_hover_text(format!(
+                        "Une extension de {}, à voir à son prochain démarrage : caméras à hauteur d'œil, dessins demandés de là-bas",
+                        e.program.name()
+                    ))
+                    .changed()
+                {
+                    asked = Some(Programs::Buttons(e.clone(), *installed));
+                    ui.close();
+                }
+            }
         });
-        chosen
+        asked
     }
 
     fn drawing(&mut self, ui: &mut Ui, d: &mut Document) {
@@ -786,11 +895,20 @@ impl App {
                         let why = format!("{} ne se relit pas : {}", l.name(), labels::problem(e));
                         ui.colored_label(ui.visuals().error_fg_color, why)
                     }
-                    None if l.follow => ui
-                        .label(format!("Suit {}", l.name()))
-                        .on_hover_text("Enregistrez la maquette : le dessin se met à jour tout seul"),
+                    None if l.follow => match l.origin.live {
+                        Some(p) => ui
+                            .label(format!("En direct avec {} : {}", p.name(), l.name()))
+                            .on_hover_text("Ce que vous y changez se voit ici, même sans enregistrer"),
+                        None => ui
+                            .label(format!("Suit {}", l.name()))
+                            .on_hover_text("Enregistrez la maquette : le dessin se met à jour tout seul"),
+                    },
                     None => ui.weak(format!("Ne suit plus {}", l.name())),
                 };
+                if !l.apart.is_empty() {
+                    ui.weak(format!("Caméras laissées de côté : {}", l.apart.join(", ")))
+                        .on_hover_text("Elles regardent trop vers le haut ou le bas, de trop haut, ou leur angle est hors de 10 à 120°");
+                }
                 ui.separator();
             }
             if let Some((text, problem)) = &self.message {
@@ -826,6 +944,79 @@ impl App {
         });
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    fn work_with(&mut self, ctx: &egui::Context, session: &Session, asked: Programs) {
+        use perspectiva_project::{read_open, send_camera, send_sheet};
+        let wake = {
+            let ctx = ctx.clone();
+            move || ctx.request_repaint()
+        };
+        let (shared, view) = (self.session.clone(), session.document().view.clone());
+        self.message = None;
+        match asked {
+            Programs::OpenPath(path) => {
+                self.updating = false;
+                self.open_path(ctx, path);
+            }
+            Programs::OpenLive(_) if self.reading.is_some() => {
+                self.message = Some(("Une maquette est déjà en cours de lecture".into(), true));
+            }
+            Programs::OpenLive(program) => {
+                self.reading = Some((program.name().into(), Reading::New));
+                let work = move || {
+                    let (origin, read) = match read_open(program, Adjustment::default()) {
+                        Ok((origin, reading)) => (Some(origin), Ok(reading)),
+                        Err(e) => (None, Err(e)),
+                    };
+                    let name = origin.as_ref().map_or(program.name(), |o| &o.name).to_owned();
+                    Event::Model(Box::new(Model { name, origin, read }))
+                };
+                self.inbox.ask(work, wake);
+            }
+            Programs::Sheet => {
+                self.message = Some(("Le dessin part sur sa feuille…".into(), false));
+                let work = move || {
+                    Event::Done(send_sheet(&shared, &view).map(|p| {
+                        let done = if p.renewed { "remplacé" } else { "posé" };
+                        format!("Dessin {done} sur la feuille {}", p.sheet)
+                    }))
+                };
+                self.inbox.ask(work, wake);
+            }
+            Programs::Camera => {
+                let shifted = session.document().observer.is_reframed();
+                let work = move || {
+                    Event::Done(send_camera(&shared, &view).map(|c| {
+                        let frame = if shifted {
+                            ". Son cadrage décalé n'existe pas là-bas : l'œil et le regard sont les mêmes"
+                        } else {
+                            ""
+                        };
+                        format!("Caméra {} placée dans {}{frame}", c.name, c.program.name())
+                    }))
+                };
+                self.inbox.ask(work, wake);
+            }
+            Programs::Buttons(extension, wanted) => {
+                self.listed.at = None;
+                let name = extension.program.name();
+                let done = if wanted {
+                    extension.install()
+                } else {
+                    extension.remove()
+                };
+                self.message = Some(match done {
+                    Ok(()) if wanted => (
+                        format!("Boutons installés : redémarrez {name} pour les voir"),
+                        false,
+                    ),
+                    Ok(()) => (format!("Boutons retirés de {name}"), false),
+                    Err(e) => (labels::problem(&e.into()), true),
+                });
+            }
+        }
+    }
+
     fn apply(&mut self, ctx: &egui::Context, session: &mut Session, action: Action) {
         let wake = {
             let ctx = ctx.clone();
@@ -855,10 +1046,9 @@ impl App {
                 session.replace(*d, None).map(|()| session.unlink())
             }
             #[cfg(not(target_arch = "wasm32"))]
-            Action::OpenPath(path) => {
-                self.updating = false;
-                self.open_path(ctx, path);
-                Ok(())
+            Action::Programs(asked) => {
+                self.work_with(ctx, session, asked);
+                return;
             }
             Action::Follow(follow) => {
                 session.follow_link(follow);
@@ -993,7 +1183,7 @@ impl eframe::App for App {
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         let session = lock(&self.session);
-        let linked = session.link().map(|l| l.path.clone());
+        let linked = session.link().and_then(|l| l.origin.path.clone());
         if linked != self.linked && self.recalled.is_none() {
             let path = linked.as_deref().and_then(|p| p.to_str());
             storage.set_string(LINK, path.unwrap_or_default().into());

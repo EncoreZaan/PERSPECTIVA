@@ -3,7 +3,7 @@
 use perspectiva_construction::{Color, Group, Layer, Level, Palette};
 use perspectiva_export::{Fit, Format, Paper};
 use perspectiva_project::{
-    LightSource, Opening, OpeningKind, Orientation, PlacedCircle, Shape, Template, View, Volume,
+    LightSource, Opening, OpeningKind, Orientation, PlacedCircle, Program, Shape, Template, View, Volume,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -58,6 +58,37 @@ pub struct FollowModel {
     /// Read the file again now.
     #[serde(default)]
     pub refresh: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct OpenLive {
+    /// `bimcraft` or `sketchcraft`.
+    pub program: Program,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct SendViews {
+    /// Identifiers of the views, as list_views gives them; the one drawn when left out.
+    #[serde(default)]
+    pub views: Vec<String>,
+}
+
+#[derive(Clone, Copy, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ButtonsWanted {
+    /// Only tell whether they are there.
+    #[default]
+    Tell,
+    Install,
+    Remove,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct ProgramButtons {
+    /// One program only: `bimcraft` or `sketchcraft`. Both when left out.
+    pub program: Option<Program>,
+    #[serde(default)]
+    pub action: ButtonsWanted,
 }
 
 #[derive(Deserialize, JsonSchema)]

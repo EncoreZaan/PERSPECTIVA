@@ -2,7 +2,7 @@
 //! BIMCraft's own engine gives what they look like, so it is asked for it. On a computer that is the
 //! BIMCraft installed there, whose version is the one that wrote the file.
 
-use crate::ImportError;
+use crate::{Camera, ImportError, bimcraft_cameras};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -68,9 +68,16 @@ fn run(program: &Path, args: &[OsString]) -> std::io::Result<std::process::Outpu
     command.output()
 }
 
-/// The GLB of a project BIMCraft reads: `.bimc` and `.bimcraft`, and also `.ifc` and Revit's `.rvt`.
-/// It takes a few seconds: call it away from the interface.
-pub fn convert(project: &[u8], extension: &str) -> Result<Vec<u8>, ImportError> {
+/// What BIMCraft says of a project.
+pub struct Converted {
+    pub glb: Vec<u8>,
+    /// The cameras placed in it.
+    pub cameras: Vec<Camera>,
+}
+
+/// The shape and the cameras of a project BIMCraft reads: `.bimc` and `.bimcraft`, and also `.ifc` and
+/// Revit's `.rvt`. It takes a few seconds: call it away from the interface.
+pub fn convert(project: &[u8], extension: &str) -> Result<Converted, ImportError> {
     let program = places().find(|p| p.is_file()).ok_or(ImportError::NoBimcraft)?;
     // It works on a copy: the project itself is never touched.
     let folder = Workshop::new()?;
@@ -79,9 +86,27 @@ pub fn convert(project: &[u8], extension: &str) -> Result<Vec<u8>, ImportError> 
         folder.0.join("model.glb"),
     );
     std::fs::write(&from, project)?;
-    let out = run(&program, &["convert".into(), from.into(), to.clone().into()])?;
+    let ask = r#"elements {"category": "view3d", "limit": 500}"#;
+    let args = [
+        "run".into(),
+        from.into(),
+        "--cmd".into(),
+        ask.into(),
+        "--save".into(),
+        to.clone().into(),
+    ];
+    let out = run(&program, &args)?;
     if out.status.success() {
-        return Ok(std::fs::read(to)?);
+        // An answer a line; the list is the one that has elements.
+        let said = String::from_utf8_lossy(&out.stdout);
+        let cameras = said
+            .lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .find_map(|v| bimcraft_cameras(v).ok());
+        return Ok(Converted {
+            glb: std::fs::read(to)?,
+            cameras: cameras.unwrap_or_default(),
+        });
     }
     let said = String::from_utf8_lossy(&out.stderr);
     Err(ImportError::Bimcraft(said.trim().chars().take(400).collect()))

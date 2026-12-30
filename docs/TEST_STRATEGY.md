@@ -12,6 +12,7 @@ Principe : vérifier par un autre chemin que le code testé.
 | Cercles | chaque point de la courbe, ramené sur le sol par le rayon visuel, est à un rayon du centre |
 | Ombres | comparées à un lancer de rayons vers la lumière ; tache de soleil d'une fenêtre trouvée à la main |
 | Export | échelle du papier, calques, structure des fichiers |
+| BIMCraft et SketchCraft | fausse fenêtre BIMCraft qui répond comme la vraie : direct, fermeture, « Enregistrer sous », autre projet ouvert ; extensions posées puis retirées d'un dossier à part ; à la main, avec les vrais logiciels sur des copies |
 | Maquettes | bâtiment construit à la main, tourné et déplacé, dont les cotes sont connues ; maison d'exemple de BIMCraft : ses quatre pièces ont les surfaces que BIMCraft donne lui-même |
 | SketchUp, OBJ, SketchCraft | fichiers dont les dimensions sont connues, unités et axes différents |
 | Suivi | un vrai fichier modifié sur le disque, à moitié écrit, supprimé, remis |

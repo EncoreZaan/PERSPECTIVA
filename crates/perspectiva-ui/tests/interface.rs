@@ -8,7 +8,9 @@ use egui_kittest::{
     kittest::{NodeT, Queryable},
 };
 use perspectiva_construction::{Layer, RetouchKind};
-use perspectiva_project::{Document, Maquette, SharedSession, Template, View, ViewRequest, lock, share};
+use perspectiva_project::{
+    Document, Maquette, Origin, SharedSession, Template, View, ViewRequest, lock, share,
+};
 use perspectiva_ui::App;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -428,4 +430,40 @@ fn shadows_are_lit_and_put_out() {
     h.get_by_label("Dessiner les ombres").click();
     h.run_steps(4);
     assert_eq!(shaded(&session), 0);
+}
+
+#[test]
+fn bimcraft_and_sketchcraft_are_in_one_menu() {
+    let _alone = alone();
+    let (mut h, session) = show(house(), [1440.0, 900.0]);
+    let sheet = "Mettre ce dessin sur une feuille";
+    h.get_by_label("BIMCraft et SketchCraft").click();
+    h.run_steps(4);
+    // No picture here: the menu lists the recent files of the person at this computer.
+    assert!(h.query_by_label(sheet).is_none(), "nowhere to send it to");
+    h.get_by_label("BIMCraft et SketchCraft").click();
+    h.run_steps(4);
+    // A project that has a file and is open nowhere.
+    lock(&session).link_to(Origin::file("nulle-part/maison.bimc".into()));
+    h.run_steps(4);
+    h.get_by_label("BIMCraft et SketchCraft").click();
+    h.run_steps(4);
+    assert!(h.query_by_label("Y placer la caméra de cette vue").is_some());
+    let before = lock(&session).document().clone();
+    h.get_by_label(sheet).click();
+    // Asked in the background, answered in a sentence.
+    let mut told = false;
+    for _ in 0..100 {
+        h.run_steps(2);
+        // Closed, or open with another project.
+        told = ["BIMCraft ne répond pas", "n'est pas ce qui est ouvert"]
+            .iter()
+            .any(|m| h.query_by_label_contains(m).is_some());
+        if told {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(told, "it says the project must be open");
+    assert_eq!(*lock(&session).document(), before);
 }

@@ -9,13 +9,14 @@ Exemples dans [`fixtures/`](../fixtures).
 
 | Champ | Contenu |
 | --- | --- |
-| `schema` | version du format, actuellement 3 |
+| `schema` | version du format, actuellement 4 |
 | `name` | nom du projet |
 | `model` | pièce ou volume fait dans PERSPECTIVA : volume, ouvertures, objets, en mètres |
 | `imported` | vrai si le modèle est `maquette.glb` ; `model` ne sert alors pas |
 | `adjustment` | correction de la maquette : `scale` (mètres par unité du fichier), `quarters` (quarts de tour autour de x) |
 | `observer` | la vue dessinée, voir ci-dessous |
-| `views`, `view` | les vues gardées (`id`, `name`, `observer`) et l'identifiant de celle qui est dessinée |
+| `views`, `view` | les vues gardées (`id`, `name`, `observer`, et `camera` quand la vue vient d'une caméra de BIMCraft ou SketchCraft) et l'identifiant de celle qui est dessinée |
+| `left_out` | caméras dont la vue a été supprimée ici, pour qu'elles ne reviennent pas |
 | `hidden` | identifiants des objets masqués |
 | `grid`, `level`, `layers` | maille, niveau et calques forcés |
 | `styles`, `palette`, `strength` | couleur, épaisseur, opacité et tirets des calques changés ; palette des autres ; force de toute la construction |
@@ -43,4 +44,5 @@ Le projet ne dit pas d'où vient la maquette, pour ne pas donner les dossiers de
 
 - **1** : une seule vue, pas de maquette. Toujours lue ; sa vue devient « Vue 1 » et garde son dessin. Exemples dans `fixtures/format-1`.
 - **2** : vues multiples, maquette importée, archive `.perspectiva`, sol de l'observateur. Toujours lue. Exemples dans `fixtures/format-2`.
-- **3** : opacité et palette, lumière, cercles, cotes, textes, retouches, correction de la maquette. Un projet plus ancien s'ouvre sans rien de tout cela, avec les mêmes traits. Exemple dans `fixtures/format-3`.
+- **3** : opacité et palette, lumière, cercles, cotes, textes, retouches, correction de la maquette. Un projet plus ancien s'ouvre sans rien de tout cela, avec les mêmes traits. Toujours lue. Exemple dans `fixtures/format-3`.
+- **4** : caméras des vues venues de BIMCraft et SketchCraft. Un projet plus ancien s'ouvre à l'identique, ses vues ne sont liées à aucune caméra. Exemple dans `fixtures/format-4`.

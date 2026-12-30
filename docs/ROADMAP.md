@@ -22,9 +22,11 @@ Reste : coupes libres ; matières de SketchUp.
 
 Cotes, textes et retouches par-dessus le dessin ; SketchUp, OBJ et SketchCraft ; maquette BIMCraft ou SketchCraft suivie en direct ; export de toutes les vues ; programme d'installation Windows.
 
-## Phase 5 — Dans BIMCraft
+## Phase 5 — Avec BIMCraft et SketchCraft ✅
 
-PERSPECTIVA comme extension de BIMCraft : une vue de perspective dans le projet lui-même. Les caisses sans interface (`geometry` à `project`) sont faites pour cela ; reste à voir ce que BIMCraft permet à une extension.
+Logiciels séparés, reliés : boutons PERSPECTIVA dans les deux, projet ouvert suivi en direct, caméras devenues vues, dessin posé sur une feuille là-bas. Voir [LINKS](LINKS.md).
+
+Reste : ouvrir PERSPECTIVA depuis leurs boutons, ce que leurs extensions n'ont pas le droit de faire aujourd'hui.
 
 ## Phase 6 — Pédagogie et diffusion
 

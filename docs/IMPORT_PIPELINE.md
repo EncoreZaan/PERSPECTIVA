@@ -64,6 +64,8 @@ Voir [GEOMETRY](GEOMETRY.md#reconnaître-un-bâtiment). La première vue montre 
 
 Sur ordinateur, la maquette ouverte est surveillée : dès qu'elle est enregistrée dans BIMCraft, SketchCraft ou un autre logiciel, elle est relue et le dessin se refait, vues, cotes et retouches gardées. Un fichier à moitié écrit est ignoré jusqu'à l'enregistrement suivant ; un projet qui n'a pas changé n'est pas touché.
 
+Ouverte en direct, elle est lue dans la fenêtre de BIMCraft ou SketchCraft, sans attendre l'enregistrement, avec ses caméras : voir [LINKS](LINKS.md).
+
 `BIMCraft et SketchCraft` liste les maquettes ouvertes dernièrement dans ces deux logiciels, d'après la liste qu'ils tiennent eux-mêmes. PERSPECTIVA lit ces fichiers et n'y écrit jamais.
 
 Un navigateur ne laisse pas surveiller un fichier : sur le web, `Projet → Mettre à jour la maquette`.

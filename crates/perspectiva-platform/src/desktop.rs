@@ -1,8 +1,8 @@
 use crate::{Event, File};
-use perspectiva_project::{Adjustment, Maquette, ProjectError, folder, read_model as read};
+use perspectiva_project::{Adjustment, ProjectError, Reading, folder, read_model as read};
 use std::path::PathBuf;
 
-pub async fn read_model(file: File, adjustment: Adjustment) -> Result<Maquette, ProjectError> {
+pub async fn read_model(file: File, adjustment: Adjustment) -> Result<Reading, ProjectError> {
     match &file.path {
         Some(p) => read(p, adjustment),
         None => Err(ProjectError::Missing(file.name)),

@@ -1,8 +1,8 @@
 //! Files of this computer: models with what is beside them, those opened last in the programs they
 //! are made with, and which model a project was made from.
 
-use crate::{Maquette, ProjectError};
-use perspectiva_import::{Adjustment, BIMCRAFT_EXTENSIONS, convert, to_glb};
+use crate::{ProjectError, Reading};
+use perspectiva_import::{Adjustment, BIMCRAFT_EXTENSIONS, Program, convert, sketchcraft_cameras, to_glb};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -13,8 +13,9 @@ const MOST: u64 = 1 << 30;
 /// Models listed for each program.
 const LISTED: usize = 8;
 
-/// Reads a model file of any kind. The kinds BIMCraft reads take a few seconds.
-pub fn read_model(path: &Path, adjustment: Adjustment) -> Result<Maquette, ProjectError> {
+/// Reads a model file of any kind, with the cameras placed in it. The kinds BIMCraft reads take a few
+/// seconds.
+pub fn read_model(path: &Path, adjustment: Adjustment) -> Result<Reading, ProjectError> {
     let extension = path
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase())
@@ -24,9 +25,15 @@ pub fn read_model(path: &Path, adjustment: Adjustment) -> Result<Maquette, Proje
         return crate::invalid("this file is too large");
     }
     let bytes = std::fs::read(path)?;
+    let mut cameras = None;
     let glb = if BIMCRAFT_EXTENSIONS.contains(&extension.as_str()) {
-        convert(&bytes, &extension)?
+        let read = convert(&bytes, &extension)?;
+        cameras = Some((Program::Bimcraft, read.cameras));
+        read.glb
     } else {
+        if extension == "sketchcraft" {
+            cameras = Some((Program::Sketchcraft, sketchcraft_cameras(&bytes)?));
+        }
         let beside = |name: &str| {
             // Only a file next to it: a path written in a model leads nowhere else.
             let name = Path::new(name).file_name()?;
@@ -36,7 +43,7 @@ pub fn read_model(path: &Path, adjustment: Adjustment) -> Result<Maquette, Proje
         };
         to_glb(&bytes, &extension, &beside)?
     };
-    Maquette::adjusted(&glb, adjustment)
+    Reading::adjusted(&glb, cameras, adjustment)
 }
 
 /// A model opened lately in the program that makes it.

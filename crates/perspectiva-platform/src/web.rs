@@ -1,7 +1,10 @@
 use crate::{Event, File};
 use js_sys::{Array, Promise, Uint8Array};
 use perspectiva_import::ImportError;
-use perspectiva_project::{Adjustment, BIMCRAFT_EXTENSIONS, Maquette, ProjectError, to_glb};
+use perspectiva_project::{
+    Adjustment, BIMCRAFT_EXTENSIONS, Program, ProjectError, Reading, project_cameras, sketchcraft_cameras,
+    to_glb,
+};
 use std::path::PathBuf;
 use wasm_bindgen::{JsCast, JsValue, closure::Closure};
 use wasm_bindgen_futures::JsFuture;
@@ -75,15 +78,20 @@ async fn convert(project: Vec<u8>) -> Result<Vec<u8>, String> {
     answer.map(|a| Uint8Array::new(&a).to_vec()).map_err(|e| text(&e))
 }
 
-pub async fn read_model(file: File, adjustment: Adjustment) -> Result<Maquette, ProjectError> {
+pub async fn read_model(file: File, adjustment: Adjustment) -> Result<Reading, ProjectError> {
     let extension = file.extension();
+    let mut cameras = None;
     let glb = if BIMCRAFT_EXTENSIONS.contains(&extension.as_str()) {
+        cameras = Some((Program::Bimcraft, project_cameras(&file.bytes)));
         convert(file.bytes).await.map_err(ImportError::Bimcraft)?
     } else {
+        if extension == "sketchcraft" {
+            cameras = Some((Program::Sketchcraft, sketchcraft_cameras(&file.bytes)?));
+        }
         // A page is given the file chosen and none of those beside it.
         to_glb(&file.bytes, &extension, &|_| None)?
     };
-    Maquette::adjusted(&glb, adjustment)
+    Reading::adjusted(&glb, cameras, adjustment)
 }
 
 pub async fn chosen(file: rfd::FileHandle) -> Event {

@@ -267,6 +267,12 @@ fn register(to: &Places, app: &Path, size: usize) -> Outcome {
 /// Takes away what [`install`] put, and nothing else: neither the projects nor what is remembered from
 /// one time to the next.
 pub fn uninstall(from: &Places) -> Outcome {
+    // Our buttons in BIMCraft and SketchCraft go with it; a program already gone has none to remove.
+    let _ = std::process::Command::new(from.app())
+        .args(["--extensions", "remove"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
     for s in from.shortcuts() {
         let _ = std::fs::remove_file(s);
     }

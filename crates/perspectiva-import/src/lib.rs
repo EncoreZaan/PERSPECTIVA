@@ -3,6 +3,7 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 mod bimcraft;
+mod camera;
 mod category;
 mod glb;
 mod obj;
@@ -11,8 +12,10 @@ mod sketchcraft;
 mod skp;
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use bimcraft::convert;
+pub use bimcraft::{Converted, convert};
+pub use camera::{Camera, Program, Sight, bimcraft_cameras, project_cameras};
 pub use category::category_of;
+pub use sketchcraft::cameras as sketchcraft_cameras;
 
 use perspectiva_geometry::{DAffine3, DMat3};
 use perspectiva_scene::{Object, Survey};

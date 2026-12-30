@@ -1,0 +1,44 @@
+{
+  "id": "perspectiva",
+  "version": "0.3.0",
+  "name": "PERSPECTIVA",
+  "description": "Perspectives construites avec PERSPECTIVA, à partir des caméras de ce projet.",
+  "abi": 1,
+  "module": "perspectiva.wasm",
+  "author": "PERSPECTIVA",
+  "link": "https://github.com/EncoreZaan/PERSPECTIVA",
+  "functions": [
+    {
+      "id": "sheets",
+      "label": "Mettre les perspectives sur des feuilles",
+      "description": "Prépare une feuille par caméra ; PERSPECTIVA, ouvert, y pose le dessin construit.",
+      "tab": "PERSPECTIVA",
+      "panel": "Dessins",
+      "order": 1
+    },
+    {
+      "id": "eye",
+      "label": "Œil à 1,60 m",
+      "description": "Met les caméras placées à hauteur de personne à 1,60 m au-dessus de leur niveau.",
+      "tab": "PERSPECTIVA",
+      "panel": "Caméras",
+      "order": 2
+    },
+    {
+      "id": "upright",
+      "label": "Verticales droites",
+      "description": "Met le regard des caméras à l'horizontale : les verticales du dessin restent parallèles.",
+      "tab": "PERSPECTIVA",
+      "panel": "Caméras",
+      "order": 3
+    },
+    {
+      "id": "help",
+      "label": "Comment faire",
+      "description": "Les étapes, de la caméra à la feuille.",
+      "tab": "PERSPECTIVA",
+      "panel": "Aide",
+      "order": 4
+    }
+  ]
+}

@@ -126,7 +126,7 @@ mod tests {
         for c in CLIENTS {
             for link in [
                 Link::Program(path.into()),
-                Link::Address("http://127.0.0.1:7878/mcp".into()),
+                Link::Address("http://127.0.0.1:7979/mcp".into()),
             ] {
                 let text = c.text(&link);
                 if text.starts_with('{') {

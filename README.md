@@ -20,7 +20,9 @@ Les projets restent sur l'appareil : rien n'est envoyé.
 2. **Placer une caméra** sur le plan, comme dans Revit : un clic pour l'œil, un clic pour ce qu'on regarde. Ou cliquer une pièce pour la cadrer entière, murs de devant coupés. Chaque caméra est une vue du projet.
 3. **Régler** : de face, à 45° ou à 3 points ; hauteur de l'œil 1,20, 1,60, 2,00, 3,00 m ou au choix. Puis exporter.
 
-Sur ordinateur, le dessin se refait tout seul chaque fois que la maquette est enregistrée dans BIMCraft ou SketchCraft, sans perdre les vues, les cotes ni les retouches. Dans le navigateur : `Projet → Mettre à jour la maquette`.
+Sur ordinateur, le dessin se refait tout seul chaque fois que la maquette est enregistrée dans BIMCraft ou SketchCraft, sans perdre les vues, les cotes ni les retouches. Avec le projet ouvert là-bas, menu « BIMCraft et SketchCraft » → **Ouvrir en direct** : même ce qui n'est pas enregistré se voit, chaque caméra devient une vue, et **Mettre ce dessin sur une feuille** l'y pose en vraies lignes. Le même menu ajoute des boutons PERSPECTIVA dans les deux logiciels ([détail](docs/LINKS.md)).
+
+Dans le navigateur : `Projet → Mettre à jour la maquette`.
 
 ## Compiler
 
@@ -48,10 +50,10 @@ Le site se met à jour à chaque envoi sur `main`, si toutes les vérifications 
 - Cotes, textes, crayon, ligne, cercle et gomme par-dessus le dessin.
 - Export SVG, PDF, DXF et PNG à l'échelle du papier, d'une vue ou de toutes ; étapes cotées pour refaire le dessin à la main.
 - Annuler/rétablir, sauvegarde automatique, fichier de projet versionné (`.perspectiva`, maquette comprise).
-- 54 outils MCP pour Claude, Antigravity, OpenCode, Codex, Gemini CLI, Cursor, VS Code.
+- 58 outils MCP pour Claude, Antigravity, OpenCode, Codex, Gemini CLI, Cursor, VS Code.
 
 **Limites** : IFC et Revit passent par BIMCraft, sur ordinateur ; un navigateur ne peut pas suivre une maquette tout seul ; les matières de SketchUp ne sont pas lues. Suite dans la [feuille de route](docs/ROADMAP.md).
 
 ## Documentation
 
-[Produit](docs/PRODUCT_SPEC.md) · [Architecture](docs/ARCHITECTURE.md) · [Géométrie](docs/GEOMETRY.md) · [Projection](docs/PROJECTION.md) · [Construction](docs/CONSTRUCTION.md) · [MCP](docs/MCP.md) · [Format de fichier](docs/FILE_FORMAT.md) · [Import](docs/IMPORT_PIPELINE.md) · [Tests](docs/TEST_STRATEGY.md) · [Feuille de route](docs/ROADMAP.md) · Audits [BIMCraft](docs/integrations/BIMCRAFT_AUDIT.md) et [SketCraft](docs/integrations/SKETCRAFT_AUDIT.md) · [Règles pour les agents](AGENTS.md)
+[Produit](docs/PRODUCT_SPEC.md) · [Architecture](docs/ARCHITECTURE.md) · [Géométrie](docs/GEOMETRY.md) · [Projection](docs/PROJECTION.md) · [Construction](docs/CONSTRUCTION.md) · [MCP](docs/MCP.md) · [Format de fichier](docs/FILE_FORMAT.md) · [Import](docs/IMPORT_PIPELINE.md) · [BIMCraft et SketchCraft](docs/LINKS.md) · [Tests](docs/TEST_STRATEGY.md) · [Feuille de route](docs/ROADMAP.md) · Audits [BIMCraft](docs/integrations/BIMCRAFT_AUDIT.md) et [SketCraft](docs/integrations/SKETCRAFT_AUDIT.md) · [Avancement](docs/AVANCEMENT.md) · [Règles pour les agents](AGENTS.md)

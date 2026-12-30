@@ -1,8 +1,10 @@
 # Règles pour toute personne ou IA qui modifie ce dépôt
 
+Où en est le projet et par où reprendre : [AVANCEMENT](docs/AVANCEMENT.md), à tenir à jour à chaque chantier fini.
+
 ## Obligatoire
 
-1. **Rust uniquement** pour l'application. Ni React, ni TypeScript, ni Electron, ni Tauri. Seule exception, imposée par les navigateurs : `apps/perspectiva-web/assets/sw.js`, qui garde les fichiers hors ligne et ne contient rien de l'application.
+1. **Rust uniquement** pour l'application. Ni React, ni TypeScript, ni Electron, ni Tauri. Deux exceptions, imposées de l'extérieur : `apps/perspectiva-web/assets/sw.js`, qui garde les fichiers hors ligne dans un navigateur, et `integrations/sketchcraft/main.js`, car SketchCraft ne prend ses extensions qu'en JavaScript. Elles restent courtes et ne calculent rien du dessin.
 2. **Séparation des modules** : voir [ARCHITECTURE](docs/ARCHITECTURE.md). Pas de géométrie dans l'interface, pas de calcul d'architecture dans le rendu, pas de projection dans l'import. L'export part du `Drawing` calculé.
 3. **Aucune fausse ligne de construction, aucun faux résultat de projection.** Une ligne qui ne peut pas être calculée n'est pas tracée.
 4. Calculs géométriques en `f64`, mètres, Z vers le haut, repère direct. Le `f32` n'existe qu'à l'entrée de la carte graphique.
@@ -25,6 +27,8 @@ cargo deny check licenses bans sources
 ```
 
 Après un changement visible, regarder l'interface : `PERSPECTIVA_SCREENSHOTS=<dossier existant> cargo test -p perspectiva-ui`.
+
+Après un changement dans `integrations/bimcraft` : ses essais (`cargo test` dans ce dossier), puis `sh integrations/bimcraft/build.sh`, qui refait le module embarqué.
 
 ## Conventions
 

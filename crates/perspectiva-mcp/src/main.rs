@@ -8,7 +8,7 @@ use std::error::Error;
 const HELP: &str = "PERSPECTIVA MCP server
 
   perspectiva-mcp                      serve one AI client over standard input and output
-  perspectiva-mcp --http [port]        serve this computer's clients at http://127.0.0.1:7878/mcp
+  perspectiva-mcp --http [port]        serve this computer's clients at http://127.0.0.1:7979/mcp
   perspectiva-mcp config [client]      print what to paste in an AI client's settings
   perspectiva-mcp config [client] --http [port]
                                        the same, to join a running server or application
@@ -16,7 +16,7 @@ const HELP: &str = "PERSPECTIVA MCP server
 To let AI clients work in the window you see, start the application with
 `perspectiva-desktop --mcp`, then use `config <client> --http`.";
 
-const PORT: u16 = 7878;
+const PORT: u16 = 7979;
 
 fn port_after(args: &[String], flag: &str) -> Result<Option<u16>, Box<dyn Error>> {
     let Some(i) = args.iter().position(|a| a == flag) else {

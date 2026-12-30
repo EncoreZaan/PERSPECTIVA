@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use perspectiva_construction::{Layer, Level, Note, Palette, Retouch, RetouchKind, Touched};
 use perspectiva_export::Format;
+use perspectiva_import::{Camera, Sight};
 use perspectiva_project::*;
 
 macro_rules! fixtures {
@@ -82,7 +83,7 @@ fn documents_survive_a_round_trip() {
 fn bad_files_are_refused() {
     let good = Document::new(Template::SimpleRoom).to_json().unwrap();
     assert!(matches!(Document::from_json("{}"), Err(ProjectError::Format(_))));
-    let newer = good.replacen("\"schema\": 3", "\"schema\": 99", 1);
+    let newer = good.replacen("\"schema\": 4", "\"schema\": 99", 1);
     assert!(matches!(
         Document::from_json(&newer),
         Err(ProjectError::Newer { found: 99, .. })
@@ -413,6 +414,27 @@ fn a_fixture_of_format_3_still_opens() {
     let text = include_str!("../../../fixtures/format-3/dressed-room.perspectiva.json");
     let d = Document::from_json(text).unwrap();
     assert_eq!(d, dressed());
+}
+
+/// Written by format 4: see `fixtures_of_format_2_still_open`.
+#[test]
+fn a_fixture_of_format_4_still_opens() {
+    let mut d = dressed();
+    let camera = |id: &str, x| Camera {
+        program: Program::Bimcraft,
+        id: id.into(),
+        name: format!("Vue {id}"),
+        eye: [x, 0.5, 1.6],
+        target: [2.5, 4.0, 1.2],
+        sight: Sight::Focal(35.0),
+    };
+    d.take_cameras(Program::Bimcraft, &[camera("a", 1.0), camera("b", 4.0)]);
+    d.remove_view("view-3").unwrap();
+    let text = include_str!("../../../fixtures/format-4/cameras.perspectiva.json");
+    if let Some(to) = std::env::var_os("PERSPECTIVA_FIXTURE") {
+        std::fs::write(to, d.to_json().unwrap() + "\n").unwrap();
+    }
+    assert_eq!(Document::from_json(text).unwrap(), d);
     assert_eq!(d.to_json().unwrap(), text.trim_end());
 }
 

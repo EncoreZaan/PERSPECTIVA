@@ -1,0 +1,69 @@
+# Avancement
+
+État au 30 décembre 2026, version 0.3.0. Ce document suffit pour reprendre le projet sans l'historique des discussions. À mettre à jour à chaque chantier fini.
+
+## En une phrase
+
+PERSPECTIVA transforme une maquette d'architecture en dessin de perspective exact avec sa vraie construction, pour l'architecture intérieure. Tout est en Rust, sur ordinateur et dans le navigateur (iPad), et toutes les IA peuvent s'en servir par MCP.
+
+## Où trouver quoi
+
+| Quoi | Où |
+| --- | --- |
+| Règles à suivre avant toute modification | [AGENTS.md](../AGENTS.md) |
+| Version web et iPad, publiée à chaque `push` sur `main` | https://encorezaan.github.io/PERSPECTIVA/ |
+| Programme d'installation Windows, publié à chaque étiquette `v…` | https://github.com/EncoreZaan/PERSPECTIVA/releases/latest |
+| Caisses et décisions | [ARCHITECTURE](ARCHITECTURE.md) |
+| Lien avec BIMCraft et SketchCraft | [LINKS](LINKS.md) |
+| Outils pour les IA | [MCP](MCP.md) |
+| Format des projets, `SCHEMA` 4 | [FILE_FORMAT](FILE_FORMAT.md) |
+
+## Fait
+
+| Chantier | Contenu |
+| --- | --- |
+| Moteur | perspectives à 1, 2 et 3 points, parties cachées, ombres, cercles, 33 calques de construction |
+| Maquettes | BIMCraft, SketchUp, SketchCraft, OBJ, GLB ; IFC et Revit par BIMCraft, sur ordinateur |
+| Caméras | placées sur le plan comme dans Revit, de face, à 45° ou libres, hauteur d'œil réglable, vues multiples |
+| Par-dessus le dessin | cotes, textes, crayon, ligne, cercle, gomme |
+| Sorties | PDF, SVG, DXF, PNG à l'échelle, une vue ou toutes |
+| IA | 58 outils MCP, seuls ou dans la fenêtre ouverte (port 7979) |
+| Diffusion | web hors ligne, installateur Windows, vérifications automatiques à chaque `push` |
+| 0.3.0 : BIMCraft et SketchCraft | extensions officielles dans les deux, projet ouvert suivi en direct, caméras devenues vues, dessin posé sur une feuille |
+
+**Choix du lien** : les logiciels restent séparés, reliés par des extensions officielles et un lien direct. Modifier BIMCraft ou SketchCraft aurait demandé d'en entretenir une copie, dépassée à chacune de leurs mises à jour.
+
+## Reste à faire
+
+Rien n'est bloquant. Dans l'ordre d'utilité :
+
+1. **Essayer sur un vrai iPad** : jamais fait. Vérifier vitesse, stylet, export PDF.
+2. **Imprimer un PDF et le mesurer** à la règle : l'échelle est vérifiée par calcul, pas sur papier.
+3. **Choisir la licence du dépôt.** Il est public sans licence : personne n'a le droit de réutiliser le code.
+4. **Relier les IA voulues** au MCP : `perspectiva-mcp config` donne le réglage de chacune, rien n'est écrit tout seul.
+5. Signer le programme d'installation (certificat payant) pour supprimer l'avertissement de Windows.
+6. Proposer les extensions aux catalogues de BIMCraft et SketchCraft : à décider, rien n'a été envoyé.
+7. Ligne d'intersection entre deux objets qui se traversent ; coupes libres ; matières de SketchUp.
+8. Pédagogie : construction pas à pas animée, exercices, points de vue proposés.
+9. Versions Mac et Linux prêtes à l'emploi : seul le web les sert aujourd'hui.
+
+## Limites connues
+
+- Les boutons dans BIMCraft et SketchCraft ne peuvent pas ouvrir PERSPECTIVA : il doit déjà l'être.
+- Le suivi en direct demande un ordinateur ; un iPad lit le fichier et ses caméras.
+- Un dessin posé sur une feuille n'est refait que sur demande.
+- Les autres limites du lien sont dans [LINKS](LINKS.md), celles du projet dans le [README](../README.md).
+
+## Pour reprendre
+
+Les commandes à passer avant de rendre un travail sont dans [AGENTS.md](../AGENTS.md).
+
+**Publier une version** : changer `version` dans `Cargo.toml`, `integrations/bimcraft/Cargo.toml` et les deux `integrations/*/plugin.json` (un essai vérifie qu'ils sont d'accord), refaire le module par `sh integrations/bimcraft/build.sh`, écrire `docs/versions/X.Y.Z.md`, pousser `main`, attendre les vérifications, puis `git tag vX.Y.Z && git push origin vX.Y.Z`.
+
+**Pièges déjà rencontrés**
+
+- Essayer le lien sans toucher aux vrais réglages : `BIMCRAFT_FAVORITES`, `BIMCRAFT_PLUGINS` et `SKETCHCRAFT_DOC` désignent un dossier à part. Travailler sur des copies, jamais sur de vrais projets, et n'en publier aucun.
+- Le convertisseur web de BIMCraft se fait à la main ([IMPORT_PIPELINE](IMPORT_PIPELINE.md)) : il prend trop de mémoire pour les machines de GitHub.
+- Un seul appareil graphique à la fois dans les essais d'interface, sinon le pilote DirectX 12 de certaines machines tombe.
+- Le port 7878 est souvent pris par un autre logiciel : PERSPECTIVA utilise 7979.
+- Les programmes publiés sont compilés par GitHub, pour qu'aucun chemin d'ordinateur n'y reste.
