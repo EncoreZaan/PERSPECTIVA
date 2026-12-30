@@ -32,6 +32,14 @@ PERSPECTIVA transforme une maquette d'architecture en dessin de perspective exac
 | 0.3.0 : BIMCraft et SketchCraft | extensions officielles dans les deux, projet ouvert suivi en direct, caméras devenues vues, dessin posé sur une feuille |
 | 0.4.0 : à la demande | PERSPECTIVA s'ouvre quand un bouton de BIMCraft ou SketchCraft le demande ; feuilles gardées à jour. Deux cases à cocher |
 
+### Depuis la 0.4.0, sur `main`, pas encore dans une version
+
+| Chantier | Contenu | Essayé |
+| --- | --- | --- |
+| Objets qui se traversent | leur ligne d'intersection est calculée et dessinée ([GEOMETRY](GEOMETRY.md)) | 200 paires au hasard contre un autre calcul ; deux vraies maquettes regardées avant et après ; 0 à 10 ms de plus par image, 160 ms sur une tour de 9 500 objets |
+| Grands dessins | 13 000 traits dans BIMCraft, 40 000 dans SketchCraft, traits réunis bout à bout ([LINKS](LINKS.md)) | dessin complet d'une maquette de 949 objets dans une vraie fenêtre BIMCraft, 16 s, remplacé en 15 s ; 384 objets dans SketchCraft, 0,7 s |
+| Textes inclinés | tracés en lettres dans SketchCraft | deux cotes inclinées dans SketchCraft, regardées |
+
 **Essayé pour la 0.4.0**, sur Windows : demande écrite dans un modèle par le moteur de SketchCraft, puis dans une vraie fenêtre BIMCraft ; PERSPECTIVA s'ouvre et pose le dessin en 2 à 3 secondes ; caméra déplacée dans BIMCraft ou SketchCraft, feuille refaite seule 12 à 13 secondes après. **Pas essayé** : le redémarrage de Windows, le relais du veilleur à une nouvelle version pendant une installation.
 
 **Essayé pour la 0.3.0** : tous les essais automatiques, sur Linux et Windows ; le programme d'installation publié ; le lien avec de vraies fenêtres de BIMCraft 0.12.0, et avec SketchCraft (moteur 0.3.30, boutons vus dans la fenêtre 0.3.28), sur des maquettes d'exemple. **Pas essayé** : cliquer les boutons à la souris dans une fenêtre SketchCraft (leur code a tourné hors fenêtre, avec le vrai moteur).
@@ -48,7 +56,7 @@ Rien n'est bloquant. Dans l'ordre d'utilité :
 4. **Relier les IA voulues** au MCP : `perspectiva-mcp config` donne le réglage de chacune, rien n'est écrit tout seul.
 5. Signer le programme d'installation (certificat payant) pour supprimer l'avertissement de Windows.
 6. Proposer les extensions aux catalogues de BIMCraft et SketchCraft : à décider, rien n'a été envoyé.
-7. Ligne d'intersection entre deux objets qui se traversent ; coupes libres ; matières de SketchUp.
+7. Coupes libres ; matières de SketchUp.
 8. Pédagogie : construction pas à pas animée, exercices, points de vue proposés.
 9. Versions Mac et Linux prêtes à l'emploi : seul le web les sert aujourd'hui.
 
@@ -61,13 +69,10 @@ Rien n'est bloquant. Dans l'ordre d'utilité :
 
 ## Lever les limites
 
-Pistes étudiées le 30 décembre 2026, les deux premières, l'ouverture par les boutons et les feuilles à jour, sont faites. Reste, dans l'ordre conseillé :
+Pistes étudiées le 30 décembre 2026. Reste, dans l'ordre conseillé :
 
 | Limite | Comment la lever | Dépend de nous |
 | --- | --- | --- |
-| Objets qui se traversent : pas de ligne d'intersection | calculer l'intersection des triangles de deux objets, dans `geometry` puis `visibility` | oui |
-| 9 000 traits dans BIMCraft, 4 900 dans SketchCraft | BIMCraft compte par groupe : couper le dessin en plusieurs groupes. SketchCraft compte par feuille : réunir les traits bout à bout en lignes brisées, ce qui repousse la limite sans la supprimer | en partie |
-| Texte incliné impossible dans SketchCraft | tracer les lettres en traits, au prix du nombre de traits | oui |
 | Matières de SketchUp non lues | les lire à l'import | oui |
 | iPad sans suivi en direct | le PC sert la page et la maquette sur le Wi-Fi, avec un code d'accès : la page de GitHub n'a pas le droit de parler à un PC | oui, à essayer sur un vrai iPad |
 | IFC et Revit seulement sur ordinateur | étendre le convertisseur web au lecteur de BIMCraft : à vérifier, mémoire et poids sur iPad | à vérifier |
@@ -85,6 +90,8 @@ Les commandes à passer avant de rendre un travail sont dans [AGENTS.md](../AGEN
 - Essayer le lien sans toucher aux vrais réglages : `BIMCRAFT_FAVORITES`, `BIMCRAFT_PLUGINS` et `SKETCHCRAFT_DOC` désignent un dossier à part. Travailler sur des copies, jamais sur de vrais projets, et n'en publier aucun.
 - `APPDATA` déplace les réglages de PERSPECTIVA (`sheets.json`, verrous), sauf `data/app.ron`, qu'egui demande à Windows : fermer la fenêtre d'essai avant qu'elle n'enregistre.
 - L'essai du veilleur écrit une vraie valeur `PERSPECTIVA` dans `HKCU\…\Run` : la retirer à la fin.
+- BIMCraft refuse un trait dont deux points de suite sont les mêmes : l'arrondi au millième de millimètre en crée, ils sont retirés après lui.
+- La limite de 5 000 traits de SketchCraft vaut pour une commande, pas pour une feuille.
 - Le convertisseur web de BIMCraft se fait à la main ([IMPORT_PIPELINE](IMPORT_PIPELINE.md)) : il prend trop de mémoire pour les machines de GitHub.
 - Un seul appareil graphique à la fois dans les essais d'interface, sinon le pilote DirectX 12 de certaines machines tombe.
 - Le port 7878 est souvent pris par un autre logiciel : PERSPECTIVA utilise 7979.

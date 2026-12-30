@@ -2,10 +2,10 @@
 //! what other programs write there: the file is read as it is, and changed only through
 //! SketchCraft's own MCP server, which keeps both sides from losing work. Metres, Z up.
 
-use crate::ink::strokes;
+use crate::ink::{hex, strokes, text_color};
 use crate::{LinkError, Placed, home, quiet, variable};
 use perspectiva_construction::Drawing;
-use perspectiva_export::{Paper, Sheet, SheetOptions};
+use perspectiva_export::{Paper, Sheet, SheetOptions, Text};
 use perspectiva_geometry::Point2;
 use perspectiva_import::{Camera, Sight};
 use serde::{Deserialize, Serialize};
@@ -17,8 +17,10 @@ use std::process::{Child, ChildStdin, ChildStdout, Stdio};
 use std::time::{Duration, SystemTime};
 
 const NAME: &str = "SketchCraft";
-/// Items SketchCraft lets another program have on a sheet, and add at once.
-const MOST_LINES: usize = 4_900;
+/// Lines SketchCraft lets another program add at once.
+const AT_ONCE: usize = 4_900;
+/// Items a sheet is given: it takes more, but its file grows by a kilobyte for ten.
+const MOST_LINES: usize = 40_000;
 /// What the extension and PERSPECTIVA keep in a model is under this name.
 const KEY: &str = "perspectiva";
 
@@ -247,13 +249,29 @@ impl Sketch {
         let all = strokes(&sheet);
         for (i, s) in all.iter().enumerate() {
             for l in &s.lines {
-                let points: Vec<[f64; 2]> = l.iter().map(|p| at(*p)).collect();
-                if points.windows(2).any(|w| w[0] != w[1]) {
+                let mut points: Vec<[f64; 2]> = l.iter().map(|p| at(*p)).collect();
+                points.dedup();
+                if points.len() > 1 {
                     lines.push((points, i));
                 }
             }
         }
-        let count = lines.len() + sheet.texts.len();
+        // Texts there have no angle: the letters of those along a line are drawn.
+        let (level, along): (Vec<&Text>, Vec<&Text>) = sheet.texts.iter().partition(|t| t.angle.abs() < 1e-3);
+        let letters: Vec<Value> = along
+            .into_iter()
+            .flat_map(|t| {
+                let pen = hex(text_color(&sheet, t.layer));
+                // About as wide as the strokes of the letters are, which fills them.
+                let width = (t.height * 0.04).clamp(0.05, 0.5);
+                t.outlines().into_iter().map(move |l| (l, pen.clone(), width))
+            })
+            .map(|(l, color, width)| {
+                let points: Vec<[f64; 2]> = l.into_iter().map(at).collect();
+                json!({ "pts_mm": points, "w_mm": width, "color": color })
+            })
+            .collect();
+        let count = lines.len() + letters.len() + level.len();
         if count > MOST_LINES {
             return Err(LinkError::TooManyLines(count, MOST_LINES));
         }
@@ -287,9 +305,15 @@ impl Sketch {
                 line
             })
             .collect();
-        commands.push(json!({ "cmd": "sheet_line", "lines": lines }));
-        for t in &sheet.texts {
-            // Texts there have no angle: those along a line stay level.
+        let letters = letters.into_iter().map(|mut l| {
+            l["sheet"] = json!(id);
+            l
+        });
+        let lines: Vec<Value> = lines.into_iter().chain(letters).collect();
+        for part in lines.chunks(AT_ONCE) {
+            commands.push(json!({ "cmd": "sheet_line", "lines": part }));
+        }
+        for t in level {
             commands.push(json!({
                 "cmd": "sheet_text", "sheet": id, "at_mm": at(t.at), "text": t.text,
                 "height_mm": t.height.clamp(1.0, 50.0),

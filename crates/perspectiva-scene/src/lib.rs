@@ -9,7 +9,7 @@ pub mod shapes;
 mod survey;
 
 pub use features::{Circle, Features, Flight, Slope};
-pub use mesh::{Mesh, TopoEdge};
+pub use mesh::{Mesh, TopoEdge, weld};
 pub use plan::{PLAN_CUT, Plan};
 pub use survey::{Room, Survey};
 

@@ -28,6 +28,16 @@ Méthode analytique, dans `perspectiva-visibility` :
 
 Il n'y a ni pixels ni échantillonnage. Un index range les triangles par endroit de l'image : une arête n'est comparée qu'à ceux qui peuvent la couvrir. Il ne change aucun résultat, seulement le temps. Mesures : `cargo run --release -p perspectiva-project --example measure -- <dossier d'images> <maquettes.glb>`.
 
+## Objets qui se traversent
+
+Une poutre qui entre dans un mur ne partage aucune arête avec lui : la ligne où ils se rencontrent est calculée à part, module `seams`.
+
+1. Chaque paire de triangles de deux objets différents dont les boîtes se touchent est comparée. La droite commune à leurs plans est bornée par les deux triangles ; la partie commune est un morceau de la ligne.
+2. Il faut une vraie traversée, plus profonde que 0,1 mm des deux côtés. Deux objets seulement posés l'un contre l'autre ne donnent rien : leurs propres arêtes suffisent.
+3. Les morceaux alignés sont réunis, ceux qui longent une arête déjà dessinée sont retirés.
+
+Ces lignes passent ensuite par les parties cachées comme toute autre arête. Vérifié sur 200 paires de boîtes au hasard, contre un calcul par demi-espaces qui ne connaît pas les triangles.
+
 ## Reconnaître un bâtiment
 
 Dans `perspectiva-scene`, module `survey`, à partir des triangles seuls :

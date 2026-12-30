@@ -2,6 +2,8 @@
 
 Où en est le projet et par où reprendre : [AVANCEMENT](docs/AVANCEMENT.md), à tenir à jour à chaque chantier fini.
 
+**À la fin de chaque chantier, sans attendre qu'on le demande** : écrire dans AVANCEMENT ce qui est fait, essayé, pas essayé, ce qui reste et les pièges, puis envoyer sur `main`. Une nouvelle discussion doit pouvoir reprendre avec ce seul document.
+
 ## Obligatoire
 
 1. **Rust uniquement** pour l'application. Ni React, ni TypeScript, ni Electron, ni Tauri. Deux exceptions, imposées de l'extérieur : `apps/perspectiva-web/assets/sw.js`, qui garde les fichiers hors ligne dans un navigateur, et `integrations/sketchcraft/main.js`, car SketchCraft ne prend ses extensions qu'en JavaScript. Elles restent courtes et ne calculent rien du dessin.

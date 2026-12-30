@@ -43,6 +43,40 @@ impl TopoEdge {
     }
 }
 
+/// Merges points less than about `tolerance` apart: those left, and the one each point became.
+pub fn weld(points: &[Point3], tolerance: f64) -> (Vec<Point3>, Vec<u32>) {
+    /// How near the side of its cell a point is looked for in the next one too: computed twice,
+    /// the same corner may fall on either side.
+    const EDGE: f64 = 0.01;
+    let mut index: HashMap<_, u32> = HashMap::new();
+    let mut kept: Vec<Point3> = Vec::new();
+    let map = points
+        .iter()
+        .map(|p| {
+            let q = *p / tolerance;
+            let cell = q.round();
+            let off = q - cell;
+            let next = Point3::select(
+                off.abs().cmpgt(Point3::splat(0.5 - EDGE)),
+                off.signum(),
+                Point3::ZERO,
+            );
+            let known = (0..8).find_map(|i| {
+                let pick = |bit: usize, v: f64| if i >> bit & 1 == 1 { v } else { 0.0 };
+                let step = Point3::new(pick(0, next.x), pick(1, next.y), pick(2, next.z));
+                index.get(&(cell + step).as_i64vec3()).copied()
+            });
+            known.unwrap_or_else(|| {
+                kept.push(*p);
+                let i = kept.len() as u32 - 1;
+                index.insert(cell.as_i64vec3(), i);
+                i
+            })
+        })
+        .collect();
+    (kept, map)
+}
+
 impl Mesh {
     /// Lowest and highest corners; both at the origin for an empty mesh.
     pub fn bounds(&self) -> [Point3; 2] {
@@ -77,36 +111,11 @@ impl Mesh {
     /// Merges vertices less than about `tolerance` apart, which formats that repeat the vertices
     /// of every face need before their edges can be found.
     pub fn welded(&self, tolerance: f64) -> Self {
-        /// How near the side of its cell a point is looked for in the next one too: computed twice,
-        /// the same corner may fall on either side.
-        const EDGE: f64 = 0.01;
-        let mut index: HashMap<_, u32> = HashMap::new();
-        let mut out = Self::default();
-        let map: Vec<u32> = self
-            .positions
-            .iter()
-            .map(|p| {
-                let q = *p / tolerance;
-                let cell = q.round();
-                let off = q - cell;
-                let next = Point3::select(
-                    off.abs().cmpgt(Point3::splat(0.5 - EDGE)),
-                    off.signum(),
-                    Point3::ZERO,
-                );
-                let known = (0..8).find_map(|i| {
-                    let pick = |bit: usize, v: f64| if i >> bit & 1 == 1 { v } else { 0.0 };
-                    let step = Point3::new(pick(0, next.x), pick(1, next.y), pick(2, next.z));
-                    index.get(&(cell + step).as_i64vec3()).copied()
-                });
-                known.unwrap_or_else(|| {
-                    out.positions.push(*p);
-                    let i = out.positions.len() as u32 - 1;
-                    index.insert(cell.as_i64vec3(), i);
-                    i
-                })
-            })
-            .collect();
+        let (positions, map) = weld(&self.positions, tolerance);
+        let mut out = Self {
+            positions,
+            ..Self::default()
+        };
         out.triangles = self
             .triangles
             .iter()

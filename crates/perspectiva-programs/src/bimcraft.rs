@@ -10,7 +10,7 @@ use perspectiva_geometry::{Point2, Rect2};
 use perspectiva_import::{Camera, bimcraft_cameras};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{BufRead, BufReader, Write};
@@ -26,8 +26,11 @@ const CONNECT: Duration = Duration::from_millis(400);
 const ANSWER: Duration = Duration::from_secs(120);
 /// Steps BIMCraft keeps to undo. With as many, a further change may leave the same list.
 const HISTORY: usize = 200;
-/// Lines a view of BIMCraft draws of a group.
-const MOST_LINES: usize = 9_000;
+/// Lines a view of BIMCraft draws of a group: a larger drawing is in several.
+const GROUP_LINES: usize = 9_000;
+/// Lines a drawing may have. The time BIMCraft takes grows as their square: with as many, its window
+/// stops for half a minute.
+const MOST_LINES: usize = 13_000;
 /// Begins the names of what is put in a project, and the note that asks for a drawing.
 const OURS: &str = "PERSPECTIVA ";
 /// Written by the extension on a sheet that waits for its drawing, before the name of the camera.
@@ -149,8 +152,35 @@ fn size_name(paper: Paper) -> String {
     }
 }
 
-/// The lines of a script that draw a sheet in the view `place`, moved by `shift`, as one group.
-fn drawn(kind: &str, sheet: &Sheet, shift: Point2, place: &str, widths: &[f64]) -> Result<Script, LinkError> {
+/// Name of the group holding a part of a drawing, counted from 0.
+fn part_name(kind: &str, part: usize) -> String {
+    match part {
+        0 => kind.to_owned(),
+        n => format!("{kind}{PART}{})", n + 1),
+    }
+}
+
+const PART: &str = " (suite ";
+
+/// The drawing a group is a part of, and which part.
+fn part_of(name: &str) -> (&str, usize) {
+    let rest = name.rsplit_once(PART);
+    let known = rest.and_then(|(kind, n)| Some((kind, n.strip_suffix(')')?.parse::<usize>().ok()?)));
+    match known {
+        Some((kind, n)) if n > 1 => (kind, n - 1),
+        _ => (name, 0),
+    }
+}
+
+/// The lines of a script that draw a sheet in the view `place`, moved by `shift`, and how many groups
+/// they make. The frame is in the first.
+fn drawn(
+    kind: &str,
+    sheet: &Sheet,
+    shift: Point2,
+    place: &str,
+    widths: &[f64],
+) -> Result<(Script, usize), LinkError> {
     let at = |p: Point2| {
         let p = p + shift;
         [p.x, p.y].map(|v| (v * 1000.0).round() / 1000.0)
@@ -191,8 +221,12 @@ fn drawn(kind: &str, sheet: &Sheet, shift: Point2, place: &str, widths: &[f64]) 
     if members.len() > MOST_LINES {
         return Err(LinkError::TooManyLines(members.len(), MOST_LINES));
     }
-    script.add("create_group", &json!({ "ids": members, "name": kind }));
-    Ok(script)
+    let parts = members.chunks(GROUP_LINES);
+    let count = parts.len();
+    for (i, ids) in parts.enumerate() {
+        script.add("create_group", &json!({ "ids": ids, "name": part_name(kind, i) }));
+    }
+    Ok((script, count))
 }
 
 /// BIMCraft refuses a line whose length on paper is a millimetre or less, and a distant window has many.
@@ -201,6 +235,8 @@ fn drawn(kind: &str, sheet: &Sheet, shift: Point2, place: &str, widths: &[f64]) 
 fn long_enough(mut points: Vec<[f64; 2]>) -> Option<Vec<[f64; 2]>> {
     const LEAST: f64 = 1.01;
     const NOTHING: f64 = 0.01;
+    // It refuses a step of no length too, which rounding makes.
+    points.dedup();
     let step = |w: &[[f64; 2]]| Point2::from_array(w[0]).distance(Point2::from_array(w[1]));
     let length: f64 = points.windows(2).map(step).sum();
     if length < NOTHING {
@@ -389,7 +425,10 @@ impl Window {
 
     /// The views that have a drawing on a sheet, by the names they were drawn under.
     pub fn drawn(&mut self) -> Result<Vec<String>, LinkError> {
-        let one = |g: Group| Some(g.r#type.strip_prefix(OURS)?.to_owned());
+        let one = |g: Group| match part_of(g.r#type.strip_prefix(OURS)?) {
+            (view, 0) => Some(view.to_owned()),
+            _ => None,
+        };
         let all = self.list::<Group>("detailgroup")?;
         Ok(all.into_iter().filter_map(one).collect())
     }
@@ -437,7 +476,10 @@ impl Window {
     ) -> Result<Placed, LinkError> {
         let kind = format!("{OURS}{view}");
         let mut before = self.list::<Group>("detailgroup")?;
-        before.retain(|g| g.r#type == kind);
+        before.retain(|g| part_of(&g.r#type).0 == kind);
+        // The further parts of a large drawing go with the first, which tells where it stands.
+        let (before, further): (Vec<Group>, Vec<Group>) =
+            before.into_iter().partition(|g| part_of(&g.r#type).1 == 0);
         let sheets = self.list::<Paperwork>("sheet")?;
         let target = waiting.map(|w| &w.sheet).or(before.first().map(|g| &g.view));
         let target = sheets.iter().find(|s| Some(&s.guid) == target);
@@ -469,31 +511,31 @@ impl Window {
         // Whatever else was done with the drawing made before, such as a copy on another sheet, is
         // done again with the new one, whose origin is only known once it is made.
         let copies = before.get(1..).unwrap_or_default();
-        let mut origin = Point2::ZERO;
+        let mut origins: Vec<Point2> = Vec::new();
         if let Some(first) = before.first().filter(|_| !copies.is_empty()) {
-            let mut trial = drawn(&format!("{kind} (essai)"), &sheet, shift, &first.view, &widths)?;
+            let name = format!("{kind} (essai)");
+            let (mut trial, parts) = drawn(&name, &sheet, shift, &first.view, &widths)?;
             trial.add("elements", &json!({ "category": "detailgroup", "limit": 10_000 }));
             let mut answers = self.write(&trial, true)?;
             let all = answers.pop().map_or(Ok(Vec::new()), |a| {
                 understood::<Listed<Group>>(a).map(|l| l.elements)
             })?;
-            let new = all
-                .iter()
-                .rev()
-                .find(|g| g.r#type.starts_with(&kind) && before.iter().all(|b| b.guid != g.guid));
-            origin = new.map_or(Point2::ZERO, |g| {
-                Point2::from_array(g.at) - Point2::from_array(first.at)
-            });
+            let of = |i: usize| all.iter().find(|g| g.r#type == part_name(&name, i));
+            origins = (0..parts)
+                .filter_map(|i| Some(Point2::from_array(of(i)?.at) - Point2::from_array(first.at)))
+                .collect();
         }
 
         let mut script = Script::default();
-        let mut old: Vec<&str> = before.iter().map(|g| g.guid.as_str()).collect();
+        let all = || before.iter().chain(&further);
+        let mut old: Vec<&str> = all().map(|g| g.guid.as_str()).collect();
         old.extend(waiting.map(|w| w.note.as_str()));
         if !old.is_empty() {
             script.add("delete", &json!({ "ids": old }));
         }
-        if !before.is_empty() {
-            script.add("group_type", &json!({ "name": kind, "delete": true }));
+        let kinds: BTreeSet<&str> = all().map(|g| g.r#type.as_str()).collect();
+        for name in kinds {
+            script.add("group_type", &json!({ "name": name, "delete": true }));
         }
         if target.is_none() {
             script.named(
@@ -503,13 +545,15 @@ impl Window {
             );
         }
         let place = target.map_or("@sheet", |s| s.guid.as_str());
-        script.0 += &drawn(&kind, &sheet, shift, place, &widths)?.0;
+        script.0 += &drawn(&kind, &sheet, shift, place, &widths)?.0.0;
         for c in copies {
-            let at = Point2::from_array(c.at) + origin;
-            script.add(
-                "detail_group",
-                &json!({ "type": kind, "at": at.to_array(), "view": c.view }),
-            );
+            for (i, origin) in origins.iter().enumerate() {
+                let at = Point2::from_array(c.at) + *origin;
+                script.add(
+                    "detail_group",
+                    &json!({ "type": part_name(&kind, i), "at": at.to_array(), "view": c.view }),
+                );
+            }
         }
         let answers = self.write(&script, false)?;
         let sheet = match target {
@@ -532,6 +576,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn parts_of_a_drawing_are_told_from_drawings() {
+        for (kind, part) in [
+            ("PERSPECTIVA Salon", 0),
+            ("PERSPECTIVA Salon", 1),
+            ("PERSPECTIVA A (suite", 4),
+        ] {
+            let name = part_name(kind, part);
+            assert_eq!(part_of(&name), (kind, part), "{name}");
+        }
+        assert_eq!(part_of("PERSPECTIVA Salon (suite x)").1, 0);
+    }
+
+    #[test]
     fn short_lines_keep_their_place() {
         let long = vec![[0.0, 0.0], [3.0, 4.0]];
         assert_eq!(long_enough(long.clone()), Some(long));
@@ -552,5 +609,7 @@ mod tests {
             );
         }
         assert_eq!(long_enough(vec![[1.0, 1.0], [1.001, 1.0]]), None);
+        let twice = vec![[0.0, 0.0], [3.0, 4.0], [3.0, 4.0], [0.0, 4.0]];
+        assert_eq!(long_enough(twice).unwrap().len(), 3);
     }
 }

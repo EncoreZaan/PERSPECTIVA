@@ -12,9 +12,11 @@ use perspectiva_projection::Projector;
 use perspectiva_scene::{Object, Scene};
 
 mod light;
+mod seams;
 mod spread;
 
 pub use light::{Light, Shadows};
+pub use seams::seams;
 pub use spread::spread;
 
 /// Slack of the pyramid's sides, metres. A line running exactly behind the common edge of two faces
@@ -612,6 +614,36 @@ impl Sight {
                     whole: [t0 == 0.0 && s.range[0] == 0.0, t1 == 1.0 && s.range[1] == 1.0],
                 })
                 .collect()
+        });
+        let mut all: Vec<DrawnEdge> = drawn.into_iter().flatten().collect();
+        all.extend(self.seams(scene));
+        all
+    }
+
+    /// The lines where objects go through each other: edges of what is seen, though of no mesh.
+    fn seams(&self, scene: &Scene) -> Vec<DrawnEdge> {
+        let lines = seams(scene.visible().filter(|(_, o)| self.frame.may_show(o)));
+        let steps: Vec<_> = lines
+            .iter()
+            .flat_map(|(object, run)| run.windows(2).map(|w| (*object, [w[0], w[1]])))
+            .collect();
+        let drawn = spread(&steps, |(object, [from, to])| {
+            let Some([t0, t1]) = self.frame.keep(*from, *to) else {
+                return Vec::new();
+            };
+            let (a, b) = (from.lerp(*to, t0), from.lerp(*to, t1));
+            let spans = self.occluders.split(a, b).into_iter();
+            spans
+                .map(|s| DrawnEdge {
+                    a: a.lerp(b, s.range[0]),
+                    b: a.lerp(b, s.range[1]),
+                    object: *object,
+                    role: EdgeRole::Primary,
+                    visible: s.visible,
+                    crease: true,
+                    whole: [t0 == 0.0 && s.range[0] == 0.0, t1 == 1.0 && s.range[1] == 1.0],
+                })
+                .collect::<Vec<_>>()
         });
         drawn.into_iter().flatten().collect()
     }

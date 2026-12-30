@@ -77,6 +77,21 @@ pub struct Text {
     pub angle: f64,
 }
 
+impl Text {
+    /// The outlines of its letters at their place, for programs that write nothing at an angle. Each is
+    /// closed: its last point is its first.
+    pub fn outlines(&self) -> Vec<Vec<Point2>> {
+        let (s, c) = trig::sin_cos(self.angle);
+        let along = Point2::new(c, s);
+        let place = |p: Point2| self.at + along * p.x + along.perp() * p.y;
+        let mut all = font::outlines(&self.text, self.height);
+        for p in all.iter_mut().flatten() {
+            *p = place(*p);
+        }
+        all
+    }
+}
+
 /// A drawing at its place on paper.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sheet {

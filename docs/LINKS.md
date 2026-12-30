@@ -40,8 +40,9 @@ PERSPECTIVA reste un logiciel à part, relié aux deux autres. Il n'y a pas de c
 - Une extension n'a pas le droit de lancer un programme : sans la case à cocher, PERSPECTIVA doit être déjà ouvert pour répondre aux boutons.
 - Une fenêtre de PERSPECTIVA ouverte sur un autre projet ne répond pas aux boutons et n'est pas remplacée : ouvrir le projet en direct.
 - Un cadrage décalé (`shift`) n'existe pas dans une caméra BIMCraft ou SketchCraft : elle reprend l'œil et le regard, pas le décentrement.
-- Un dessin prend au plus 9 000 traits dans BIMCraft et 4 900 dans SketchCraft. Au-delà, c'est dit et rien n'est posé.
-- BIMCraft refuse un trait de 1 mm ou moins : il est repassé sur lui-même, sans changer ce qui se voit. SketchCraft ne sait pas incliner un texte.
+- Les traits bout à bout sont réunis en lignes brisées avant l'envoi. Ensuite, un dessin en prend au plus 13 000 dans BIMCraft et 40 000 dans SketchCraft. Au-delà, c'est dit et rien n'est posé.
+- Au-delà de 9 000 traits, un dessin occupe plusieurs groupes dans BIMCraft, `PERSPECTIVA <vue>` puis `… (suite 2)`. Ils sont remplacés et effacés ensemble. Le temps de BIMCraft croît comme le carré du nombre d'éléments : c'est lui qui fixe la limite, environ 15 secondes pour un très grand dessin.
+- BIMCraft refuse un trait de 1 mm ou moins : il est repassé sur lui-même, sans changer ce qui se voit. SketchCraft ne sait pas incliner un texte : un texte incliné y est tracé en contours de lettres, qui ne se corrigent plus comme du texte.
 - Une vue 3D de BIMCraft sans perspective n'est pas prise. Une caméra hors des limites de PERSPECTIVA (objectif ou inclinaison extrême) est signalée, pas dessinée.
 - Un navigateur, donc un iPad, ne parle pas aux autres logiciels : il lit les caméras du fichier, sans suivi.
 
