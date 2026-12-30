@@ -35,15 +35,17 @@ jobs:
       - name: Réglages de compilation
         run: echo "RUSTFLAGS=-C target-feature=+crt-static --remap-path-prefix=$(cygpath -w ~/.cargo)=cargo --remap-path-prefix=$(cygpath -w ~/.rustup)=rustup --remap-path-prefix=$(cygpath -w "$PWD")=perspectiva" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo build --release --locked -p perspectiva-desktop -p perspectiva-mcp -p perspectiva-setup
       - name: Licences des composants
         run: |
           name="cargo-about-$ABOUT-x86_64-pc-windows-msvc"
           curl -sSfL -o about.tar.gz "https://github.com/EmbarkStudios/cargo-about/releases/download/$ABOUT/$name.tar.gz"
           echo "$ABOUT_SHA256  about.tar.gz" | sha256sum -c -
           tar -xzf about.tar.gz
+          # Those of every system: the list is read whole before it is sorted.
+          cargo fetch --locked
           "./$name/cargo-about.exe" generate --locked --offline --workspace -m Cargo.toml -c apps/perspectiva-setup/about.toml -o licences.txt apps/perspectiva-setup/about.hbs
           grep -q "^- egui " licences.txt
+      - run: cargo build --release --locked -p perspectiva-desktop -p perspectiva-mcp -p perspectiva-setup
       - name: Assembler
         run: |
           mkdir sortie
