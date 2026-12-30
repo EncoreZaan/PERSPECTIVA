@@ -214,3 +214,18 @@ pub fn problem(e: &ProjectError) -> String {
         _ => e.to_string(),
     }
 }
+
+/// Why the project cannot be shown on a tablet.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn not_shown(e: &perspectiva_share::ShareError) -> String {
+    use perspectiva_share::ShareError;
+    match e {
+        ShareError::NoPage(_) | ShareError::Damaged(_) => {
+            "La page pour iPad (ipad.zip) n'est pas à côté du programme : réinstallez PERSPECTIVA".into()
+        }
+        ShareError::NoNetwork => {
+            "Cet ordinateur n'est sur aucun réseau : reliez-le au Wi-Fi de l'iPad".into()
+        }
+        e => format!("Le projet ne peut pas être montré : {e}"),
+    }
+}

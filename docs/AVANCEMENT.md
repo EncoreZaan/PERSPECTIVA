@@ -15,6 +15,7 @@ PERSPECTIVA transforme une maquette d'architecture en dessin de perspective exac
 | Programme d'installation Windows, publié à chaque étiquette `v…` | https://github.com/EncoreZaan/PERSPECTIVA/releases/latest |
 | Caisses et décisions | [ARCHITECTURE](ARCHITECTURE.md) |
 | Lien avec BIMCraft et SketchCraft | [LINKS](LINKS.md) |
+| Montrer sur un iPad | [IPAD](IPAD.md) |
 | Outils pour les IA | [MCP](MCP.md) |
 | Format des projets, `SCHEMA` 4 | [FILE_FORMAT](FILE_FORMAT.md) |
 
@@ -27,7 +28,7 @@ PERSPECTIVA transforme une maquette d'architecture en dessin de perspective exac
 | Caméras | placées sur le plan comme dans Revit, de face, à 45° ou libres, hauteur d'œil réglable, vues multiples |
 | Par-dessus le dessin | cotes, textes, crayon, ligne, cercle, gomme |
 | Sorties | PDF, SVG, DXF, PNG à l'échelle, une vue ou toutes |
-| IA | 58 outils MCP, seuls ou dans la fenêtre ouverte (port 7979) |
+| IA | 59 outils MCP, seuls ou dans la fenêtre ouverte (port 7979) |
 | Diffusion | web hors ligne, installateur Windows, vérifications automatiques à chaque `push` |
 | 0.3.0 : BIMCraft et SketchCraft | extensions officielles dans les deux, projet ouvert suivi en direct, caméras devenues vues, dessin posé sur une feuille |
 | 0.4.0 : à la demande | PERSPECTIVA s'ouvre quand un bouton de BIMCraft ou SketchCraft le demande ; feuilles gardées à jour. Deux cases à cocher |
@@ -39,6 +40,7 @@ PERSPECTIVA transforme une maquette d'architecture en dessin de perspective exac
 | Objets qui se traversent | leur ligne d'intersection est calculée et dessinée ([GEOMETRY](GEOMETRY.md)) | 200 paires au hasard contre un autre calcul ; deux vraies maquettes regardées avant et après ; 0 à 10 ms de plus par image, 160 ms sur une tour de 9 500 objets |
 | Grands dessins | 13 000 traits dans BIMCraft, 40 000 dans SketchCraft, traits réunis bout à bout ([LINKS](LINKS.md)) | dessin complet d'une maquette de 949 objets dans une vraie fenêtre BIMCraft, 16 s, remplacé en 15 s ; 384 objets dans SketchCraft, 0,7 s |
 | Verre de SketchUp | reconnu par la transparence ou le nom de sa matière ([IMPORT_PIPELINE](IMPORT_PIPELINE.md)) | deux fichiers écrits par le moteur de SketchUp, 2017 et 2021 ; 117 fichiers d'essai sur 137 lus, une villa de 1 006 objets |
+| Montrer sur un iPad | l'ordinateur donne la page et le projet sur le Wi-Fi, avec un code ; l'iPad suit en direct ([IPAD](IPAD.md)) | par l'adresse du Wi-Fi, avec WebKit, le moteur de Safari, réglé comme un iPad Pro : affichage, changement reçu, vues gardées une fois touché, retour, coupure. **Pas sur un vrai iPad** |
 | Textes inclinés | tracés en lettres dans SketchCraft | deux cotes inclinées dans SketchCraft, regardées |
 
 **Essayé pour la 0.4.0**, sur Windows : demande écrite dans un modèle par le moteur de SketchCraft, puis dans une vraie fenêtre BIMCraft ; PERSPECTIVA s'ouvre et pose le dessin en 2 à 3 secondes ; caméra déplacée dans BIMCraft ou SketchCraft, feuille refaite seule 12 à 13 secondes après. **Pas essayé** : le redémarrage de Windows, le relais du veilleur à une nouvelle version pendant une installation.
@@ -64,7 +66,7 @@ Rien n'est bloquant. Dans l'ordre d'utilité :
 ## Limites connues
 
 - Les boutons n'ouvrent PERSPECTIVA que si la case est cochée, sur Windows. Une fenêtre ouverte sur un autre projet ne leur répond pas.
-- Le suivi en direct demande un ordinateur ; un iPad lit le fichier et ses caméras.
+- Le suivi en direct demande un ordinateur ; un iPad suit cet ordinateur ([IPAD](IPAD.md)), ou lit le fichier et ses caméras.
 - Une feuille gardée à jour est refaite une fois à chaque ouverture du projet, même sans changement.
 - Les autres limites du lien sont dans [LINKS](LINKS.md), celles du projet dans le [README](../README.md).
 
@@ -74,7 +76,6 @@ Pistes étudiées le 30 décembre 2026. Reste, dans l'ordre conseillé :
 
 | Limite | Comment la lever | Dépend de nous |
 | --- | --- | --- |
-| iPad sans suivi en direct | le PC sert la page et la maquette sur le Wi-Fi, avec un code d'accès : la page de GitHub n'a pas le droit de parler à un PC | oui, à essayer sur un vrai iPad |
 | IFC et Revit seulement sur ordinateur | étendre le convertisseur web au lecteur de BIMCraft : à vérifier, mémoire et poids sur iPad | à vérifier |
 | Cadrage décalé absent des caméras | BIMCraft et SketchCraft doivent l'ajouter ; le dessin posé sur la feuille est déjà juste | non, à leur proposer |
 | Avertissement de Windows à l'installation | signature : certificat payant, ou service gratuit pour logiciels libres une fois la licence choisie | non, décision et compte |
@@ -95,4 +96,7 @@ Les commandes à passer avant de rendre un travail sont dans [AGENTS.md](../AGEN
 - Le convertisseur web de BIMCraft se fait à la main ([IMPORT_PIPELINE](IMPORT_PIPELINE.md)) : il prend trop de mémoire pour les machines de GitHub.
 - Un seul appareil graphique à la fois dans les essais d'interface, sinon le pilote DirectX 12 de certaines machines tombe.
 - Le port 7878 est souvent pris par un autre logiciel : PERSPECTIVA utilise 7979.
+- `ipad.zip` doit être à côté du programme : la publication le fait ; pour un essai, donner le sien par `PERSPECTIVA_IPAD`.
+- Un nombre d'essais passe par `playwright` en Python, avec WebKit : c'est ce qui ressemble le plus à un iPad sans en avoir un.
+- `gh api` abîme les fichiers binaires : prendre `raw.githubusercontent.com`.
 - Les programmes publiés sont compilés par GitHub, pour qu'aucun chemin d'ordinateur n'y reste.

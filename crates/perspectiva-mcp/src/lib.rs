@@ -14,7 +14,7 @@ use rmcp::ServiceExt;
 
 /// Serves one client over standard input and output, until it leaves.
 pub async fn serve_stdio(session: SharedSession) -> Result<(), Box<dyn std::error::Error>> {
-    Server::new(session)
+    Server::new(session, perspectiva_share::Share::default())
         .serve(rmcp::transport::stdio())
         .await?
         .waiting()

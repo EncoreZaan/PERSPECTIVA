@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>PERSPECTIVA</string>
+  <key>CFBundleDisplayName</key><string>PERSPECTIVA</string>
+  <key>CFBundleIdentifier</key><string>io.github.encorezaan.perspectiva</string>
+  <key>CFBundleExecutable</key><string>perspectiva-desktop</string>
+  <key>CFBundleIconFile</key><string>perspectiva</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>@VERSION@</string>
+  <key>CFBundleVersion</key><string>@VERSION@</string>
+  <key>CFBundleDevelopmentRegion</key><string>fr</string>
+  <key>LSMinimumSystemVersion</key><string>11.0</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.graphics-design</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSLocalNetworkUsageDescription</key><string>Pour montrer le dessin sur un iPad du même Wi-Fi, quand vous le demandez.</string>
+</dict>
+</plist>

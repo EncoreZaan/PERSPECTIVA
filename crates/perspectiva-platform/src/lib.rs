@@ -13,7 +13,7 @@ use desktop as host;
 use web as host;
 
 use perspectiva_project::{
-    Adjustment, BIMCRAFT_EXTENSIONS, Maquette, Origin, ProjectError, READ_EXTENSIONS, Reading,
+    Adjustment, BIMCRAFT_EXTENSIONS, Document, Maquette, Origin, ProjectError, READ_EXTENSIONS, Reading,
 };
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -64,8 +64,21 @@ pub enum Event {
     /// What was to be opened live is what is followed already.
     #[cfg(not(target_arch = "wasm32"))]
     Followed,
+    /// What the computer that gave this page does.
+    Computer(Computer),
     /// Something done in one of them: what to say of it, or why it was not.
     Done(Result<String, ProjectError>),
+}
+
+/// News of the computer whose project a page shows.
+pub enum Computer {
+    /// Its project as it is now.
+    Shows(Box<Document>),
+    /// It does not answer for now.
+    Silent,
+    /// It shows its project no more, or with another code.
+    Gone,
+    Unreadable(ProjectError),
 }
 
 /// Runs dialogs and holds their outcome until it is read.
@@ -169,6 +182,20 @@ impl Inbox {
             let _ = sender.send(work());
             wake();
         });
+    }
+
+    /// Follows the project of the computer that gave this page, if one did.
+    #[cfg(target_arch = "wasm32")]
+    pub fn follow_computer(&self, wake: impl Fn() + Send + 'static) -> bool {
+        let sender = self.sender.clone();
+        let follows = host::given_by_computer();
+        if follows {
+            run(host::follow_computer(move |news| {
+                let _ = sender.send(Event::Computer(news));
+                wake();
+            }));
+        }
+        follows
     }
 
     /// Reads what [`keep`] kept.

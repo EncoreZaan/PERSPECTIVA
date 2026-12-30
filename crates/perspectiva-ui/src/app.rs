@@ -7,10 +7,10 @@ use egui::{Key, KeyboardShortcut, Modifiers, Panel, RichText, Ui};
 use perspectiva_construction::{Drawing, Layer};
 use perspectiva_export::Format;
 use perspectiva_geometry::UprightBox;
-use perspectiva_platform::{Event, File, Inbox, Model};
+use perspectiva_platform::{Computer, Event, File, Inbox, Model};
 use perspectiva_project::{
-    Adjustment, Document, LightSetup, Origin, ProjectError, Session, SharedSession, Step, Template, View,
-    ViewRequest, file_name, lock, tenths,
+    Adjustment, Document, LightSetup, Mirror, Origin, ProjectError, Session, SharedSession, Step, Taken,
+    Template, View, ViewRequest, file_name, lock, tenths,
 };
 use perspectiva_projection::Projector;
 use perspectiva_scene::{Plan, Scene};
@@ -162,6 +162,11 @@ enum Action {
     /// Reads the model again with another unit or upright axis.
     Adjust(Adjustment),
     Follow(bool),
+    /// Goes back to what the computer that gave this page shows.
+    ComeBack,
+    /// Shows the project on a tablet, or no more.
+    #[cfg(not(target_arch = "wasm32"))]
+    Share(bool),
     #[cfg(not(target_arch = "wasm32"))]
     KeepSheets(bool),
     #[cfg(not(target_arch = "wasm32"))]
@@ -250,6 +255,15 @@ pub struct App {
     steps: Option<(u64, Vec<Step>)>,
     /// Revision kept for the next start.
     kept: u64,
+    /// What the computer that gave this page shows, and whether it answers.
+    mirror: Mirror,
+    computer: Option<bool>,
+    /// Shows the project on tablets.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub share: perspectiva_share::Share,
+    /// Whether the window that tells how to join is open.
+    #[cfg(not(target_arch = "wasm32"))]
+    inviting: bool,
     /// Address of the MCP server, when this window has one.
     pub mcp: Option<String>,
 }
@@ -259,8 +273,17 @@ impl App {
         let mut message = None;
         let inbox = Inbox::default();
         let mut recalled = None;
+        #[cfg(target_arch = "wasm32")]
+        let computer = {
+            let context = cc.egui_ctx.clone();
+            inbox.follow_computer(move || context.request_repaint())
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        let computer = false;
         // The project left last time, if any. Nothing is kept without a storage: a test, say.
-        if let Some(storage) = cc.storage {
+        // A page given by a computer starts from what that computer shows.
+        let storage = cc.storage.filter(|_| !computer);
+        if let Some(storage) = storage {
             let context = cc.egui_ctx.clone();
             inbox.recall(move || context.request_repaint());
             recalled = storage.get_string(LINK).filter(|p| !p.is_empty()).map(Into::into);
@@ -318,9 +341,15 @@ impl App {
             listed: Listed::default(),
             #[cfg(not(target_arch = "wasm32"))]
             live: None,
-            recalling: cc.storage.is_some(),
+            recalling: storage.is_some(),
             steps: None,
             kept,
+            mirror: Mirror::default(),
+            computer: computer.then_some(true),
+            #[cfg(not(target_arch = "wasm32"))]
+            share: perspectiva_share::Share::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            inviting: false,
             mcp: None,
         }
     }
@@ -441,6 +470,32 @@ impl App {
         }
     }
 
+    /// Takes what the computer that gave this page does.
+    fn hear(&mut self, news: Computer, session: &mut Session) {
+        self.computer = Some(matches!(news, Computer::Shows(_) | Computer::Unreadable(_)));
+        let taken = match news {
+            Computer::Shows(d) => self.mirror.take(*d, session),
+            Computer::Silent => return,
+            Computer::Gone => {
+                let said = "L'ordinateur ne montre plus son projet. Ce qui est ici reste : enregistrez-le pour le garder";
+                self.message = Some((said.into(), false));
+                return;
+            }
+            Computer::Unreadable(e) => Err(e),
+        };
+        match taken {
+            Ok(Taken::First) => self.show_whole(&session.document().clone()),
+            Ok(Taken::Model) => {
+                self.message = Some(("La maquette a changé : votre dessin est à jour".into(), false));
+            }
+            Ok(Taken::Whole | Taken::Nothing) => {}
+            Err(e) => {
+                let why = labels::problem(&e);
+                self.message = Some((format!("Le projet de l'ordinateur ne s'ouvre pas : {why}"), true));
+            }
+        }
+    }
+
     fn show_whole(&mut self, d: &Document) {
         self.selected = None;
         self.tools.rest();
@@ -485,6 +540,7 @@ impl App {
                     }
                 }
                 Event::Recalled(_) => self.recalling = false,
+                Event::Computer(news) => self.hear(news, session),
                 Event::Saved(name, path) => {
                     self.message = Some((format!("{name} est enregistré"), false));
                     #[cfg(not(target_arch = "wasm32"))]
@@ -579,6 +635,21 @@ impl App {
                 if ui.button("Enregistrer…").clicked() {
                     action = Some(Action::Save);
                     ui.close();
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    ui.separator();
+                    if ui
+                        .button("Montrer sur un iPad…")
+                        .on_hover_text("L'iPad, sur le même Wi-Fi, montre le dessin et suit ce que vous faites ici")
+                        .clicked()
+                    {
+                        self.inviting = true;
+                        if self.share.invitation().is_none() {
+                            action = Some(Action::Share(true));
+                        }
+                        ui.close();
+                    }
                 }
             });
             ui.menu_button("Exporter", |ui| {
@@ -932,8 +1003,77 @@ impl App {
         panels::settings(ui, d, chosen, built.room.is_some(), steps);
     }
 
-    fn status(&mut self, ui: &mut Ui, d: &Document, session: &Session) {
+    /// How a tablet joins, while the project is shown.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn invitation(&mut self, ctx: &egui::Context) -> Option<Action> {
+        let invitation = self.share.invitation().filter(|_| self.inviting)?;
+        let (mut open, mut action) = (true, None);
+        egui::Window::new("Montrer sur un iPad")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.set_max_width(320.0);
+                ui.label("Avec l'appareil photo d'un iPad ou d'un téléphone du même Wi-Fi, visez ce carré :");
+                ui.vertical_centered(|ui| panels::squares(ui, &invitation.squares()));
+                ui.label("Ou tapez cette adresse dans son navigateur :");
+                ui.add(egui::Label::new(RichText::new(&invitation.url).monospace()).selectable(true));
+                if !invitation.others.is_empty() {
+                    ui.collapsing("Si elle ne répond pas", |ui| {
+                        ui.label("Autres adresses de cet ordinateur :");
+                        for a in &invitation.others {
+                            ui.add(egui::Label::new(RichText::new(a).monospace()).selectable(true));
+                        }
+                    });
+                }
+                ui.weak("La première fois, Windows demande s'il autorise PERSPECTIVA sur le réseau : acceptez pour les réseaux privés. Qui a cette adresse voit le projet, sans pouvoir le changer : ne la donnez que chez vous.");
+                ui.separator();
+                ui.horizontal(|ui| {
+                    ui.label(match self.share.watching() {
+                        0 => "Personne ne regarde encore".into(),
+                        1 => "Un appareil regarde".into(),
+                        n => format!("{n} appareils regardent"),
+                    });
+                    if ui.button("Ne plus montrer").clicked() {
+                        action = Some(Action::Share(false));
+                    }
+                });
+            });
+        self.inviting = open;
+        // Tablets come and go without a word to this window.
+        ctx.request_repaint_after(Duration::from_secs(1));
+        action
+    }
+
+    fn status(&mut self, ui: &mut Ui, d: &Document, session: &Session) -> Option<Action> {
+        let mut action = None;
         ui.horizontal_wrapped(|ui| {
+            if let Some(answers) = self.computer {
+                let apart = self.mirror.is_apart(session);
+                match (answers, apart) {
+                    (false, _) => ui.colored_label(ui.visuals().warn_fg_color, "L'ordinateur ne répond pas"),
+                    (true, false) => ui
+                        .label("Montre le dessin de l'ordinateur")
+                        .on_hover_text("Dès que vous changez quelque chose ici, vos vues restent et seule la maquette suit"),
+                    (true, true) => ui.label("Vos vues ; la maquette suit l'ordinateur"),
+                };
+                if apart && ui.button("Revenir au dessin de l'ordinateur").clicked() {
+                    action = Some(Action::ComeBack);
+                }
+                ui.separator();
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            if self.share.invitation().is_some() {
+                let text = match self.share.watching() {
+                    0 => "Montré sur le Wi-Fi".to_owned(),
+                    n => format!("Montré sur {n} appareil{}", if n > 1 { "s" } else { "" }),
+                };
+                if ui.link(text).clicked() {
+                    self.inviting = true;
+                }
+                ui.separator();
+            }
             if let Some((name, _)) = &self.reading {
                 ui.spinner();
                 ui.label(format!("Lecture de {name}…"));
@@ -992,6 +1132,7 @@ impl App {
                 ui.label(format!("MCP : {address}"));
             }
         });
+        action
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -1126,6 +1267,25 @@ impl App {
                 session.follow_link(follow);
                 Ok(())
             }
+            Action::ComeBack => {
+                let done = self.mirror.come_back(session);
+                self.show_whole(&session.document().clone());
+                done
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            Action::Share(false) => {
+                self.share.stop();
+                self.inviting = false;
+                Ok(())
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            Action::Share(true) => {
+                self.message = self.share.start(&self.session).err().map(|e| {
+                    self.inviting = false;
+                    (labels::not_shown(&e), true)
+                });
+                return;
+            }
             #[cfg(not(target_arch = "wasm32"))]
             Action::KeepSheets(keep) => session.keep_sheets(keep),
             Action::Adjust(adjustment) => match &session.document().maquette {
@@ -1206,7 +1366,13 @@ impl eframe::App for App {
             action = self.top(ui, &mut d, &session).or(action.take());
             ui.add_space(4.0);
         });
-        Panel::bottom("status").show(ui, |ui| self.status(ui, &d, &session));
+        Panel::bottom("status").show(ui, |ui| {
+            action = self.status(ui, &d, &session).or(action.take());
+        });
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            action = self.invitation(&ctx).or(action.take());
+        }
         if width >= WIDE {
             Panel::left("model")
                 .default_size(250.0)

@@ -6,7 +6,8 @@ fn main() {
     use wasm_bindgen::JsCast;
 
     // Kept for offline use; without it (a private tab, say) the app works all the same.
-    if let Some(w) = web_sys::window() {
+    // A browser keeps nothing for a page that a computer nearby gave, and has not even the means to ask.
+    if let Some(w) = web_sys::window().filter(|w| w.is_secure_context()) {
         let _ = w.navigator().service_worker().register("sw.js");
     }
     let page = web_sys::window().and_then(|w| w.document());

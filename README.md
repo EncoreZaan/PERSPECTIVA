@@ -50,10 +50,11 @@ Le site se met à jour à chaque envoi sur `main`, si toutes les vérifications 
 - Cotes, textes, crayon, ligne, cercle et gomme par-dessus le dessin.
 - Export SVG, PDF, DXF et PNG à l'échelle du papier, d'une vue ou de toutes ; étapes cotées pour refaire le dessin à la main.
 - Annuler/rétablir, sauvegarde automatique, fichier de projet versionné (`.perspectiva`, maquette comprise).
-- 58 outils MCP pour Claude, Antigravity, OpenCode, Codex, Gemini CLI, Cursor, VS Code.
+- Montré en direct sur un iPad du même Wi-Fi ([détail](docs/IPAD.md)).
+- 59 outils MCP pour Claude, Antigravity, OpenCode, Codex, Gemini CLI, Cursor, VS Code.
 
-**Limites** : IFC et Revit passent par BIMCraft, sur ordinateur ; un navigateur ne peut pas suivre une maquette tout seul . Suite dans la [feuille de route](docs/ROADMAP.md).
+**Limites** : IFC et Revit passent par BIMCraft, sur ordinateur. Suite dans la [feuille de route](docs/ROADMAP.md).
 
 ## Documentation
 
-[Produit](docs/PRODUCT_SPEC.md) · [Architecture](docs/ARCHITECTURE.md) · [Géométrie](docs/GEOMETRY.md) · [Projection](docs/PROJECTION.md) · [Construction](docs/CONSTRUCTION.md) · [MCP](docs/MCP.md) · [Format de fichier](docs/FILE_FORMAT.md) · [Import](docs/IMPORT_PIPELINE.md) · [BIMCraft et SketchCraft](docs/LINKS.md) · [Tests](docs/TEST_STRATEGY.md) · [Feuille de route](docs/ROADMAP.md) · Audits [BIMCraft](docs/integrations/BIMCRAFT_AUDIT.md) et [SketCraft](docs/integrations/SKETCRAFT_AUDIT.md) · [Avancement](docs/AVANCEMENT.md) · [Règles pour les agents](AGENTS.md)
+[Produit](docs/PRODUCT_SPEC.md) · [Architecture](docs/ARCHITECTURE.md) · [Géométrie](docs/GEOMETRY.md) · [Projection](docs/PROJECTION.md) · [Construction](docs/CONSTRUCTION.md) · [MCP](docs/MCP.md) · [Format de fichier](docs/FILE_FORMAT.md) · [Import](docs/IMPORT_PIPELINE.md) · [BIMCraft et SketchCraft](docs/LINKS.md) · [iPad](docs/IPAD.md) · [Tests](docs/TEST_STRATEGY.md) · [Feuille de route](docs/ROADMAP.md) · Audits [BIMCraft](docs/integrations/BIMCRAFT_AUDIT.md) et [SketCraft](docs/integrations/SKETCRAFT_AUDIT.md) · [Avancement](docs/AVANCEMENT.md) · [Règles pour les agents](AGENTS.md)

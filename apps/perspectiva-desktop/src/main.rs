@@ -11,6 +11,7 @@ mod attendant;
 use perspectiva_project::{
     Document, Folders, Program, SharedSession, Startup, Template, be_present, folder, follow, share,
 };
+use perspectiva_share::Share;
 use std::error::Error;
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -19,14 +20,14 @@ use std::sync::mpsc::channel;
 const PORT: u16 = 7979;
 
 /// Starts the MCP server on a thread of its own and waits until it listens.
-fn start_mcp(session: SharedSession, port: u16) -> Result<SocketAddr, String> {
+fn start_mcp(session: SharedSession, share: Share, port: u16) -> Result<SocketAddr, String> {
     let (sender, receiver) = channel::<Result<SocketAddr, String>>();
     std::thread::spawn(move || {
         let ready = sender.clone();
         let served = tokio::runtime::Runtime::new()
             .map_err(|e| e.to_string())
             .and_then(|runtime| {
-                let serve = perspectiva_mcp::serve_http(session, port, move |a| {
+                let serve = perspectiva_mcp::serve_http(session, share, port, move |a| {
                     let _ = ready.send(Ok(a));
                 });
                 runtime.block_on(serve).map_err(|e| e.to_string())
@@ -68,6 +69,7 @@ fn remove_buttons() -> Result<(), Box<dyn Error>> {
 fn main() -> Result<(), Box<dyn Error>> {
     tracing_subscriber::fmt().with_writer(std::io::stderr).init();
     let session = share(Document::new(Template::FurnishedRoom));
+    let tablets = Share::default();
     let (mut mcp, mut file, mut live) = (None, None, None);
     let mut args = std::env::args_os().skip(1).peekable();
     while let Some(arg) = args.next() {
@@ -76,11 +78,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             if given.is_some() {
                 args.next();
             }
-            mcp = Some(match start_mcp(session.clone(), given.unwrap_or(PORT)) {
-                Ok(address) => format!("http://{address}/mcp"),
-                // The window still opens, and says so.
-                Err(e) => e,
-            });
+            mcp = Some(
+                match start_mcp(session.clone(), tablets.clone(), given.unwrap_or(PORT)) {
+                    Ok(address) => format!("http://{address}/mcp"),
+                    // The window still opens, and says so.
+                    Err(e) => e,
+                },
+            );
         } else if arg == "--extensions" {
             let all = Folders::of_this_computer().extensions();
             return match args.next().as_deref().and_then(|a| a.to_str()) {
@@ -126,6 +130,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         Box::new(move |cc| {
             let mut app = perspectiva_ui::App::new(cc, session);
             app.mcp = mcp;
+            app.share = tablets;
             if let Some(file) = file {
                 app.open_path(&cc.egui_ctx, file);
             }

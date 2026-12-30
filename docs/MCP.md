@@ -29,6 +29,7 @@ Clients : `claude-code`, `claude-desktop`, `antigravity`, `opencode`, `codex`, `
 | Projet | `new_project` `get_project` `load_project` `open_project` `save_project` `undo` `redo` |
 | Maquette importée | `recent_models` `import_model` `follow_model` `adjust_model` `survey_model` |
 | BIMCraft et SketchCraft ouverts | `open_live` `send_to_sheet` `send_camera` `program_buttons` |
+| iPad | `show_on_tablet` |
 | Vues et caméras | `list_views` `place_camera` `frame_room` `orient_view` `duplicate_view` `open_view` `rename_view` `remove_view` |
 | Modèle fait ici | `set_volume` `list_objects` `add_objects` `update_object` `duplicate_object` `remove_objects` `add_openings` `update_opening` `remove_opening` `set_visibility` |
 | Observateur | `compose_view` `set_observer` `move_observer` `look_at` |
@@ -41,6 +42,8 @@ Plus deux modèles de demande et trois ressources. Exemples de demande : « Ouvr
 `recent_models` donne les maquettes ouvertes dernièrement dans BIMCraft et SketchCraft. `import_model` lit `.skp`, `.obj`, `.sketchcraft` et `.glb` sans rien d'autre, et `.bimc`, `.bimcraft`, `.ifc` et `.rvt` par BIMCraft, qui doit être installé. Avec `follow`, le dessin se refait à chaque enregistrement de la maquette. `keep_views` remplace la maquette par une version plus récente en gardant les vues.
 
 `open_live` prend le projet ouvert dans la fenêtre de BIMCraft ou SketchCraft : ses changements arrivent sans enregistrer et ses caméras deviennent des vues. `send_to_sheet` y pose le dessin sur une feuille, `send_camera` y place la caméra d'une vue, `program_buttons` installe ou retire les boutons PERSPECTIVA, et avec `open_when_asked` le fait s'ouvrir à leur demande. `follow_model` avec `keep_sheets` garde les feuilles à jour. Détail : [LINKS](LINKS.md).
+
+`show_on_tablet` montre le projet sur un iPad du même Wi-Fi, qui suit ce que fait l'IA : [IPAD](IPAD.md). À n'appeler que si la personne le demande.
 
 ## Sécurité
 

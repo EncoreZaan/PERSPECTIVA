@@ -10,6 +10,7 @@ use perspectiva_project::{
 };
 use perspectiva_projection::{Projector, VanishingPoint};
 use perspectiva_scene::Object;
+use perspectiva_share::Share;
 use rmcp::handler::server::router::{prompt::PromptRouter, tool::ToolRouter};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
@@ -66,6 +67,7 @@ connected, the person sees each change live.";
 #[derive(Clone)]
 pub struct Server {
     session: SharedSession,
+    share: Share,
     tool_router: ToolRouter<Self>,
     prompt_router: PromptRouter<Self>,
 }
@@ -172,9 +174,10 @@ fn picture(d: &Document, dpi: f64) -> Result<ContentBlock, Failure> {
 }
 
 impl Server {
-    pub fn new(session: SharedSession) -> Self {
+    pub fn new(session: SharedSession, share: Share) -> Self {
         Self {
             session,
+            share,
             tool_router: Self::tool_router(),
             prompt_router: Self::prompt_router(),
         }
@@ -621,6 +624,30 @@ impl Server {
             Ok(json!({ "programs": all, "opens_when_asked": opens }))
         };
         answer(work())
+    }
+
+    #[tool(annotations(destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
+    /// Show the project on an iPad, a phone or another computer of the same network: `on` true gives an
+    /// address to open there, false stops, and nothing tells how it stands. The other device follows
+    /// what is done here, live; whoever has the address sees the project and cannot change it. Only
+    /// when the person asks for it: their project is then readable on their network.
+    async fn show_on_tablet(&self, Parameters(p): Parameters<ShowOnTablet>) -> Outcome {
+        match p.on {
+            Some(true) => {
+                if let Err(e) = self.share.start(&self.session) {
+                    return answer(fail(e.to_string()));
+                }
+            }
+            Some(false) => self.share.stop(),
+            None => {}
+        }
+        let i = self.share.invitation();
+        answer(Ok(json!({
+            "shown": i.is_some(),
+            "address": i.as_ref().map(|i| &i.url),
+            "other_addresses": i.as_ref().map(|i| &i.others),
+            "devices_watching": self.share.watching(),
+        })))
     }
 
     #[tool(annotations(destructive_hint = false, idempotent_hint = true, open_world_hint = false))]

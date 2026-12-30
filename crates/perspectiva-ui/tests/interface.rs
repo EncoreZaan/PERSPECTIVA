@@ -475,3 +475,36 @@ fn bimcraft_and_sketchcraft_are_in_one_menu() {
     assert!(told, "it says the project must be open");
     assert_eq!(*lock(&session).document(), before);
 }
+
+#[test]
+fn a_tablet_is_invited_from_the_menu_of_the_project() {
+    let _alone = alone();
+    let (mut h, session) = open(Template::FurnishedRoom, [1440.0, 900.0]);
+    // Without the page beside the program, it says so and shows nothing.
+    h.get_by_label("Projet").click();
+    h.run_steps(3);
+    h.get_by_label("Montrer sur un iPad…").click();
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("ipad.zip").is_some());
+
+    let page = std::env::temp_dir().join(format!("perspectiva-ipad-{}.zip", std::process::id()));
+    // An archive with nothing in it.
+    let mut empty = b"PK\x05\x06".to_vec();
+    empty.resize(22, 0);
+    std::fs::write(&page, empty).unwrap();
+    let share = h.state().share.clone();
+    let Ok(invitation) = share.start_from(&session, &page) else {
+        // A machine without a network has nobody to invite.
+        return;
+    };
+    std::fs::remove_file(page).unwrap();
+    h.run_steps(3);
+    h.get_by_label("Montré sur le Wi-Fi").click();
+    h.run_steps(3);
+    assert!(h.query_by_label(&invitation.url).is_some());
+    assert!(look(&mut h, "ipad-invitation") > 1);
+    h.get_by_label("Ne plus montrer").click();
+    h.run_steps(3);
+    assert!(share.invitation().is_none());
+    assert!(h.query_by_label("Montré sur le Wi-Fi").is_none());
+}

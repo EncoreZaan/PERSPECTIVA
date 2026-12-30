@@ -13,6 +13,7 @@ mod link;
 #[cfg(not(target_arch = "wasm32"))]
 mod live;
 mod maquette;
+mod mirror;
 mod model;
 mod session;
 
@@ -31,6 +32,7 @@ pub use link::{Link, Origin};
 #[cfg(not(target_arch = "wasm32"))]
 pub use live::{OpenModel, has_open, open_models, read_open, send_camera, send_sheet};
 pub use maquette::Maquette;
+pub use mirror::{Mirror, Taken, Told};
 pub use model::{Item, MAX_ITEMS, Model, Opening, OpeningKind, Shape, Template, Volume};
 pub use perspectiva_camera::Placement as FrontalPlacement;
 #[cfg(not(target_arch = "wasm32"))]

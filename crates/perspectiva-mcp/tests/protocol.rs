@@ -105,7 +105,7 @@ fn every_tool_is_described() {
         .as_array()
         .unwrap()
         .clone();
-    assert!(tools.len() >= 58, "{}", tools.len());
+    assert!(tools.len() >= 59, "{}", tools.len());
     for t in &tools {
         assert!(t["description"].as_str().unwrap().len() > 20, "{}", t["name"]);
         assert_eq!(t["inputSchema"]["type"], "object", "{}", t["name"]);

@@ -1,6 +1,7 @@
 name: Version
 
-# `git tag v0.2.0 && git push origin v0.2.0` makes the installer and publishes it.
+# `git tag v0.2.0 && git push origin v0.2.0` makes the programs and publishes them. Started by hand,
+# it makes and tries them without publishing.
 on:
   push:
     tags: ["v*"]
@@ -13,46 +14,74 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  windows:
-    name: Programme d'installation Windows
-    runs-on: windows-latest
-    timeout-minutes: 60
-    permissions:
-      contents: write
+  # What goes with the program on every system: the page it gives to tablets, and the licences.
+  commun:
+    name: Page pour iPad et licences
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
     env:
+      TRUNK: "0.22.3"
+      TRUNK_SHA256: 755255661b7742c87dcf7f966d71c5b0b36cc45ab937305f3a5d297c46f5e797
       ABOUT: "0.9.3"
-      ABOUT_SHA256: 9e2942533ef1c592c4a70bdb384cae1550a3f5fc9ae40379b6662e3d2f16fe02
-    defaults:
-      run:
-        shell: bash
+      ABOUT_SHA256: 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Le numéro est celui du programme
         if: github.ref_type == 'tag'
         run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
       - run: rustup toolchain install
-      # The C library goes inside: a new computer has not got it. No folder of this machine is written.
-      - name: Réglages de compilation
-        run: echo "RUSTFLAGS=-C target-feature=+crt-static --remap-path-prefix=$(cygpath -w ~/.cargo)=cargo --remap-path-prefix=$(cygpath -w ~/.rustup)=rustup --remap-path-prefix=$(cygpath -w "$PWD")=perspectiva" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: mkdir commun
       - name: Licences des composants
         run: |
-          name="cargo-about-$ABOUT-x86_64-pc-windows-msvc"
+          name="cargo-about-$ABOUT-x86_64-unknown-linux-musl"
           curl -sSfL -o about.tar.gz "https://github.com/EmbarkStudios/cargo-about/releases/download/$ABOUT/$name.tar.gz"
           echo "$ABOUT_SHA256  about.tar.gz" | sha256sum -c -
           tar -xzf about.tar.gz
           # Those of every system: the list is read whole before it is sorted.
           cargo fetch --locked
-          "./$name/cargo-about.exe" generate --locked --offline --workspace -m Cargo.toml -c apps/perspectiva-setup/about.toml -o licences.txt apps/perspectiva-setup/about.hbs
-          grep -q "^- egui " licences.txt
+          "./$name/cargo-about" generate --locked --offline --workspace -m Cargo.toml -c apps/perspectiva-setup/about.toml -o commun/licences.txt apps/perspectiva-setup/about.hbs
+          grep -q "^- egui " commun/licences.txt
+      - name: Page
+        run: |
+          curl -sSfL -o trunk.tar.gz "https://github.com/trunk-rs/trunk/releases/download/v$TRUNK/trunk-x86_64-unknown-linux-gnu.tar.gz"
+          echo "$TRUNK_SHA256  trunk.tar.gz" | sha256sum -c -
+          tar -xzf trunk.tar.gz -C "$RUNNER_TEMP"
+          cd apps/perspectiva-web
+          "$RUNNER_TEMP/trunk" build --release --locked
+          cd dist
+          zip -9 "$GITHUB_WORKSPACE/commun/ipad.zip" *
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: commun
+          path: commun
+
+  windows:
+    name: Programme d'installation Windows
+    needs: commun
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: commun
+          path: commun
+      - run: rustup toolchain install
+      # The C library goes inside: a new computer has not got it. No folder of this machine is written.
+      - name: Réglages de compilation
+        run: echo "RUSTFLAGS=-C target-feature=+crt-static --remap-path-prefix=$(cygpath -w ~/.cargo)=cargo --remap-path-prefix=$(cygpath -w ~/.rustup)=rustup --remap-path-prefix=$(cygpath -w "$PWD")=perspectiva" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo build --release --locked -p perspectiva-desktop -p perspectiva-mcp -p perspectiva-setup
       - name: Assembler
         run: |
           mkdir sortie
-          files="target/release/perspectiva-desktop.exe target/release/perspectiva-mcp.exe licences.txt"
+          files="target/release/perspectiva-desktop.exe target/release/perspectiva-mcp.exe commun/ipad.zip commun/licences.txt"
           target/release/perspectiva-setup.exe --pack sortie/PERSPECTIVA-installation.exe $files
           7z a -bso0 sortie/PERSPECTIVA-sans-installation.zip $(printf './%s ' $files)
-          (cd sortie && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
       - name: Installer, essayer, retirer
         env:
           MSYS_NO_PATHCONV: "1"
@@ -60,15 +89,111 @@ jobs:
           there="$(cygpath -u "$LOCALAPPDATA")/Programs/PERSPECTIVA"
           sortie/PERSPECTIVA-installation.exe /S
           cmp "$there/perspectiva-desktop.exe" target/release/perspectiva-desktop.exe
+          cmp "$there/ipad.zip" commun/ipad.zip
           "$there/perspectiva-mcp.exe" config claude-code
           "$there/desinstaller.exe" /uninstall /S
           test ! -e "$there"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: perspectiva-windows
+          name: sortie-windows
           path: sortie
-      - name: Publier
-        if: github.ref_type == 'tag'
-        env:
+
+  linux:
+    name: Linux
+    needs: commun
+    # The oldest there is: programs run on systems as recent as the one that made them.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: commun
+          path: commun
+      - run: rustup toolchain install
+      - run: echo "RUSTFLAGS=--remap-path-prefix=$HOME/.cargo=cargo --remap-path-prefix=$HOME/.rustup=rustup --remap-path-prefix=$PWD=perspectiva" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --release --locked -p perspectiva-desktop -p perspectiva-mcp
+      - name: Assembler
+        run: |
+          mkdir -p sortie PERSPECTIVA
+          cp target/release/perspectiva-desktop target/release/perspectiva-mcp commun/* apps/perspectiva-desktop/assets/perspectiva.png PERSPECTIVA/
+          tar -czf sortie/PERSPECTIVA-linux-x86_64.tar.gz PERSPECTIVA
+      - name: Essayer
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers xvfb libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2 imagemagick
+          mkdir essai && tar -xzf sortie/PERSPECTIVA-linux-x86_64.tar.gz -C essai
+          essai/PERSPECTIVA/perspectiva-mcp config claude-code
+          # It is still there, and has drawn something, twenty seconds later.
+          xvfb-run -s "-screen 0 1440x900x24" bash -c 'essai/PERSPECTIVA/perspectiva-desktop & p=$!; sleep 20; import -window root fenetre.png; kill $p'
+          test "$(identify -format %k fenetre.png)" -gt 50
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: fenetre-linux
+          path: fenetre.png
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sortie-linux
+          path: sortie
+
+  mac:
+    name: Mac
+    needs: commun
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: commun
+          path: commun
+      - run: rustup toolchain install && rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: echo "RUSTFLAGS=--remap-path-prefix=$HOME/.cargo=cargo --remap-path-prefix=$HOME/.rustup=rustup --remap-path-prefix=$PWD=perspectiva" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --release --locked -p perspectiva-desktop -p perspectiva-mcp --target aarch64-apple-darwin --target x86_64-apple-darwin
+      - name: Assembler
+        run: sh apps/perspectiva-desktop/mac/assemble.sh commun sortie
+      - name: Essayer
+        run: |
+          app="sortie/PERSPECTIVA.app"
+          "$app/Contents/MacOS/perspectiva-mcp" config claude-code
+          codesign --verify --deep --strict "$app"
+          "$app/Contents/MacOS/perspectiva-desktop" & p=$!
+          sleep 20
+          screencapture -x fenetre.png || true
+          kill $p
+          rm -r "$app"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: fenetre-mac
+          path: fenetre.png
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sortie-mac
+          path: sortie
+
+  publier:
+    name: Publier
+    if: github.ref_type == 'tag'
+    needs: [windows, linux, mac]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: sortie-*
+          merge-multiple: true
+          path: sortie
+      - run: cd sortie && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" sortie/* --verify-tag --latest --title "PERSPECTIVA ${GITHUB_REF_NAME#v}" --notes-file "docs/versions/${GITHUB_REF_NAME#v}.md"

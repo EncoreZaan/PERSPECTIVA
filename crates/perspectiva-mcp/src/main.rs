@@ -3,6 +3,7 @@
 use perspectiva_mcp::clients::{CLIENTS, Link};
 use perspectiva_mcp::{serve_http, serve_stdio};
 use perspectiva_project::{Document, Template, follow, share};
+use perspectiva_share::Share;
 use std::error::Error;
 
 const HELP: &str = "PERSPECTIVA MCP server
@@ -61,7 +62,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
         Some("--http") => {
             let port = port_after(&args, "--http")?.unwrap_or(PORT);
             // Standard output is left alone: only the stdio transport may write to it.
-            Ok(serve_http(session(), port, |a| eprintln!("listening on http://{a}/mcp")).await?)
+            Ok(serve_http(session(), Share::default(), port, |a| {
+                eprintln!("listening on http://{a}/mcp")
+            })
+            .await?)
         }
         Some("config") => config(&args[1..]),
         Some("--help" | "-h") => {

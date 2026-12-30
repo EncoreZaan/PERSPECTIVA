@@ -23,6 +23,7 @@ perspectiva-mcp = { path = "crates/perspectiva-mcp" }
 perspectiva-platform = { path = "crates/perspectiva-platform" }
 perspectiva-renderer = { path = "crates/perspectiva-renderer" }
 perspectiva-ui = { path = "crates/perspectiva-ui" }
+perspectiva-share = { path = "crates/perspectiva-share" }
 
 # glTF files. Reading only, without its image decoders.
 gltf = { version = "1", default-features = false, features = ["utils", "names", "extras"] }
@@ -53,6 +54,9 @@ rmcp = { version = "3.17", default-features = false, features = ["base64", "macr
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 base64 = "0.22"
+# The code a tablet must know, and the square its camera reads.
+getrandom = "0.4"
+qrcodegen = "1.8"
 
 # Exports: rasterising, and PDF. Both pure Rust and permissive.
 tiny-skia = "0.12"

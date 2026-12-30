@@ -12,6 +12,9 @@ graph TD
   project --> platform
   scene --> project
   project --> mcp
+  project --> share
+  share --> ui
+  share --> mcp
   project --> ui
   renderer --> ui
   platform --> ui
@@ -34,6 +37,7 @@ graph TD
 | `export` | Feuille, SVG, PDF, DXF, PNG | Recalculer la perspective |
 | `programs` | Parler aux fenêtres de BIMCraft et SketchCraft, y poser dessins et caméras, installer leurs boutons et attendre leurs demandes ([détail](LINKS.md)) | Calculer un dessin |
 | `project` | Document, session annulable, bilan, étapes à la main, suivi de la maquette, caméras devenues vues | Afficher |
+| `share` | Montrer le projet sur un iPad du même Wi-Fi ([détail](IPAD.md)) | Recevoir quoi que ce soit de lui |
 | `mcp` | Outils pour les IA | Calculer quoi que ce soit |
 | `renderer` | Triangles et lignes vers la carte graphique | Calculer de l'architecture |
 | `platform` | Ouvrir, convertir et enregistrer, bureau et web | — |

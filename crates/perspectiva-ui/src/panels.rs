@@ -17,6 +17,25 @@ pub fn metres(value: &mut f64, range: std::ops::RangeInclusive<f64>) -> DragValu
         .suffix(" m")
 }
 
+/// An address for a camera to read, dark on light whatever the colours of the window.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn squares(ui: &mut Ui, rows: &[Vec<bool>]) {
+    const SIDE: f32 = 6.0;
+    /// Cameras want this much of light around it, in squares.
+    const MARGIN: f32 = 4.0;
+    let whole = egui::Vec2::splat((rows.len() as f32 + 2.0 * MARGIN) * SIDE);
+    let (place, _) = ui.allocate_exact_size(whole, egui::Sense::hover());
+    let paint = ui.painter();
+    paint.rect_filled(place, 0.0, egui::Color32::WHITE);
+    for (y, row) in rows.iter().enumerate() {
+        for (x, _) in row.iter().enumerate().filter(|(_, dark)| **dark) {
+            let corner = egui::vec2(x as f32 + MARGIN, y as f32 + MARGIN) * SIDE;
+            let square = egui::Rect::from_min_size(place.min + corner, egui::Vec2::splat(SIDE));
+            paint.rect_filled(square, 0.0, egui::Color32::BLACK);
+        }
+    }
+}
+
 fn degrees(value: &mut f64, range: std::ops::RangeInclusive<f64>) -> DragValue<'_> {
     DragValue::new(value)
         .range(range)

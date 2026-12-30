@@ -52,6 +52,11 @@ pub struct ImportModel {
 }
 
 #[derive(Deserialize, JsonSchema)]
+pub struct ShowOnTablet {
+    pub on: Option<bool>,
+}
+
+#[derive(Deserialize, JsonSchema)]
 pub struct FollowModel {
     /// Take each new state of the file as it is saved, or no more.
     pub follow: Option<bool>,

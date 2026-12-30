@@ -1,5 +1,6 @@
 use crate::Server;
 use perspectiva_project::SharedSession;
+use perspectiva_share::Share;
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
 };
@@ -30,12 +31,13 @@ impl From<std::io::Error> for Error {
 /// `Origin` is refused.
 pub async fn serve_http(
     session: SharedSession,
+    share: Share,
     port: u16,
     ready: impl FnOnce(SocketAddr),
 ) -> Result<(), Error> {
     let config = StreamableHttpServerConfig::default().enforce_origin_validation();
     let service = StreamableHttpService::new(
-        move || Ok(Server::new(session.clone())),
+        move || Ok(Server::new(session.clone(), share.clone())),
         Arc::new(LocalSessionManager::default()),
         config,
     );

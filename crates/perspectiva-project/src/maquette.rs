@@ -75,6 +75,27 @@ impl Maquette {
 
     /// The same, for a file whose unit or upright axis was wrong. The file is kept as it came.
     pub fn adjusted(bytes: &[u8], adjustment: Adjustment) -> Result<Self, ProjectError> {
+        let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file(MODEL, options())?;
+        zip.write_all(bytes)?;
+        Self::made(bytes, zip.finish()?.into_inner(), adjustment)
+    }
+
+    /// Reads what [`Maquette::archive`] gave.
+    pub(crate) fn from_archive(archive: &[u8], adjustment: Adjustment) -> Result<Self, ProjectError> {
+        let mut entries = ZipArchive::new(Cursor::new(archive))?;
+        match entry(&mut entries, MODEL, MOST_MODEL)? {
+            Some(bytes) => Self::made(&bytes, archive.to_vec(), adjustment),
+            None => invalid("the model is not in its archive"),
+        }
+    }
+
+    /// The file it was read from, compressed.
+    pub(crate) fn archive(&self) -> &[u8] {
+        &self.0.archive
+    }
+
+    fn made(bytes: &[u8], archive: Vec<u8>, adjustment: Adjustment) -> Result<Self, ProjectError> {
         within("the scale of the model", adjustment.scale, 1e-6, 1e6)?;
         let read = read_glb(bytes, adjustment)?;
         let far = read
@@ -87,14 +108,11 @@ impl Maquette {
                 "the model lies more than 50 km from its origin, where files lose precision; move it closer before exporting it",
             );
         }
-        let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
-        zip.start_file(MODEL, options())?;
-        zip.write_all(bytes)?;
         Ok(Self(Arc::new(Inner {
             objects: read.objects,
             survey: read.survey,
             triangles: read.triangles,
-            archive: zip.finish()?.into_inner(),
+            archive,
             print: print(bytes) ^ adjustment.scale.to_bits() ^ u64::from(adjustment.quarters % 4),
         })))
     }

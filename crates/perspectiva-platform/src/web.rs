@@ -1,9 +1,9 @@
-use crate::{Event, File};
+use crate::{Computer, Event, File};
 use js_sys::{Array, Promise, Uint8Array};
 use perspectiva_import::ImportError;
 use perspectiva_project::{
-    Adjustment, BIMCRAFT_EXTENSIONS, Program, ProjectError, Reading, project_cameras, sketchcraft_cameras,
-    to_glb,
+    Adjustment, BIMCRAFT_EXTENSIONS, Maquette, Program, ProjectError, Reading, Told, project_cameras,
+    sketchcraft_cameras, to_glb,
 };
 use std::path::PathBuf;
 use wasm_bindgen::{JsCast, JsValue, closure::Closure};
@@ -82,6 +82,10 @@ pub async fn read_model(file: File, adjustment: Adjustment) -> Result<Reading, P
     let extension = file.extension();
     let mut cameras = None;
     let glb = if BIMCRAFT_EXTENSIONS.contains(&extension.as_str()) {
+        if given_by_computer() {
+            let why = "ouvrez ce projet sur l'ordinateur : il se verra ici";
+            return Err(ImportError::Bimcraft(why.into()).into());
+        }
         cameras = Some((Program::Bimcraft, project_cameras(&file.bytes)));
         convert(file.bytes).await.map_err(ImportError::Bimcraft)?
     } else {
@@ -107,7 +111,12 @@ pub fn path_of(_: &rfd::FileHandle) -> Option<PathBuf> {
 }
 
 async fn cache() -> Result<Cache, JsValue> {
-    let caches = web_sys::window().ok_or("there is no page")?.caches()?;
+    let window = web_sys::window().ok_or("there is no page")?;
+    if !window.is_secure_context() {
+        // Browsers keep nothing for a page a computer nearby gave.
+        return Err("this page is not allowed to keep anything".into());
+    }
+    let caches = window.caches()?;
     Ok(JsFuture::from(caches.open(CACHE)).await?.unchecked_into())
 }
 
@@ -118,6 +127,90 @@ pub async fn recall() -> Option<Vec<u8>> {
     let response: Response = found.dyn_into().ok()?;
     let bytes = JsFuture::from(response.array_buffer().ok()?).await.ok()?;
     Some(Uint8Array::new(&bytes).to_vec())
+}
+
+/// Whether a computer nearby gave this page, to show what it does. See `perspectiva-share`.
+pub fn given_by_computer() -> bool {
+    let page = web_sys::window().and_then(|w| w.document());
+    page.and_then(|p| p.document_element())
+        .is_some_and(|e| e.has_attribute("data-live"))
+}
+
+/// What is at an address beside the page: its status and content.
+async fn ask(address: &str) -> Result<(u16, Vec<u8>), JsValue> {
+    let window = web_sys::window().ok_or("there is no page")?;
+    let response: Response = JsFuture::from(window.fetch_with_str(address)).await?.dyn_into()?;
+    let bytes = JsFuture::from(response.array_buffer()?).await?;
+    Ok((response.status(), Uint8Array::new(&bytes).to_vec()))
+}
+
+async fn wait(milliseconds: i32) {
+    let timer = Promise::new(&mut |done, _| {
+        if let Some(w) = web_sys::window() {
+            let _ = w.set_timeout_with_callback_and_timeout_and_arguments_0(&done, milliseconds);
+        }
+    });
+    let _ = JsFuture::from(timer).await;
+}
+
+/// Tells each new state of the project of the computer, for as long as it answers with this code.
+pub async fn follow_computer(tell: impl Fn(Computer)) {
+    const AGAIN: i32 = 2000;
+    let mut have = String::new();
+    let mut known: Option<(String, Maquette)> = None;
+    let mut silent = false;
+    loop {
+        let read = ask(&format!("state?have={have}")).await;
+        let told = match read {
+            Ok((200, bytes)) => serde_json::from_slice::<Told>(&bytes).map_err(ProjectError::from),
+            Ok((204, _)) => continue,
+            Ok((404, _)) => return tell(Computer::Gone),
+            _ => {
+                if !std::mem::replace(&mut silent, true) {
+                    tell(Computer::Silent);
+                }
+                // The computer may have been put to sleep: its state then is told whole.
+                have.clear();
+                wait(AGAIN).await;
+                continue;
+            }
+        };
+        silent = false;
+        let document = match told {
+            Ok(told) => {
+                have = told.revision.to_string();
+                if let Some(wanted) = &told.model
+                    && known.as_ref().is_none_or(|k| k.0 != *wanted)
+                {
+                    match ask(&format!("model/{wanted}")).await {
+                        Ok((200, bytes)) => match told.read_model(&bytes) {
+                            Ok(m) => known = Some((wanted.clone(), m)),
+                            Err(e) => {
+                                tell(Computer::Unreadable(e));
+                                continue;
+                            }
+                        },
+                        // Another one took its place meanwhile, or the link was lost.
+                        _ => {
+                            have.clear();
+                            wait(AGAIN / 4).await;
+                            continue;
+                        }
+                    }
+                }
+                let model = told.model.as_ref().and(known.as_ref()).map(|k| k.1.clone());
+                told.document(model)
+            }
+            Err(e) => Err(e),
+        };
+        match document {
+            Ok(d) => tell(Computer::Shows(Box::new(d))),
+            Err(e) => {
+                tell(Computer::Unreadable(e));
+                wait(AGAIN).await;
+            }
+        }
+    }
 }
 
 pub async fn keep(project: Vec<u8>) {

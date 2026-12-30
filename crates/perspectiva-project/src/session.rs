@@ -183,6 +183,18 @@ impl Session {
         }
         next.check()?;
         next.settle(&self.document);
+        self.step(next, gesture);
+        Ok(())
+    }
+
+    /// Takes a document exactly as it is, as one step: one already settled somewhere else.
+    pub(crate) fn put(&mut self, document: Document) -> Result<(), ProjectError> {
+        document.check()?;
+        self.step(document, None);
+        Ok(())
+    }
+
+    fn step(&mut self, next: Document, gesture: Option<u64>) {
         let previous = std::mem::replace(&mut self.document, next);
         if gesture.is_none() || gesture != self.gesture {
             if self.undo.len() == HISTORY {
@@ -193,7 +205,6 @@ impl Session {
         self.gesture = gesture;
         self.redo.clear();
         self.changed();
-        Ok(())
     }
 
     pub fn can_undo(&self) -> bool {
