@@ -22,7 +22,7 @@ Exemples dans [`fixtures/`](../fixtures).
 | `styles`, `palette`, `strength` | couleur, épaisseur, opacité et tirets des calques changés ; palette des autres ; force de toute la construction |
 | `light` | lumière des ombres : soleil ou lampe, écart des hachures ; absente sans ombres |
 | `circles`, `dimensions` | cercles et cotes, en mètres dans l'espace |
-| `notes`, `retouches` | textes et traits à la main, en millimètres d'image depuis le point principal |
+| `notes`, `retouches` | textes et traits à la main, en millimètres d'image depuis le point principal ; `widths`, l'épaisseur en chaque point d'un trait fait au stylet, absente si elle ne change pas |
 | `sheet` | papier, marge, cadrage |
 
 Un observateur : position `x`, `y`, sol `floor`, hauteur `eye_height` au-dessus de ce sol, direction et inclinaison en degrés, champ, cadre, décentrement en mm, `cut`, point visé `target`, `open_room` (couper les murs devant la pièce), `framed` (recadrer quand un réglage change).
@@ -46,4 +46,4 @@ Le projet ne dit pas d'où vient la maquette, pour ne pas donner les dossiers de
 - **2** : vues multiples, maquette importée, archive `.perspectiva`, sol de l'observateur. Toujours lue. Exemples dans `fixtures/format-2`.
 - **3** : opacité et palette, lumière, cercles, cotes, textes, retouches, correction de la maquette. Un projet plus ancien s'ouvre sans rien de tout cela, avec les mêmes traits. Toujours lue. Exemple dans `fixtures/format-3`.
 - **4** : caméras des vues venues de BIMCraft et SketchCraft. Un projet plus ancien s'ouvre à l'identique, ses vues ne sont liées à aucune caméra. Toujours lue. Exemple dans `fixtures/format-4`.
-- **5** : `sections`, les coupes libres de chaque vue (un point du plan et la direction gardée), et `constructed`, les objets dont on montre la construction (absent : tous), et `plan`, le plan de construction posé sur le dessin ou non. Un projet plus ancien s'ouvre sans coupe, tous ses objets construits, et sans le plan, sauf si on l'avait demandé pour lui-même. Exemple dans `fixtures/format-5`.
+- **5** : `sections`, les coupes libres de chaque vue (un point du plan et la direction gardée), et `constructed`, les objets dont on montre la construction (absent : tous), `plan`, le plan de construction posé sur le dessin ou non, et `widths`, l'épaisseur d'un trait en chaque point. Un projet plus ancien s'ouvre sans coupe, tous ses objets construits, et sans le plan, sauf si on l'avait demandé pour lui-même. Exemple dans `fixtures/format-5`.

@@ -1,21 +1,30 @@
 //! What is done with a finger or a pointer on the drawing: choosing a line, measuring, writing,
 //! drawing and rubbing out. Where things are and what they meet is asked of the drawing.
 
+use crate::hands;
 use crate::layers::{self, ink, strokes};
 use crate::paper::{Page, line};
-use crate::{labels, panels::metres};
-use egui::{Color32, DragValue, Key, Order, Pos2, RichText, Shape, Slider, Stroke, Ui, Vec2};
+use crate::{
+    labels,
+    panels::{metres, number, written},
+};
+use egui::{Color32, Key, Order, Pos2, RichText, Shape, Slider, Stroke, Ui, Vec2};
 use perspectiva_construction::{
-    Circle, Drawing, Layer, LineStyle, Note, Retouch, RetouchKind, Touched, metres as length, outline,
-    simplified,
+    Circle, Drawing, Layer, LineStyle, Note, Retouch, RetouchKind, Touched, by_width, flowing,
+    metres as length, outline, simplified,
 };
 use perspectiva_geometry::{Plane3, Point2, Point3, Vector3};
 use perspectiva_project::{Annotation, Document, PlacedCircle};
 use perspectiva_projection::Projector;
 use perspectiva_scene::Scene;
 
-/// How near a pointer has to come, in screen points: what a finger can do.
-const REACH: f64 = 14.0;
+/// How near a pointer has to come, in screen points: a mouse, a finger, which hides what it points at,
+/// and a pen.
+const REACH: [f64; 3] = [14.0, 24.0, 12.0];
+/// How hard a pen presses when it writes, of what it can: its line has then the width chosen.
+const WRITING: f32 = 0.24;
+/// How much thinner and wider its line may be.
+const SWELL: [f32; 2] = [0.35, 2.4];
 /// How near the direction of a line has to be to that of a vanishing line, radians.
 const AIM: f64 = 0.07;
 const ACCENT: Color32 = Color32::from_rgb(230, 120, 0);
@@ -60,6 +69,11 @@ impl Tool {
         ),
     ];
 
+    /// Whether it draws, which a hand holding a pen leaves to it.
+    fn draws(self) -> bool {
+        matches!(self, Self::Pencil | Self::Line | Self::Circle | Self::Eraser)
+    }
+
     fn hint(self) -> &'static str {
         match self {
             Self::Choose => "Touchez un trait, une cote ou un texte pour le régler.",
@@ -93,6 +107,14 @@ pub struct Tools {
     /// Height of the letters, millimetres on paper.
     letters: f64,
     stroke: Vec<Point2>,
+    /// Width of the stroke at each of its points, as a pen presses.
+    widths: Vec<f32>,
+    /// Whether the line follows how hard the pen presses.
+    swells: bool,
+    /// Whether a finger draws too once there is a pen, instead of moving the paper.
+    fingers: bool,
+    /// How near what points now has to come, screen points.
+    reach: f64,
     /// Two fingers came during a stroke: nothing more until they leave.
     dropped: bool,
     first: Option<(Point2, Point3)>,
@@ -118,6 +140,10 @@ impl Default for Tools {
             construction_only: false,
             letters: 3.0,
             stroke: Vec::new(),
+            widths: Vec::new(),
+            swells: true,
+            fingers: false,
+            reach: REACH[0],
             dropped: false,
             first: None,
             circle: None,
@@ -140,8 +166,26 @@ impl Tools {
     }
 
     /// Whether one finger moves the paper.
-    pub fn pans(&self) -> bool {
-        self.tool == Tool::Choose && self.moving.is_none()
+    pub fn pans(&self, ctx: &egui::Context) -> bool {
+        self.moving.is_none() && (self.tool == Tool::Choose || self.leaves(ctx))
+    }
+
+    /// Whether what points now is a finger that leaves drawing to the pen.
+    fn leaves(&self, ctx: &egui::Context) -> bool {
+        self.tool.draws() && !self.fingers && hands::ask(ctx, |h| h.has_pen() && h.by_finger())
+    }
+
+    /// What is only of use to those who have a pen.
+    fn with_pen(&mut self, ui: &mut Ui) {
+        if !hands::ask(ui.ctx(), |h| h.has_pen()) {
+            return;
+        }
+        if self.tool == Tool::Pencil {
+            ui.checkbox(&mut self.swells, "Suivre la pression")
+                .on_hover_text("Plus le stylet appuie, plus le trait est épais");
+        }
+        ui.checkbox(&mut self.fingers, "Dessiner aussi au doigt")
+            .on_hover_text("Sinon, un doigt déplace la feuille et seul le stylet dessine");
     }
 
     /// The tools, and the settings of the one in hand or of what was chosen.
@@ -163,24 +207,27 @@ impl Tools {
             Tool::Pencil | Tool::Line => {
                 strokes(ui, &mut self.pen);
                 let mut percents = self.pen.opacity * 100.0;
-                let drag = DragValue::new(&mut percents)
+                let drag = number(&mut percents)
                     .range(5.0..=100.0)
                     .max_decimals(0)
                     .suffix(" %");
                 if ui.add(drag).on_hover_text("Opacité").changed() {
                     self.pen.opacity = percents / 100.0;
                 }
+                self.with_pen(ui);
             }
             Tool::Eraser => {
                 let label = ui.label("Taille").id;
                 ui.add(
                     Slider::new(&mut self.rubber, 1.0..=40.0)
                         .suffix(" mm")
+                        .custom_parser(written)
                         .max_decimals(0),
                 )
                 .labelled_by(label);
                 ui.checkbox(&mut self.construction_only, "La construction seulement")
                     .on_hover_text("Laisse le dessin, ses ombres, les cotes et les textes");
+                self.with_pen(ui);
             }
             Tool::Text => {
                 height(ui, &mut self.letters);
@@ -196,6 +243,9 @@ impl Tools {
             }
             _ => {
                 ui.weak(self.tool.hint());
+                if self.tool == Tool::Circle {
+                    self.with_pen(ui);
+                }
             }
         });
     }
@@ -213,6 +263,7 @@ impl Tools {
                 ui.label(RichText::new("Cote").strong());
                 let edit = egui::TextEdit::singleline(&mut text)
                     .desired_width(90.0)
+                    .align(egui::Align2::LEFT_CENTER)
                     .hint_text(length(measured));
                 if ui.add(edit).on_hover_text("Vide : la longueur mesurée").changed() {
                     m.text = Some(text).filter(|t| !t.is_empty());
@@ -235,7 +286,11 @@ impl Tools {
             Some(Annotation::Note(i)) => {
                 let Some(n) = d.notes.get_mut(i) else { return };
                 ui.label(RichText::new("Texte").strong());
-                ui.add(egui::TextEdit::singleline(&mut n.text).desired_width(180.0));
+                ui.add(
+                    egui::TextEdit::singleline(&mut n.text)
+                        .align(egui::Align2::LEFT_CENTER)
+                        .desired_width(180.0),
+                );
                 height(ui, &mut n.height);
                 delete(ui);
             }
@@ -310,7 +365,20 @@ impl Tools {
             self.touched = None;
             self.tool = Tool::Choose;
         }
-        let down = page.response.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_down());
+        let leaves = self.leaves(ui.ctx());
+        let down =
+            page.response.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_down()) && !leaves;
+        if ui.input(|i| i.pointer.primary_pressed()) {
+            // A pen takes over from the hand that came first.
+            self.stroke.clear();
+            self.circle = None;
+        }
+        self.reach = hands::ask(ui.ctx(), |h| match (h.by_finger(), h.path().is_empty()) {
+            (true, _) => REACH[1],
+            (false, false) => REACH[2],
+            _ => REACH[0],
+        })
+        .max(REACH[2]);
         if page.pinched {
             self.stroke.clear();
             self.circle = None;
@@ -325,7 +393,8 @@ impl Tools {
             return;
         }
         let pointer = page.response.interact_pointer_pos().or(page.response.hover_pos());
-        let reach = REACH / page.screen.k;
+        let pointer = pointer.filter(|_| !leaves);
+        let reach = self.reach / page.screen.k;
         match self.tool {
             Tool::Choose => self.choose(ui, page, drawing, d, layer, down),
             Tool::Dimension => self.measure(page, drawing, d, pointer),
@@ -333,15 +402,24 @@ impl Tools {
             Tool::Pencil => {
                 if down {
                     self.follow(ui, page);
-                    let pen = Stroke::new((self.pen.width * crate::paper::LINE).max(0.5), ink(&self.pen));
-                    let points: Vec<Pos2> = self.stroke.iter().map(|p| page.screen.at(*p)).collect();
                     let mut shapes = Vec::new();
-                    line(&mut shapes, &points, pen, self.pen.dash);
+                    for (points, style) in by_width(&self.stroke, &self.widths, self.pen) {
+                        let pen = Stroke::new((style.width * crate::paper::LINE).max(0.5), ink(&style));
+                        let points: Vec<Pos2> = points.iter().map(|p| page.screen.at(*p)).collect();
+                        line(&mut shapes, &points, pen, style.dash);
+                    }
                     page.painter.extend(shapes);
                 } else if !self.stroke.is_empty() {
-                    let points = simplified(&std::mem::take(&mut self.stroke), 0.4 / page.screen.k);
+                    let widths = std::mem::take(&mut self.widths);
+                    let all = widths.iter().map(|w| f64::from(*w)).chain(std::iter::repeat(0.0));
+                    let told: Vec<_> = std::mem::take(&mut self.stroke).into_iter().zip(all).collect();
+                    let (points, thick): (Vec<Point2>, Vec<f64>) =
+                        flowing(&told, 0.3 / page.screen.k).into_iter().unzip();
                     if points.len() > 1 {
                         self.keep(d, &points, RetouchKind::Stroke(self.pen));
+                        if let Some(r) = d.retouches.last_mut().filter(|_| widths.len() == told.len()) {
+                            r.widths = thick.into_iter().map(|w| w as f32).collect();
+                        }
                     }
                 }
             }
@@ -379,20 +457,45 @@ impl Tools {
 
     /// Adds where the pointer went since the last frame to the stroke.
     fn follow(&mut self, ui: &Ui, page: &Page) {
-        let went: Vec<Pos2> = ui.input(|i| {
-            let moves = i.events.iter().filter_map(|e| match e {
-                egui::Event::PointerMoved(p) => Some(*p),
-                _ => None,
+        let mut went = hands::ask(ui.ctx(), |h| h.path().to_vec());
+        if went.is_empty() {
+            went = ui.input(|i| {
+                let moves = i.events.iter().filter_map(|e| match e {
+                    egui::Event::PointerMoved(p) => Some(*p),
+                    _ => None,
+                });
+                moves.chain(i.pointer.interact_pos()).map(|p| (p, None)).collect()
             });
-            moves.chain(i.pointer.interact_pos()).collect()
-        });
-        let from = usize::from(self.stroke.is_empty()) * went.len().saturating_sub(1);
-        for p in went.into_iter().skip(from) {
+            // What came before the button was pressed is not of the stroke.
+            let from = usize::from(self.stroke.is_empty()) * went.len().saturating_sub(1);
+            went.drain(..from);
+        }
+        if self.stroke.is_empty() {
+            self.widths.clear();
+        }
+        for (p, force) in went {
             let p = page.screen.back(p);
             let far = |l: &Point2| l.distance(p) * page.screen.k > 0.5;
-            if self.stroke.last().is_none_or(far) {
-                self.stroke.push(p);
+            if !self.stroke.last().is_none_or(far) {
+                continue;
             }
+            if let Some(f) = force.filter(|_| self.swells && self.widths.len() == self.stroke.len()) {
+                let swell = (SWELL[0] + (1.0 - SWELL[0]) * f / WRITING).min(SWELL[1]);
+                let wide = (self.pen.width * swell).clamp(0.01, 10.0);
+                // A sensor trembles: half of each step, as the hand has no time to make them.
+                let last = self.widths.last().map_or(wide, |l| (l + wide) / 2.0);
+                self.widths.push(last);
+            }
+            self.stroke.push(p);
+        }
+    }
+
+    /// From a point to what is written of it: out from under a finger.
+    fn beside(&self) -> Vec2 {
+        if self.reach > REACH[0] {
+            Vec2::new(-20.0, -56.0)
+        } else {
+            Vec2::new(12.0, -12.0)
         }
     }
 
@@ -401,6 +504,7 @@ impl Tools {
         d.retouches.push(Retouch {
             view: d.view.clone(),
             points: points.iter().map(|p| p.to_array()).collect(),
+            widths: Vec::new(),
             kind,
         });
     }
@@ -446,7 +550,7 @@ impl Tools {
         else {
             return;
         };
-        let near = REACH * 0.7 / page.screen.k;
+        let near = self.reach * 0.7 / page.screen.k;
         let line = || drawing.touched(page.screen.back(p), near, |l| d.shows(l));
         self.touched = text_at(p).or_else(line);
         *layer = self.touched.map(|t| t.layer);
@@ -454,7 +558,7 @@ impl Tools {
 
     fn measure(&mut self, page: &Page, drawing: &Drawing, d: &mut Document, pointer: Option<Pos2>) {
         let near =
-            pointer.and_then(|p| drawing.corner_near(page.screen.back(p), 1.6 * REACH / page.screen.k));
+            pointer.and_then(|p| drawing.corner_near(page.screen.back(p), 1.6 * self.reach / page.screen.k));
         let ring = Stroke::new(2.0, ACCENT);
         if let Some((at, _)) = near {
             page.painter.circle_stroke(page.screen.at(at), 7.0, ring);
@@ -462,7 +566,7 @@ impl Tools {
         if let Some((from, start)) = self.first {
             if let Some((at, end)) = near {
                 page.painter.text(
-                    page.screen.at(at) + Vec2::new(12.0, -12.0),
+                    page.screen.at(at) + self.beside(),
                     egui::Align2::LEFT_BOTTOM,
                     length(start.distance(end)),
                     egui::FontId::proportional(15.0),
@@ -492,7 +596,11 @@ impl Tools {
     fn write(&mut self, ui: &Ui, page: &Page, d: &mut Document, down: bool) {
         if let Some(w) = &mut self.writing {
             let size = (self.letters * 1.44 * page.screen.k / page.scale).clamp(12.0, 60.0) as f32;
-            let at = page.screen.at(w.at) - Vec2::new(4.0, size);
+            let mut at = page.screen.at(w.at) - Vec2::new(4.0, size);
+            if hands::ask(ui.ctx(), |h| h.touched()) {
+                // The keyboard of a tablet covers the lower half of the screen.
+                at.y = at.y.min(ui.ctx().content_rect().height() * 0.4);
+            }
             if let Some(from) = w.leader {
                 let ends = [page.screen.at(from), page.screen.at(w.at)];
                 page.painter.line_segment(ends, Stroke::new(1.0, Color32::BLACK));
@@ -546,7 +654,7 @@ impl Tools {
         };
         self.writing = Some(Writing {
             at: *to,
-            leader: (from.distance(*to) * page.screen.k > REACH).then_some(*from),
+            leader: (from.distance(*to) * page.screen.k > self.reach).then_some(*from),
             text: String::new(),
             new: true,
         });
@@ -578,7 +686,7 @@ impl Tools {
             page.painter.extend(shapes);
             if let Some(name) = name {
                 page.painter.text(
-                    ends[1] + Vec2::new(10.0, -10.0),
+                    ends[1] + self.beside(),
                     egui::Align2::LEFT_BOTTOM,
                     name,
                     egui::FontId::proportional(15.0),
@@ -644,7 +752,7 @@ impl Tools {
 
 fn height(ui: &mut Ui, letters: &mut f64) {
     let label = ui.label("Hauteur").id;
-    let drag = DragValue::new(letters)
+    let drag = number(letters)
         .range(1.0..=50.0)
         .speed(0.1)
         .max_decimals(1)

@@ -38,11 +38,28 @@ start again
 sleep 12
 look again
 # By touch. idb is Meta's tool to drive simulated iPads.
-command -v idb > /dev/null || exit 0
-touch() { python3 "$here/tap.py" "$ipad" "$@"; }
-idb ui describe-all --udid "$ipad" > "$pictures/spoken.json"
-touch "À 45°"
-look oblique
-touch "Projet" "Enregistrer…"
-sleep 5
-look saving
+if command -v idb > /dev/null; then
+  touch() { python3 "$here/touch.py" "$ipad" "$@"; }
+  touch 848,153
+  look oblique
+  # The pencil, then a finger that draws.
+  touch 228,159 "150,700>520,900"
+  look drawn
+  # A text low on the drawing: its box has to stay above the keyboard.
+  touch 162,159 300,1150
+  look writing
+  touch "=Bois clair" enter
+  look written
+  # Projet, Enregistrer…
+  touch 203,56 263,289
+  sleep 5
+  look saving
+fi
+# Lying down, as the menu of the simulator does it. Not all computers let a script press its keys.
+start landscape
+open -a Simulator --args -CurrentDeviceUDID "$ipad"
+sleep 30
+osascript -e 'tell application "Simulator" to activate' -e 'delay 2' \
+  -e 'tell application "System Events" to key code 123 using command down' || true
+sleep 8
+look landscape

@@ -1,8 +1,8 @@
 //! Which lines are drawn, and how: every kind of line has its box, its strength and its colour.
 
 use crate::labels;
-use crate::panels::metres;
-use egui::{Checkbox, CollapsingHeader, Color32, DragValue, RichText, Sense, Slider, Ui, Vec2};
+use crate::panels::{metres, number, written};
+use egui::{Checkbox, CollapsingHeader, Color32, RichText, Sense, Slider, Ui, Vec2};
 use perspectiva_construction::{Group, Layer, Level, LineStyle, Palette};
 use perspectiva_project::Document;
 
@@ -97,12 +97,7 @@ fn percent(value: &mut f32) -> Slider<'_> {
     Slider::new(value, 0.0..=1.0)
         .step_by(0.01)
         .custom_formatter(|v, _| format!("{:.0} %", v * 100.0))
-        .custom_parser(|t| {
-            t.trim_end_matches(['%', ' '])
-                .parse::<f64>()
-                .ok()
-                .map(|v| v / 100.0)
-        })
+        .custom_parser(|t| written(t).map(|v| v / 100.0))
 }
 
 fn group(ui: &mut Ui, d: &mut Document, g: Group, selected: &mut Option<Layer>, open: bool) {
@@ -156,7 +151,7 @@ fn layer(ui: &mut Ui, d: &mut Document, l: Layer, selected: &mut Option<Layer>) 
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let mut percents = style.opacity * 100.0;
-                let drag = DragValue::new(&mut percents)
+                let drag = number(&mut percents)
                     .range(0.0..=100.0)
                     .speed(0.5)
                     .max_decimals(0)
@@ -231,7 +226,7 @@ pub fn strokes(ui: &mut Ui, style: &mut LineStyle) {
     ui.horizontal_wrapped(|ui| {
         ui.color_edit_button_srgb(&mut style.color)
             .on_hover_text("Couleur");
-        let width = DragValue::new(&mut style.width)
+        let width = number(&mut style.width)
             .range(0.05..=2.0)
             .speed(0.01)
             .max_decimals(2)
@@ -294,13 +289,21 @@ pub fn light(ui: &mut Ui, d: &mut Document, kept: &mut Option<perspectiva_projec
                     }
                 }
             });
-            let slider = Slider::new(&mut bearing, 0.0..=360.0).suffix("°").max_decimals(0);
+            let slider = Slider::new(&mut bearing, 0.0..=360.0)
+                .suffix("°")
+                .custom_parser(written)
+                .max_decimals(0);
             if ui.add(slider).labelled_by(label).changed() {
                 *azimuth = 90.0 - bearing;
             }
             let label = ui.label("Hauteur du soleil").id;
-            ui.add(Slider::new(elevation, 5.0..=90.0).suffix("°").max_decimals(0))
-                .labelled_by(label);
+            ui.add(
+                Slider::new(elevation, 5.0..=90.0)
+                    .suffix("°")
+                    .custom_parser(written)
+                    .max_decimals(0),
+            )
+            .labelled_by(label);
         }
         LightSource::Lamp { position } => {
             ui.label("Place de la lampe (x, y, hauteur)");
@@ -319,6 +322,7 @@ pub fn light(ui: &mut Ui, d: &mut Document, kept: &mut Option<perspectiva_projec
     ui.add(
         Slider::new(&mut light.hatch, 0.1..=2.0)
             .suffix(" mm")
+            .custom_parser(written)
             .max_decimals(2),
     )
     .labelled_by(label);

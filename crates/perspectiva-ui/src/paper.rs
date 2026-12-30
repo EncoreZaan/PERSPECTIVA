@@ -1,4 +1,4 @@
-use crate::layers::ink;
+use crate::{hands, layers::ink};
 use egui::{
     Align2, Color32, FontId, Painter, PointerButton, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind,
     Ui, Vec2, emath::Rot2, epaint::TextShape,
@@ -101,16 +101,14 @@ impl PaperView {
             .placed
             .unwrap_or_else(|| (whole.center(), scale_to_fit(&whole, view)));
 
-        let touch = ui
-            .input(|i| i.multi_touch())
-            .filter(|t| view.contains(t.center_pos));
+        let touch = hands::pinch(ui, view);
         let mut zoom = 1.0;
         let mut drag = Vec2::ZERO;
         let mut around = view.center();
         let aside =
             response.dragged_by(PointerButton::Middle) || response.dragged_by(PointerButton::Secondary);
         if let Some(t) = touch {
-            (zoom, drag, around) = (t.zoom_delta, t.translation_delta, t.center_pos);
+            (zoom, drag, around) = (t.zoom, t.slide, t.around);
         } else if aside || (pan && response.dragged()) {
             drag = response.drag_delta();
         }
@@ -214,7 +212,7 @@ impl PaperView {
             response,
             texts,
             scale,
-            pinched: touch.is_some(),
+            pinched: touch.is_some() || hands::ask(ui.ctx(), |h| h.gathered()),
         })
     }
 }

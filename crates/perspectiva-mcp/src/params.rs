@@ -470,6 +470,10 @@ pub struct DrawStroke {
     pub color: Option<Color>,
     /// Millimetres on paper: 0.35 by default.
     pub width: Option<f32>,
+    /// Width at each point, millimetres on paper, for a line that swells as one drawn by a pen: as many
+    /// as points. Nothing for the same width everywhere. Only seen on a line that is not see-through.
+    #[serde(default)]
+    pub widths: Vec<f32>,
     /// 0 to 1.
     pub opacity: Option<f32>,
 }

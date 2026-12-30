@@ -78,6 +78,10 @@ async fn convert(project: Vec<u8>) -> Result<Vec<u8>, String> {
     answer.map(|a| Uint8Array::new(&a).to_vec()).map_err(|e| text(&e))
 }
 
+/// Largest Revit file tried here, millions of bytes. Safari was seen to close the page, and all it had
+/// not kept, on files of 144 and 183.
+const HEAVIEST_REVIT: usize = 100;
+
 pub async fn read_model(file: File, adjustment: Adjustment) -> Result<Reading, ProjectError> {
     let extension = file.extension();
     let mut cameras = None;
@@ -85,6 +89,13 @@ pub async fn read_model(file: File, adjustment: Adjustment) -> Result<Reading, P
         if given_by_computer() {
             let why = "ouvrez ce projet sur l'ordinateur : il se verra ici";
             return Err(ImportError::Bimcraft(why.into()).into());
+        }
+        let millions = file.bytes.len() / 1_000_000;
+        if extension == "rvt" && millions > HEAVIEST_REVIT {
+            let why = format!(
+                "ce fichier Revit de {millions} Mo demande plus de mémoire qu'un navigateur n'en donne ; ouvrez-le dans l'application PERSPECTIVA, ou exportez-le de Revit en IFC"
+            );
+            return Err(ImportError::Bimcraft(why).into());
         }
         cameras = Some((Program::Bimcraft, project_cameras(&file.bytes)));
         convert(file.bytes).await.map_err(ImportError::Bimcraft)?
@@ -134,6 +145,21 @@ pub fn given_by_computer() -> bool {
     let page = web_sys::window().and_then(|w| w.document());
     page.and_then(|p| p.document_element())
         .is_some_and(|e| e.has_attribute("data-live"))
+}
+
+/// Whether what points here is a finger rather than a mouse.
+pub fn is_touched() -> bool {
+    let coarse = web_sys::window().and_then(|w| w.match_media("(pointer: coarse)").ok()?);
+    coarse.is_some_and(|m| m.matches())
+}
+
+pub fn pens_press() -> bool {
+    thread_local! {
+        static APPLE: bool = web_sys::window()
+            .and_then(|w| js_sys::Reflect::get(&w.navigator(), &"vendor".into()).ok()?.as_string())
+            .is_some_and(|v| v.contains("Apple"));
+    }
+    APPLE.with(|a| *a)
 }
 
 /// What is at an address beside the page: its status and content.

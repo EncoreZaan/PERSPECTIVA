@@ -123,6 +123,13 @@ impl Drawing {
 /// The points of a stroke that matter: those left out are within `tolerance` of the line drawn
 /// between the others.
 pub fn simplified(points: &[Point2], tolerance: f64) -> Vec<Point2> {
+    let away = |i: usize, from: usize, to: usize| distance(points[i], [points[from], points[to]]);
+    kept(points, tolerance, away)
+}
+
+/// Those of `points` farther than `tolerance` from what stands between the two kept around them. `away`
+/// tells how far one is, from its rank and those of the two.
+fn kept<T: Copy>(points: &[T], tolerance: f64, away: impl Fn(usize, usize, usize) -> f64) -> Vec<T> {
     let mut keep = vec![false; points.len()];
     let mut spans = Vec::new();
     if let Some(last) = points.len().checked_sub(1) {
@@ -130,9 +137,8 @@ pub fn simplified(points: &[Point2], tolerance: f64) -> Vec<Point2> {
         spans.push((0, last));
     }
     while let Some((from, to)) = spans.pop() {
-        let line = [points[from], points[to]];
         let far = (from + 1..to)
-            .map(|i| (distance(points[i], line), i))
+            .map(|i| (away(i, from, to), i))
             .max_by(|a, b| a.0.total_cmp(&b.0));
         if let Some((_, i)) = far.filter(|f| f.0 > tolerance) {
             keep[i] = true;
@@ -141,4 +147,48 @@ pub fn simplified(points: &[Point2], tolerance: f64) -> Vec<Point2> {
     }
     let kept = points.iter().zip(keep).filter(|(_, k)| *k);
     kept.map(|(p, _)| *p).collect()
+}
+
+/// A stroke as the hand made it, from the places a screen told, each with its width. A screen tells a
+/// few dozen places a second: joined by straight lines, a quick curve would have corners. Those told
+/// are kept, and joined by a centripetal Catmull-Rom curve, which makes no loop between them. The
+/// points returned are those that matter, to within `tolerance` and a twentieth of the width.
+pub fn flowing(told: &[(Point2, f64)], tolerance: f64) -> Vec<(Point2, f64)> {
+    let mut told = told.to_vec();
+    told.dedup_by(|b, a| a.0.distance(b.0) < 1e-9);
+    let mut curve: Vec<(Point2, f64)> = told.first().copied().into_iter().collect();
+    for (i, w) in told.windows(2).enumerate() {
+        let (b, c) = (w[0].0, w[1].0);
+        // Beyond the ends, the stroke goes on as it came.
+        let a = i.checked_sub(1).map_or(b * 2.0 - c, |i| told[i].0);
+        let d = told.get(i + 2).map_or(c * 2.0 - b, |p| p.0);
+        let step = |p: Point2, q: Point2| p.distance(q).sqrt();
+        let (ab, bc, cd) = (step(a, b), step(b, c), step(c, d));
+        let pieces = (b.distance(c) / (4.0 * tolerance)).ceil().clamp(1.0, 24.0) as usize;
+        for n in 1..=pieces {
+            let part = n as f64 / pieces as f64;
+            let t = bc * part;
+            // Each line goes through two of the points, at the times they were passed.
+            let (p, q, r) = (
+                a.lerp(b, (t + ab) / ab),
+                b.lerp(c, part),
+                c.lerp(d, (t - bc) / cd),
+            );
+            let (s, u) = (p.lerp(q, (t + ab) / (ab + bc)), q.lerp(r, t / (bc + cd)));
+            curve.push((s.lerp(u, part), w[0].1 + (w[1].1 - w[0].1) * part));
+        }
+    }
+    let away = |i: usize, from: usize, to: usize| {
+        let ((p, w), (a, v), (b, u)) = (curve[i], curve[from], curve[to]);
+        let whole = (b - a).length_squared();
+        let t = if whole > 0.0 {
+            ((p - a).dot(b - a) / whole).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let width = v + (u - v) * t;
+        let thicker = (w - width).abs() / (0.05 * width.max(1e-9)) * tolerance;
+        distance(p, [a, b]).max(thicker)
+    };
+    kept(&curve, tolerance, away)
 }

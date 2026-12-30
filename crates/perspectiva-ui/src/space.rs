@@ -207,12 +207,9 @@ impl SpaceView {
     fn navigate(&mut self, ui: &Ui, rect: Rect, response: &egui::Response) {
         let width = f64::from(rect.width());
         let pan = |o: &mut Orbit, d: Vec2| o.pan(-f64::from(d.x) / width, f64::from(d.y) / width);
-        if let Some(t) = ui
-            .input(|i| i.multi_touch())
-            .filter(|t| rect.contains(t.center_pos))
-        {
-            self.orbit.zoom(f64::from(t.zoom_delta));
-            pan(&mut self.orbit, t.translation_delta);
+        if let Some(t) = crate::hands::pinch(ui, rect) {
+            self.orbit.zoom(f64::from(t.zoom));
+            pan(&mut self.orbit, t.slide);
             return;
         }
         let d = response.drag_delta();

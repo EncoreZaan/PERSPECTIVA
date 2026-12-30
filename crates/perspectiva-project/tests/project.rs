@@ -403,6 +403,7 @@ fn dressed() -> Document {
         d.retouches.push(Retouch {
             view: d.view.clone(),
             points: vec![[-5.0, -3.0], [5.0, 3.0]],
+            widths: Vec::new(),
             kind,
         });
     }

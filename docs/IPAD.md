@@ -27,6 +27,23 @@ Apple limite les comptes gratuits à **7 jours** : l'application ne s'ouvre plus
 
 **Sans cette limite** : un compte développeur Apple (99 € par an environ) permet un an par signature, ou l'installation par TestFlight et l'App Store. Il faut alors ce compte pour publier : c'est à décider.
 
+### Avec les doigts et l'Apple Pencil
+
+En portrait, en paysage et en partage d'écran. Ces gestes valent aussi dans Safari.
+
+| Geste | Effet |
+| --- | --- |
+| Un doigt | choisit, tire, ou dessine avec l'outil en main |
+| Deux doigts | déplacent et agrandissent la feuille, le plan ou la 3D, quel que soit l'outil |
+| Toucher à deux doigts | annule ; à trois doigts, rétablit |
+| Un doigt qui monte ou descend dans un panneau | le fait défiler, même s'il part d'un curseur : pour régler, glisser de côté |
+| Apple Pencil | dessine et gomme ; la main posée sur l'écran est ignorée |
+
+- Dès que le Pencil a servi, un doigt seul déplace la feuille et seul le Pencil dessine. `Dessiner aussi au doigt` change cela.
+- `Suivre la pression` : plus le Pencil appuie, plus le trait est épais. L'épaisseur choisie est celle d'une écriture normale.
+- `Agrandir` donne au dessin la place du plan, ou celle des réglages en portrait.
+- Pas fait, car la fenêtre utilisée (`winit`) ne le transmet pas : le survol du Pencil, son double-toucher et son pincement. L'inclinaison n'est pas utilisée.
+
 ### Ses fichiers
 
 - `Ouvrir…` et `Enregistrer…` passent par l'app Fichiers : iPad, iCloud Drive, clé USB.
@@ -37,6 +54,8 @@ Apple limite les comptes gratuits à **7 jours** : l'application ne s'ouvre plus
 ### Dans le code
 
 `apps/perspectiva-ipad` est un espace de travail à part, comme `converters/bimc` : le moteur de BIMCraft demande beaucoup de temps et de mémoire, et rien d'autre ne doit l'attendre. `perspectiva-platform` choisit les fichiers par `robius-file-picker`, et regarde chaque seconde `Documents/Inbox`, où iPadOS pose ce que donnent les autres applications.
+
+Les doigts et le stylet passent par `perspectiva-ui/src/hands.rs`, avant egui : lui prend le premier contact pour une souris, donc la paume pour le crayon. Le stylet se reconnaît à la pression qu'il dit, que les doigts ne disent pas. Sous Android, où un doigt peut en dire une, les deux se valent.
 
 `.github/workflows/ipad.yml` fabrique l'application et l'essaie sur un iPad Pro 13 pouces simulé, avec des images. Vérifier le code sans Mac : `cargo check --no-default-features --target aarch64-apple-ios` dans `apps/perspectiva-ipad`.
 

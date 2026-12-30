@@ -507,6 +507,18 @@ fn an_ai_can_light_measure_write_and_retouch() {
         "draw_stroke",
         json!({ "points": [[-5, 0], [5, 0]], "color": [200, 0, 0], "opacity": 0.5 }),
     );
+    assert!(
+        c.refusal(
+            "draw_stroke",
+            json!({ "points": [[-5, 0], [5, 0]], "widths": [0.2] })
+        )
+        .contains("widths")
+    );
+    c.call(
+        "draw_stroke",
+        json!({ "points": [[-5, 0], [5, 0]], "widths": [0.2, 0.8] }),
+    );
+    c.call("undo", json!({}));
     let list = c.call("erase", json!({ "points": [[0, -5], [0, 5]], "radius": 0.5 }));
     assert_eq!(
         (

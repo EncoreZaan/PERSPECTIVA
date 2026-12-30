@@ -2,6 +2,7 @@
 //! into changes of its document; it calculates no geometry.
 
 mod app;
+mod hands;
 mod labels;
 mod layers;
 mod panels;

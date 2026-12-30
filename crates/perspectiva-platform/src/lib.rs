@@ -280,6 +280,22 @@ impl Inbox {
     }
 }
 
+/// Whether this is used with fingers from the start.
+pub fn is_touched() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return web::is_touched();
+    #[cfg(not(target_arch = "wasm32"))]
+    cfg!(target_os = "ios")
+}
+
+/// Whether only a pen tells how hard it presses. Browsers other than Apple's may tell it for a finger.
+pub fn pens_press() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return web::pens_press();
+    #[cfg(not(target_arch = "wasm32"))]
+    true
+}
+
 /// Keeps a project for the next time the application starts, instead of the one before.
 pub fn keep(project: Vec<u8>) {
     #[cfg(target_arch = "wasm32")]

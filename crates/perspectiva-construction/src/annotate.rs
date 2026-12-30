@@ -61,7 +61,43 @@ pub struct Retouch {
     pub view: String,
     /// Picture millimetres from the principal point; y up.
     pub points: Vec<[f64; 2]>,
+    /// Width at each point, millimetres on paper, for a stroke made by a pen that tells how hard it
+    /// presses. Empty: that of its style everywhere.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub widths: Vec<f32>,
     pub kind: RetouchKind,
+}
+
+/// How much wider a piece of a stroke may be than the one before without it being seen as a step.
+const WIDENING: f64 = 1.08;
+
+/// A stroke as lines of one width each. A line seen through, or dashed, keeps the width of its style:
+/// its pieces would show where they meet.
+pub fn by_width(points: &[Point2], widths: &[f32], style: LineStyle) -> Vec<(Vec<Point2>, LineStyle)> {
+    let plain = style.opacity < 1.0 || style.dash.is_some() || widths.iter().any(|w| *w <= 0.0);
+    if plain || widths.len() != points.len() || points.len() < 2 {
+        return vec![(points.to_vec(), style)];
+    }
+    let mut out: Vec<(Vec<Point2>, LineStyle)> = Vec::new();
+    let step = WIDENING.ln();
+    let mut last = None;
+    for (p, w) in points.windows(2).zip(widths.windows(2)) {
+        let [a, b] = [w[0], w[1]].map(|w| f64::from(w).ln() / step);
+        let pieces = (b - a).abs().ceil().max(1.0);
+        for i in 0..pieces as usize {
+            let at = |i: usize| p[0].lerp(p[1], i as f64 / pieces);
+            let rank = (a + (b - a) * (i as f64 + 0.5) / pieces).round();
+            match out.last_mut().filter(|_| last == Some(rank)) {
+                Some((points, _)) => points.push(at(i + 1)),
+                None => {
+                    let width = WIDENING.powf(rank) as f32;
+                    out.push((vec![at(i), at(i + 1)], LineStyle { width, ..style }));
+                }
+            }
+            last = Some(rank);
+        }
+    }
+    out
 }
 
 /// A place for the line of a dimension that keeps it clear of what it measures: under or over a level
@@ -217,7 +253,9 @@ impl Drawing {
             let points: Vec<Point2> = r.points.iter().map(|p| Point2::from_array(*p)).collect();
             let (radius, construction_only) = match r.kind {
                 RetouchKind::Stroke(style) => {
-                    self.freehand.push(Freehand { points, style, rank });
+                    let pieces = by_width(&points, &r.widths, style).into_iter();
+                    let pieces = pieces.map(|(points, style)| Freehand { points, style, rank });
+                    self.freehand.extend(pieces);
                     continue;
                 }
                 RetouchKind::Eraser {

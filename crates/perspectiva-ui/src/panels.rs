@@ -1,4 +1,4 @@
-use crate::{labels, layers};
+use crate::{hands, labels, layers};
 use egui::{CollapsingHeader, ComboBox, DragValue, RichText, ScrollArea, Slider, Ui};
 use perspectiva_construction::Layer;
 use perspectiva_export::{Fit, Paper};
@@ -8,8 +8,20 @@ use perspectiva_project::{
 };
 use perspectiva_scene::{Category, Scene};
 
+/// A number to drag or to write.
+pub fn number<N: egui::emath::Numeric>(value: &mut N) -> DragValue<'_> {
+    DragValue::new(value).custom_parser(written)
+}
+
+/// A number as one writes it in French, with a comma, and its unit or not.
+pub fn written(text: &str) -> Option<f64> {
+    let text: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    let digits = text.trim_end_matches(|c: char| c.is_alphabetic() || "%°²".contains(c));
+    digits.replace(',', ".").replace('−', "-").parse().ok()
+}
+
 pub fn metres(value: &mut f64, range: std::ops::RangeInclusive<f64>) -> DragValue<'_> {
-    DragValue::new(value)
+    number(value)
         .range(range)
         .speed(0.02)
         .max_decimals(3)
@@ -37,11 +49,7 @@ pub fn squares(ui: &mut Ui, rows: &[Vec<bool>]) {
 }
 
 fn degrees(value: &mut f64, range: std::ops::RangeInclusive<f64>) -> DragValue<'_> {
-    DragValue::new(value)
-        .range(range)
-        .speed(0.5)
-        .max_decimals(1)
-        .suffix("°")
+    number(value).range(range).speed(0.5).max_decimals(1).suffix("°")
 }
 
 fn row(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) {
@@ -114,6 +122,7 @@ pub fn settings(
                     ui.add_space(4.0);
                 }
             });
+            hands::clear_keyboard(ui);
         });
 }
 
@@ -336,7 +345,7 @@ fn observer(ui: &mut Ui, d: &mut Document) {
         row(ui, "Décentrement", |ui| {
             for v in [&mut o.shift_x, &mut o.shift_y] {
                 ui.add(
-                    DragValue::new(v)
+                    number(v)
                         .range(-200.0..=200.0)
                         .speed(0.1)
                         .max_decimals(1)
@@ -350,13 +359,8 @@ fn observer(ui: &mut Ui, d: &mut Document) {
         });
         let label = ui.label("Format").id;
         ui.horizontal(|ui| {
-            ui.add(
-                DragValue::new(&mut o.aspect)
-                    .range(0.2..=5.0)
-                    .speed(0.01)
-                    .max_decimals(3),
-            )
-            .labelled_by(label);
+            ui.add(number(&mut o.aspect).range(0.2..=5.0).speed(0.01).max_decimals(3))
+                .labelled_by(label);
             for (name, v) in [("A4", 1.414), ("4:3", 4.0 / 3.0), ("16:9", 16.0 / 9.0)] {
                 if ui.small_button(name).clicked() {
                     o.aspect = v;
@@ -394,13 +398,13 @@ fn sheet(ui: &mut Ui, d: &mut Document) {
         });
         if let Paper::Custom { width, height } = &mut s.paper {
             row(ui, "Dimensions", |ui| {
-                ui.add(DragValue::new(width).range(60.0..=2000.0).suffix(" mm"));
-                ui.add(DragValue::new(height).range(60.0..=2000.0).suffix(" mm"));
+                ui.add(number(width).range(60.0..=2000.0).suffix(" mm"));
+                ui.add(number(height).range(60.0..=2000.0).suffix(" mm"));
             });
         }
         row(ui, "Marge", |ui| {
             ui.add(
-                DragValue::new(&mut s.margin)
+                number(&mut s.margin)
                     .range(0.0..=25.0)
                     .speed(0.2)
                     .max_decimals(1)
@@ -434,13 +438,14 @@ pub fn model(
                 section(ui, "Taille de la maquette", false, |ui| {
                     adjustment = size(ui, d, world)
                 });
-                return;
+            } else {
+                section(ui, "Volume", true, |ui| volume(ui, d, view));
+                section(ui, "Objets", true, |ui| objects(ui, d, world, selected));
+                if d.model.volume == Volume::Room {
+                    section(ui, "Portes et fenêtres", false, |ui| openings(ui, d));
+                }
             }
-            section(ui, "Volume", true, |ui| volume(ui, d, view));
-            section(ui, "Objets", true, |ui| objects(ui, d, world, selected));
-            if d.model.volume == Volume::Room {
-                section(ui, "Portes et fenêtres", false, |ui| openings(ui, d));
-            }
+            hands::clear_keyboard(ui);
         });
     adjustment
 }
@@ -482,8 +487,12 @@ fn views(ui: &mut Ui, d: &mut Document) {
     let mut open = None;
     for v in &mut d.views {
         if v.id == d.view {
-            ui.add(egui::TextEdit::singleline(&mut v.name).desired_width(f32::INFINITY))
-                .on_hover_text("La vue dessinée ; son nom se change ici");
+            ui.add(
+                egui::TextEdit::singleline(&mut v.name)
+                    .align(egui::Align2::LEFT_CENTER)
+                    .desired_width(f32::INFINITY),
+            )
+            .on_hover_text("La vue dessinée ; son nom se change ici");
         } else if ui.selectable_label(false, &v.name).clicked() {
             open = Some(v.id.clone());
         }
@@ -619,7 +628,11 @@ fn objects(ui: &mut Ui, d: &mut Document, scene: &Scene, selected: &mut Option<S
     if let Some(item) = d.model.items.get_mut(index) {
         table(ui, "item", |ui| {
             row(ui, "Nom", |ui| {
-                ui.add(egui::TextEdit::singleline(&mut item.name).desired_width(120.0));
+                ui.add(
+                    egui::TextEdit::singleline(&mut item.name)
+                        .align(egui::Align2::LEFT_CENTER)
+                        .desired_width(120.0),
+                );
             });
             row(ui, "Forme", |ui| {
                 ComboBox::from_id_salt("shape")

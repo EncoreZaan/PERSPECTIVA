@@ -19,7 +19,7 @@ mod station;
 mod touch;
 mod viewport;
 
-pub use annotate::{Dimension, Note, Retouch, RetouchKind, natural_offset};
+pub use annotate::{Dimension, Note, Retouch, RetouchKind, by_width, natural_offset};
 pub use build::{ConstructionOptions, build};
 pub use layer::{Color, Group, Layer, Level, LineStyle, Palette, Styles};
 pub use objects::Setting;
@@ -30,7 +30,7 @@ pub use shadows::Lighting;
 pub use shapes::outline;
 pub use stages::{MOST_OBJECTS, Part, Stage, Stages};
 pub use station::metres;
-pub use touch::{Touched, simplified};
+pub use touch::{Touched, flowing, simplified};
 pub use viewport::observer_marks;
 
 use perspectiva_geometry::{Point2, Point3, Rect2};

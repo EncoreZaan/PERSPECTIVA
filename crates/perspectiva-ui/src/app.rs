@@ -1,3 +1,4 @@
+use crate::hands::{self, Hands, Wish};
 use crate::paper::{PaperView, Shown as Drawn};
 use crate::plan::{Change, PlanView, Tool};
 use crate::space::{Click, Shown, SpaceView};
@@ -30,6 +31,8 @@ const REDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Y)
 /// Screens narrower than these, in points, show fewer things side by side.
 const WIDE: f32 = 1250.0;
 const MEDIUM: f32 = 700.0;
+/// The same where buttons have the size of a finger.
+const ROOMY_MEDIUM: f32 = 900.0;
 
 /// What the middle of a screen too narrow for everything shows.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -220,6 +223,8 @@ enum Reading {
 pub struct App {
     session: SharedSession,
     built: Built,
+    /// Buttons have the size of a finger.
+    roomy: bool,
     space: SpaceView,
     paper: PaperView,
     tools: Tools,
@@ -235,6 +240,8 @@ pub struct App {
     pane: Pane,
     /// The drawing takes the place of the plan too.
     large: bool,
+    /// The drawing takes the place of the settings, where there is no plan beside it.
+    bare: bool,
     view: ViewRequest,
     selected: Option<String>,
     inbox: Inbox,
@@ -281,6 +288,21 @@ pub struct App {
     pub mcp: Option<String>,
 }
 
+/// Makes what is touched large enough for a finger: 44 points from one to the next, as Apple asks.
+fn make_room(ctx: &egui::Context) {
+    ctx.all_styles_mut(|s| {
+        s.spacing.interact_size = egui::vec2(48.0, 36.0);
+        s.spacing.button_padding = egui::vec2(11.0, 8.0);
+        s.spacing.item_spacing = egui::vec2(8.0, 8.0);
+        s.spacing.icon_width = 22.0;
+        s.spacing.icon_width_inner = 14.0;
+        s.spacing.icon_spacing = 8.0;
+        s.spacing.slider_width = 130.0;
+        s.interaction.interact_radius = 8.0;
+        s.interaction.resize_grab_radius_side = 12.0;
+    });
+}
+
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, session: SharedSession) -> Self {
         let mut message = None;
@@ -320,12 +342,16 @@ impl App {
             s.watch(move || context.request_repaint());
             Built::new(&s)
         };
+        cc.egui_ctx.add_plugin(Hands::default());
         cc.egui_ctx.all_styles_mut(|s| {
-            // Large enough for a finger.
             s.spacing.interact_size.y = 24.0;
             s.spacing.button_padding = egui::vec2(8.0, 4.0);
             s.spacing.item_spacing = egui::vec2(8.0, 6.0);
         });
+        let roomy = perspectiva_platform::is_touched();
+        if roomy {
+            make_room(&cc.egui_ctx);
+        }
         let view = lock(&session)
             .document()
             .view_request(ViewRequest::new(View::OnePoint, 1));
@@ -334,6 +360,7 @@ impl App {
         Self {
             session,
             built,
+            roomy,
             space,
             paper: PaperView::default(),
             tools: Tools::default(),
@@ -343,7 +370,9 @@ impl App {
             plan: PlanView::default(),
             flat: true,
             pane: Pane::Drawing,
-            large: false,
+            // Buttons for fingers leave a plan and a drawing side by side too little.
+            large: roomy,
+            bare: false,
             view,
             selected: None,
             inbox,
@@ -373,6 +402,11 @@ impl App {
             inviting: false,
             mcp: None,
         }
+    }
+
+    /// The narrowest screen that shows the settings beside the drawing.
+    fn medium(&self) -> f32 {
+        if self.roomy { ROOMY_MEDIUM } else { MEDIUM }
     }
 
     /// Opens a file of this computer.
@@ -725,6 +759,7 @@ impl App {
             ui.add(
                 egui::TextEdit::singleline(&mut d.name)
                     .desired_width(140.0)
+                    .align(egui::Align2::LEFT_CENTER)
                     .hint_text("Nom du projet"),
             );
             if ui.available_width() > 0.0 && ui.ctx().content_rect().width() < WIDE {
@@ -734,7 +769,7 @@ impl App {
                     (Pane::Space, "3D"),
                     (Pane::Model, "Vues"),
                 ];
-                if ui.ctx().content_rect().width() < MEDIUM {
+                if ui.ctx().content_rect().width() < self.medium() {
                     panes.push((Pane::Settings, "Réglages"));
                 }
                 for (p, name) in panes {
@@ -896,7 +931,7 @@ impl App {
     }
 
     fn drawing(&mut self, ui: &mut Ui, d: &mut Document) {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             match &self.built.drawing {
                 Ok(drawing) => ui.label(RichText::new(labels::kind(drawing.kind)).strong()),
                 Err(_) => ui.label(""),
@@ -915,9 +950,13 @@ impl App {
             {
                 self.paper.fit(true);
             }
-            if ui.ctx().content_rect().width() >= WIDE {
+            let width = ui.ctx().content_rect().width();
+            if width >= WIDE {
                 ui.toggle_value(&mut self.large, "Agrandir")
                     .on_hover_text("Le dessin prend aussi la place du plan");
+            } else if width >= self.medium() {
+                ui.toggle_value(&mut self.bare, "Agrandir")
+                    .on_hover_text("Le dessin prend aussi la place des réglages");
             }
             let mut told = self.walk.on;
             if ui
@@ -962,7 +1001,7 @@ impl App {
             touched: self.tools.touched,
             whole: None,
         };
-        if let Some(page) = self.paper.show(ui, &shown, self.tools.pans()) {
+        if let Some(page) = self.paper.show(ui, &shown, self.tools.pans(ui.ctx())) {
             let from = d.clone();
             let scene = || from.scene_of(world.clone());
             self.tools.work(ui, &page, drawing, d, &mut self.layer, scene);
@@ -1506,6 +1545,21 @@ impl eframe::App for App {
             }
         });
 
+        let (touched, wish) = hands::ask(&ctx, |h| (h.touched() && h.rests(), h.wish()));
+        action = match wish {
+            Some(Wish::Undo) => Some(Action::Undo),
+            Some(Wish::Redo) => Some(Action::Redo),
+            None => action,
+        };
+        if touched && !self.roomy {
+            // Not under a finger: it would leave from another button than the one it came to.
+            ctx.request_repaint();
+        }
+        if touched && !self.roomy && !busy && !ctx.input(|i| i.pointer.any_released()) {
+            (self.roomy, self.large) = (true, true);
+            make_room(&ctx);
+        }
+
         // What an iPad keeps for itself: its clock above, the bar that leads home below.
         let (whole, ours) = (ctx.viewport_rect(), ctx.content_rect());
         for (panel, kept) in [
@@ -1550,10 +1604,10 @@ impl eframe::App for App {
             }
             egui::CentralPanel::default().show(ui, |ui| self.drawing(ui, &mut d));
         } else {
-            if width >= MEDIUM {
-                if self.pane == Pane::Settings {
-                    self.pane = Pane::Drawing;
-                }
+            if width >= self.medium() && self.pane == Pane::Settings {
+                self.pane = Pane::Drawing;
+            }
+            if width >= self.medium() && !(self.bare && self.pane == Pane::Drawing) {
                 Panel::right("settings")
                     .default_size(320.0)
                     .show(ui, |ui| self.settings(ui, &mut d));

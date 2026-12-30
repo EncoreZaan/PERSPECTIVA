@@ -415,6 +415,7 @@ fn rubbing_out_takes_what_is_near_the_stroke_and_nothing_else() {
         d.retouch(&[Retouch {
             view: String::new(),
             points: stroke.clone(),
+            widths: Vec::new(),
             kind: RetouchKind::Eraser {
                 radius: 0.8,
                 construction_only,
@@ -549,6 +550,75 @@ fn a_simplified_stroke_stays_on_its_points() {
     }
     assert!(simplified(&[], 1.0).is_empty());
     assert_eq!(simplified(&wave[..1], 1.0).len(), 1);
+}
+
+#[test]
+fn a_stroke_told_by_few_places_is_a_curve() {
+    // A quarter of a circle of 10 mm told by seven places, pressed harder and harder.
+    let at = |a: f64| Point2::new(a.cos(), a.sin()) * 10.0;
+    let turn = |i: i32| f64::from(i) / 6.0 * std::f64::consts::FRAC_PI_2;
+    let told: Vec<(Point2, f64)> = (0..7).map(|i| (at(turn(i)), 0.3 + 0.05 * f64::from(i))).collect();
+    let drawn = flowing(&told, 0.01);
+    assert!(drawn.len() > 7 && drawn.len() < 60, "{}", drawn.len());
+    for (p, _) in &told {
+        let on = |w: &[(Point2, f64)]| {
+            (0..=200)
+                .map(|i| w[0].0.lerp(w[1].0, f64::from(i) / 200.0))
+                .collect::<Vec<_>>()
+        };
+        let near = drawn
+            .windows(2)
+            .flat_map(on)
+            .map(|q| q.distance(*p))
+            .fold(f64::MAX, f64::min);
+        assert!(near < 0.015, "{near}");
+    }
+    // Straight lines between the places told would be 0.085 mm inside the circle.
+    for w in drawn.windows(2) {
+        let middle = w[0].0.lerp(w[1].0, 0.5).length();
+        // The ends have a neighbour on one side only.
+        let inside = (2.7..9.6).contains(&w[0].0.x) && (2.7..9.6).contains(&w[1].0.x);
+        let most = if inside { 0.02 } else { 0.06 };
+        assert!((middle - 10.0).abs() < most, "{middle} at {}", w[0].0);
+        assert!(w[1].1 >= w[0].1 - 1e-9);
+    }
+    // A stroke that stays in place or has one point makes no point out of nothing.
+    let still = [(Point2::X, 0.3); 4];
+    assert_eq!(flowing(&still, 0.1), [(Point2::X, 0.3)]);
+    assert!(flowing(&[], 0.1).is_empty());
+    // A straight one stays straight, its width going from one to the other.
+    let line: Vec<_> = (0..9)
+        .map(f64::from)
+        .map(|i| (Point2::X * i, 0.3 + 0.1 * i))
+        .collect();
+    assert_eq!(flowing(&line, 0.01), [line[0], line[8]]);
+}
+
+#[test]
+fn a_pressed_stroke_widens_without_a_step() {
+    let style = Layer::Retouch.default_style(perspectiva_construction::Palette::Colour);
+    let points = [Point2::ZERO, Point2::new(10.0, 0.0), Point2::new(10.0, 5.0)];
+    let pieces = by_width(&points, &[0.2, 0.8, 0.8], style);
+    assert!(pieces.len() > 10);
+    assert_eq!(pieces[0].0[0], points[0]);
+    assert_eq!(pieces[pieces.len() - 1].0.last(), Some(&points[2]));
+    for w in pieces.windows(2) {
+        assert_eq!(w[0].0.last(), w[1].0.first(), "no hole");
+        assert!((w[1].1.width / w[0].1.width - 1.08).abs() < 0.01);
+    }
+    // Half way, the width is between the two; it is never out of them by more than a step.
+    let all: Vec<f32> = pieces.iter().map(|p| p.1.width).collect();
+    assert!(all.iter().all(|w| (0.19..0.87).contains(w)), "{all:?}");
+    // Its pieces would show through one another: it is drawn whole.
+    let thin = LineStyle {
+        opacity: 0.5,
+        ..style
+    };
+    assert_eq!(
+        by_width(&points, &[0.2, 0.8, 0.8], thin),
+        [(points.to_vec(), thin)]
+    );
+    assert_eq!(by_width(&points, &[], style), [(points.to_vec(), style)]);
 }
 
 /// The room with a table turned 30° from the walls. Its corners are worked out here by hand.

@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![cfg(not(target_arch = "wasm32"))]
 
+use egui::TouchPhase;
 use egui_kittest::{
     Harness,
     kittest::{NodeT, Queryable},
@@ -674,4 +675,247 @@ fn an_ipad_keeps_its_edges() {
     assert_eq!(after.min - before.min, egui::vec2(0.0, 32.0));
     let below = h.get_by_label_contains("Œil à").rect();
     assert!(below.bottom() <= size.y - 25.0, "{below:?}");
+}
+
+/// A screen that is touched, sixty times a second.
+fn tablet(document: Document, size: [f32; 2]) -> (Harness<'static, App>, SharedSession) {
+    let session = share(document);
+    let shared = session.clone();
+    let mut h = Harness::builder()
+        .with_size(size)
+        .with_step_dt(1.0 / 60.0)
+        .with_max_steps(200)
+        .wgpu()
+        .build_eframe(|cc| App::new(cc, shared));
+    h.run_steps(4);
+    (h, session)
+}
+
+const FINGER: Option<f32> = None;
+
+/// One touch, then the frame it shows in.
+fn touch(h: &mut Harness<'static, App>, id: u64, phase: TouchPhase, pos: egui::Pos2, force: Option<f32>) {
+    h.event(egui::Event::Touch {
+        device_id: egui::TouchDeviceId(0),
+        id: egui::TouchId(id),
+        phase,
+        pos,
+        force,
+    });
+    h.run_steps(1);
+}
+
+fn slide(h: &mut Harness<'static, App>, id: u64, from: egui::Pos2, to: egui::Pos2, force: Option<f32>) {
+    touch(h, id, TouchPhase::Start, from, force);
+    for i in 1..=12 {
+        touch(h, id, TouchPhase::Move, from.lerp(to, i as f32 / 12.0), force);
+    }
+    touch(h, id, TouchPhase::End, to, force.map(|_| 0.0));
+    h.run_steps(4);
+}
+
+fn tap(h: &mut Harness<'static, App>, at: egui::Pos2) {
+    touch(h, 1, TouchPhase::Start, at, FINGER);
+    touch(h, 1, TouchPhase::End, at, FINGER);
+    h.run_steps(4);
+}
+
+fn tap_on(h: &mut Harness<'static, App>, name: &str) {
+    let at = h.get_by_label(name).rect().center();
+    tap(h, at);
+}
+
+#[test]
+fn fingers_choose_draw_move_and_undo() {
+    let _alone = alone();
+    let (mut h, session) = tablet(Document::new(Template::FurnishedRoom), [1032.0, 1376.0]);
+    let d = || lock(&session).document().clone();
+    let small = h.get_by_label("Crayon").rect();
+    tap_on(&mut h, "Cote");
+    assert!(is_on(&h, "Cote"), "the first tap counts");
+    let large = h.get_by_label("Crayon").rect();
+    assert!(
+        small.height() < 30.0 && large.height() >= 36.0,
+        "room for a finger once there is one"
+    );
+    tap_on(&mut h, "Crayon");
+    assert!(is_on(&h, "Crayon"));
+    let (a, b) = (egui::pos2(150.0, 600.0), egui::pos2(500.0, 800.0));
+    slide(&mut h, 1, a, b, FINGER);
+    assert_eq!(d().retouches.len(), 1);
+    assert!(d().retouches[0].widths.is_empty(), "a finger tells no pressure");
+    look(&mut h, "touch-portrait-drawing");
+
+    // Two fingers move the paper and draw nothing, though one lands before the other.
+    let before = h.render().unwrap();
+    touch(&mut h, 1, TouchPhase::Start, a, FINGER);
+    touch(&mut h, 2, TouchPhase::Start, b, FINGER);
+    for i in 1..=10 {
+        let out = egui::Vec2::splat(6.0 * i as f32);
+        touch(&mut h, 1, TouchPhase::Move, a - out, FINGER);
+        touch(&mut h, 2, TouchPhase::Move, b + out, FINGER);
+    }
+    touch(&mut h, 1, TouchPhase::End, a, FINGER);
+    touch(&mut h, 2, TouchPhase::Move, b, FINGER);
+    touch(&mut h, 2, TouchPhase::End, b, FINGER);
+    h.run_steps(4);
+    assert_eq!(d().retouches.len(), 1);
+    assert_ne!(before, h.render().unwrap(), "the paper is larger");
+    look(&mut h, "touch-pinched");
+
+    // Tapped together they undo; three do again.
+    for (many, left) in [(2, 0), (3, 1)] {
+        for phase in [TouchPhase::Start, TouchPhase::End] {
+            for i in 0..many {
+                let at = a + egui::vec2(90.0 * i as f32, 0.0);
+                touch(&mut h, i, phase, at, FINGER);
+            }
+        }
+        h.run_steps(4);
+        assert_eq!(d().retouches.len(), left, "{many} fingers");
+    }
+}
+
+#[test]
+fn a_pen_draws_as_it_presses_and_the_hand_is_not_heard() {
+    let _alone = alone();
+    let (mut h, session) = tablet(Document::new(Template::FurnishedRoom), [1376.0, 1032.0]);
+    let d = || lock(&session).document().clone();
+    tap_on(&mut h, "Crayon");
+    let (a, b) = (on_paper(&h, 120.0, 250.0), on_paper(&h, 320.0, 330.0));
+    let palm = b + egui::vec2(60.0, 80.0);
+    // The palm lands before the pen, moves with it, and leaves after it.
+    touch(&mut h, 7, TouchPhase::Start, palm, FINGER);
+    touch(&mut h, 1, TouchPhase::Start, a, Some(0.05));
+    for i in 1..=20 {
+        let t = i as f32 / 20.0;
+        let up = egui::vec2(0.0, -60.0 * (t * std::f32::consts::PI).sin());
+        touch(
+            &mut h,
+            1,
+            TouchPhase::Move,
+            a.lerp(b, t) + up,
+            Some(0.05 + 0.6 * t),
+        );
+        touch(
+            &mut h,
+            7,
+            TouchPhase::Move,
+            palm - egui::Vec2::splat(9.0 * t),
+            FINGER,
+        );
+    }
+    touch(&mut h, 1, TouchPhase::End, b, Some(0.0));
+    touch(&mut h, 7, TouchPhase::End, palm, FINGER);
+    h.run_steps(4);
+    assert_eq!(d().retouches.len(), 1);
+    let r = d().retouches[0].clone();
+    assert_eq!(r.widths.len(), r.points.len());
+    let (thin, thick) = (r.widths[0], r.widths[r.widths.len() - 1]);
+    assert!(thin < 0.25 && thick > 0.6, "{thin} to {thick}");
+    look(&mut h, "pen-landscape");
+
+    // From now on a finger moves the paper, and the pen alone draws.
+    let before = h.render().unwrap();
+    slide(&mut h, 1, a, b, FINGER);
+    assert_eq!(d().retouches.len(), 1);
+    assert_ne!(before, h.render().unwrap(), "the paper has moved");
+    tap_on(&mut h, "Dessiner aussi au doigt");
+    slide(&mut h, 1, a, b, FINGER);
+    assert_eq!(d().retouches.len(), 2);
+    tap_on(&mut h, "Suivre la pression");
+    slide(&mut h, 1, a, b, Some(0.4));
+    assert_eq!(d().retouches.len(), 3);
+    assert!(d().retouches[2].widths.is_empty());
+}
+
+#[test]
+fn a_finger_scrolls_the_settings_and_changes_none() {
+    let _alone = alone();
+    let (mut h, session) = tablet(Document::new(Template::FurnishedRoom), [1032.0, 744.0]);
+    tap_on(&mut h, "Choisir");
+    let before = lock(&session).document().clone();
+    let slider = |h: &Harness<'static, App>| h.get_all_by_label("Hauteur de l'œil").nth(1).unwrap().rect();
+    let at = slider(&h);
+    // Up and down over a slider: the panel goes with the finger, then on a little by itself.
+    let from = at.center();
+    slide(&mut h, 1, from, from - egui::vec2(3.0, 120.0), FINGER);
+    h.run_steps(240);
+    let went = at.top() - slider(&h).top();
+    assert!(went > 100.0, "{went}");
+    assert!(*lock(&session).document() == before);
+    let stays = slider(&h);
+    h.run_steps(10);
+    assert_eq!(slider(&h), stays);
+    // Sideways it is the slider that moves.
+    let low = egui::pos2(from.x, 400.0);
+    slide(&mut h, 1, low, low + egui::vec2(0.0, 300.0), FINGER);
+    h.run_steps(240);
+    let back = slider(&h).center();
+    slide(&mut h, 1, back, back + egui::vec2(40.0, 0.0), FINGER);
+    assert!(*lock(&session).document() != before);
+}
+
+/// A number written low in a panel is brought up, above the keyboard.
+#[test]
+fn what_is_written_stays_above_the_keyboard() {
+    let _alone = alone();
+    let (mut h, session) = tablet(Document::new(Template::FurnishedRoom), [1032.0, 1376.0]);
+    tap_on(&mut h, "Choisir");
+    let number = |h: &Harness<'static, App>| {
+        let all = h.get_all_by_label("Maille du quadrillage");
+        all.last().unwrap().rect()
+    };
+    let at = number(&h);
+    assert!(at.center().y > 688.0, "{at:?}");
+    tap(&mut h, at.center());
+    h.run_steps(60);
+    let at = number(&h);
+    assert!(at.bottom() < 688.0, "{at:?}");
+    look(&mut h, "touch-keyboard");
+    h.event(egui::Event::Text("0,25".into()));
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(4);
+    assert_eq!(lock(&session).document().grid, 0.25);
+}
+
+/// Held upright, then lying, then sharing the screen: every place stays within reach.
+#[test]
+fn an_ipad_is_turned() {
+    let _alone = alone();
+    let (mut h, _session) = tablet(house(), [1032.0, 1376.0]);
+    tap_on(&mut h, "Dessin");
+    for (name, size) in [
+        ("13-portrait", [1032.0, 1376.0]),
+        ("13-landscape", [1376.0, 1032.0]),
+        ("mini-portrait", [744.0, 1133.0]),
+        ("mini-landscape", [1133.0, 744.0]),
+        ("half", [507.0, 1032.0]),
+        ("third", [375.0, 1032.0]),
+    ] {
+        h.set_size(size.into());
+        h.run_steps(6);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size.into());
+        for button in [
+            "Ouvrir…",
+            "Projet",
+            "Exporter",
+            "Annuler",
+            "Rétablir",
+            "Crayon",
+            "Gomme",
+            "Pas à pas",
+        ] {
+            let r = h.get_by_label(button).rect();
+            assert!(screen.contains_rect(r), "{button} in {name}: {r:?}");
+            assert!(r.height() >= 36.0, "{button} in {name}: {r:?}");
+        }
+        assert!(look(&mut h, &format!("ipad-{name}")) > 4, "{name}");
+        if size[0] < 1250.0 {
+            tap_on(&mut h, "Plan");
+            look(&mut h, &format!("ipad-{name}-plan"));
+            tap_on(&mut h, "Dessin");
+        }
+    }
 }

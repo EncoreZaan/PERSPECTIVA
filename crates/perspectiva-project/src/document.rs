@@ -875,6 +875,12 @@ impl Document {
         }
         for r in &self.retouches {
             r.points.iter().try_for_each(picture)?;
+            if !r.widths.is_empty() && r.widths.len() != r.points.len() {
+                return invalid("a stroke has as many widths as points, or none");
+            }
+            r.widths
+                .iter()
+                .try_for_each(|w| within("a line width", f64::from(*w), 0.01, 10.0))?;
             match &r.kind {
                 RetouchKind::Stroke(s) => Self::check_style(s)?,
                 RetouchKind::Eraser { radius, .. } => within("the size of the eraser", *radius, 0.01, 100.0)?,

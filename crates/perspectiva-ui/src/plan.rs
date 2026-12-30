@@ -1,3 +1,4 @@
+use crate::hands;
 use egui::{Align2, Color32, CursorIcon, FontId, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2};
 use perspectiva_geometry::{Point2, UprightBox};
 use perspectiva_project::{Document, Observer, Section};
@@ -49,6 +50,8 @@ pub struct PlanView {
     /// Point in the middle, metres, and screen points for a metre. None shows all of it, once: a
     /// plan that followed its camera would slip away under the hand moving it.
     placed: Option<(Point2, f64)>,
+    /// The size all of it was shown in, until one moves it: a tablet that is turned shows it all again.
+    whole: Vec2,
     pub tool: Tool,
     grabbed: Option<Handle>,
 }
@@ -92,7 +95,9 @@ impl PlanView {
         }
         let o = &d.observer;
         let (eye, target) = (o.eye(), o.target());
-        let (centre, k) = self.placed.unwrap_or_else(|| {
+        let turned = self.whole != Vec2::ZERO && self.whole != view.size();
+        let (centre, k) = self.placed.filter(|_| !turned).unwrap_or_else(|| {
+            self.whole = view.size();
             let [lo, hi] = plan.bounds().unwrap_or([eye, target]);
             // The camera is part of what is looked for.
             let (lo, hi) = (lo.min(eye), hi.max(eye));
@@ -182,12 +187,10 @@ impl PlanView {
     }
 
     fn navigate(&mut self, ui: &Ui, response: &egui::Response, map: &mut Map) {
-        let touch = ui
-            .input(|i| i.multi_touch())
-            .filter(|t| map.view.contains(t.center_pos));
+        let touch = hands::pinch(ui, map.view);
         let (mut zoom, mut drag, mut around) = (1.0, Vec2::ZERO, map.view.center());
         if let Some(t) = touch {
-            (zoom, drag, around) = (t.zoom_delta, t.translation_delta, t.center_pos);
+            (zoom, drag, around) = (t.zoom, t.slide, t.around);
             self.grabbed = None;
         } else if let Some(p) = response.hover_pos() {
             let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta().y, i.zoom_delta()));
@@ -208,6 +211,7 @@ impl PlanView {
         map.k = (map.k * f64::from(zoom)).clamp(0.5, 5000.0);
         map.centre += hold - map.point(around + drag);
         self.placed = Some((map.centre, map.k));
+        self.whole = Vec2::ZERO;
     }
 
     fn move_handles(

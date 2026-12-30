@@ -1409,6 +1409,7 @@ impl Server {
                 d.retouches.push(Retouch {
                     view: d.view.clone(),
                     points: p.points,
+                    widths: p.widths,
                     kind: RetouchKind::Stroke(style),
                 });
                 Ok(())
@@ -1426,6 +1427,7 @@ impl Server {
                 d.retouches.push(Retouch {
                     view: d.view.clone(),
                     points: p.points,
+                    widths: Vec::new(),
                     kind: RetouchKind::Eraser {
                         radius: p.radius,
                         construction_only: p.construction_only,
