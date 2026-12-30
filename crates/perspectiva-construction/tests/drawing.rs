@@ -63,7 +63,11 @@ fn presets() -> [ViewPreset; 4] {
 }
 
 fn draw(scene: &Scene, camera: &Camera) -> Drawing {
-    build(scene, camera, ConstructionOptions { grid: 0.5 }).unwrap()
+    let options = ConstructionOptions {
+        grid: 0.5,
+        ..Default::default()
+    };
+    build(scene, camera, options).unwrap()
 }
 
 #[test]
@@ -131,7 +135,7 @@ fn marks_match_the_kind_of_perspective() {
             .marks
             .iter()
             .filter(|m| m.layer == Layer::VanishingPoints)
-            .map(|m| m.label)
+            .map(|m| m.label.as_str())
             .collect();
         assert_eq!(shown, labels);
     }
@@ -221,7 +225,9 @@ fn a_moved_and_turned_scene_gives_the_same_drawing() {
             ..c
         },
     );
-    assert_eq!(d.lines.len(), reference.lines.len());
+    for l in Layer::ALL {
+        assert_eq!(d.layer(l).count(), reference.layer(l).count(), "{l:?}");
+    }
     for (l, r) in d.lines.iter().zip(&reference.lines) {
         assert_eq!(l.layer, r.layer);
         assert!((l.a - r.a).length() < 1e-6 && (l.b - r.b).length() < 1e-6);

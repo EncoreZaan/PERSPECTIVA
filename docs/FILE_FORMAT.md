@@ -9,19 +9,28 @@ Exemples dans [`fixtures/`](../fixtures).
 
 | Champ | Contenu |
 | --- | --- |
-| `schema` | version du format, actuellement 2 |
+| `schema` | version du format, actuellement 3 |
 | `name` | nom du projet |
 | `model` | pièce ou volume fait dans PERSPECTIVA : volume, ouvertures, objets, en mètres |
 | `imported` | vrai si le modèle est `maquette.glb` ; `model` ne sert alors pas |
+| `adjustment` | correction de la maquette : `scale` (mètres par unité du fichier), `quarters` (quarts de tour autour de x) |
 | `observer` | la vue dessinée, voir ci-dessous |
 | `views`, `view` | les vues gardées (`id`, `name`, `observer`) et l'identifiant de celle qui est dessinée |
 | `hidden` | identifiants des objets masqués |
-| `grid`, `level`, `layers`, `styles` | construction et traits |
+| `grid`, `level`, `layers` | maille, niveau et calques forcés |
+| `styles`, `palette`, `strength` | couleur, épaisseur, opacité et tirets des calques changés ; palette des autres ; force de toute la construction |
+| `light` | lumière des ombres : soleil ou lampe, écart des hachures ; absente sans ombres |
+| `circles`, `dimensions` | cercles et cotes, en mètres dans l'espace |
+| `notes`, `retouches` | textes et traits à la main, en millimètres d'image depuis le point principal |
 | `sheet` | papier, marge, cadrage |
 
 Un observateur : position `x`, `y`, sol `floor`, hauteur `eye_height` au-dessus de ce sol, direction et inclinaison en degrés, champ, cadre, décentrement en mm, `cut`, point visé `target`, `open_room` (couper les murs devant la pièce), `framed` (recadrer quand un réglage change).
 
-Le dessin n'est pas enregistré : il se recalcule à l'identique. Le GLB est celui de l'import, à l'octet près.
+Le dessin n'est pas enregistré : il se recalcule à l'identique. Le GLB est celui de l'import, à l'octet près ; une maquette SketchUp, OBJ ou SketchCraft y est gardée une fois traduite.
+
+`circles`, `dimensions`, `notes` et `retouches` ont un champ `view` : l'identifiant de leur vue, ou vide pour toutes.
+
+Le projet ne dit pas d'où vient la maquette, pour ne pas donner les dossiers de l'ordinateur à qui le reçoit. Ce lien est gardé à part, sur l'ordinateur.
 
 ## Règles
 
@@ -33,4 +42,5 @@ Le dessin n'est pas enregistré : il se recalcule à l'identique. Le GLB est cel
 ## Versions
 
 - **1** : une seule vue, pas de maquette. Toujours lue ; sa vue devient « Vue 1 » et garde son dessin. Exemples dans `fixtures/format-1`.
-- **2** : vues multiples, maquette importée, archive `.perspectiva`, sol de l'observateur.
+- **2** : vues multiples, maquette importée, archive `.perspectiva`, sol de l'observateur. Toujours lue. Exemples dans `fixtures/format-2`.
+- **3** : opacité et palette, lumière, cercles, cotes, textes, retouches, correction de la maquette. Un projet plus ancien s'ouvre sans rien de tout cela, avec les mêmes traits. Exemple dans `fixtures/format-3`.

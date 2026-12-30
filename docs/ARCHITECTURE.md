@@ -8,7 +8,7 @@ graph TD
   scene --> visibility --> construction --> export
   export --> project
   scene --> import --> project
-  import --> platform
+  project --> platform
   scene --> project
   project --> mcp
   project --> ui
@@ -17,6 +17,8 @@ graph TD
   mcp --> desktop[apps/desktop]
   ui --> desktop
   ui --> web[apps/web]
+  desktop --> setup[apps/setup]
+  mcp --> setup
 ```
 
 | Caisse | Rôle | Ne fait pas |
@@ -25,19 +27,20 @@ graph TD
 | `camera` | Observateur, objectif, composition des vues | Projeter |
 | `projection` | Projection, points de fuite, horizon | Dessiner |
 | `scene` | Objets maillés, arêtes, sélection, coupes, plan, étages et pièces | Choisir un point de vue |
-| `import` | GLB vers objets ; lancer BIMCraft pour ses projets | Projeter, choisir une vue |
-| `visibility` | Parties cachées et rôle des arêtes | Choisir des couleurs |
-| `construction` | Le `Drawing` : lignes et repères par calque | Mettre en page |
+| `import` | SketchUp, OBJ, SketchCraft et GLB vers objets ; lancer BIMCraft pour ses projets | Projeter, choisir une vue |
+| `visibility` | Parties cachées, vues de l'œil ou de la lumière, et rôle des arêtes | Choisir des couleurs |
+| `construction` | Le `Drawing` : lignes et repères par calque, ombres, cotes, retouches ([détail](CONSTRUCTION.md)) | Mettre en page |
 | `export` | Feuille, SVG, PDF, DXF, PNG | Recalculer la perspective |
-| `project` | Document, session annulable, bilan, étapes à la main | Afficher |
+| `project` | Document, session annulable, bilan, étapes à la main, suivi du fichier de la maquette | Afficher |
 | `mcp` | Outils pour les IA | Calculer quoi que ce soit |
 | `renderer` | Triangles et lignes vers la carte graphique | Calculer de l'architecture |
 | `platform` | Ouvrir, convertir et enregistrer, bureau et web | — |
 | `ui` | Interface egui commune | Géométrie de la perspective |
+| `setup` | Programme d'installation Windows : lui-même suivi d'une archive | Demander des droits d'administrateur |
 
 ## Une seule source de vérité
 
-`Session` contient le document et son historique. La fenêtre et le serveur MCP partagent la même session (`SharedSession`) : ce qu'une IA change apparaît dans la fenêtre, et s'annule comme le reste. À chaque révision, le dessin est recalculé en entier à partir du document ; rien n'est retouché après coup.
+`Session` contient le document et son historique. La fenêtre et le serveur MCP partagent la même session (`SharedSession`) : ce qu'une IA change apparaît dans la fenêtre, et s'annule comme le reste. À chaque révision, le dessin est recalculé en entier à partir du document ; les retouches à la main sont des données du document, appliquées en dernier.
 
 ## Décisions
 

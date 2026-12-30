@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "apps/*"]
+members = ["crates/*", "apps/*", "vendor/*"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.95"
 publish = false
@@ -25,6 +25,10 @@ perspectiva-ui = { path = "crates/perspectiva-ui" }
 
 # glTF files. Reading only, without its image decoders.
 gltf = { version = "1", default-features = false, features = ["utils", "names", "extras"] }
+# SketchUp files.
+sketcraft-skp = { path = "vendor/skp" }
+# Cuts faces with holes into triangles.
+earcutr = "0.5"
 glam = "0.34"
 # Sines and cosines that are the same on every platform.
 libm = "0.2"
@@ -35,6 +39,8 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 schemars = "1"
 # The `.perspectiva` archive: a project and its model in one file.
 zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+# The icon and the version of the Windows programs.
+winresource = "0.1"
 bytemuck = { version = "1.25", features = ["derive"] }
 tracing = "0.1"
 tracing-subscriber = "0.3"
@@ -48,6 +54,9 @@ base64 = "0.22"
 # Exports: rasterising, and PDF. Both pure Rust and permissive.
 tiny-skia = "0.12"
 pdf-writer = "0.16"
+# Texts of the exports: the font egui carries, and what egui reads it with.
+epaint_default_fonts = { version = "0.38.1", default-features = false }
+skrifa = "0.49"
 
 # egui, eframe and egui-wgpu move together; the wgpu version is the one egui-wgpu is built on.
 egui = "0.38.1"

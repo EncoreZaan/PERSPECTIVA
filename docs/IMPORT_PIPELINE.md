@@ -4,6 +4,7 @@
 graph LR
   B[".bimc .bimcraft"] --> C[BIMCraft] --> G[GLB]
   F[".glb"] --> G
+  K[".skp .obj .sketchcraft"] --> P["parts : faces et groupes"] --> G
   G --> A["perspectiva-import"] --> O[Objets en mètres, Z en haut] --> S["survey : axes, étages, pièces"] --> V[Première vue]
 ```
 
@@ -43,10 +44,26 @@ cargo deny --config ../deny.toml check licenses sources
 
 Puis joindre `bimc.js`, `bimc_bg.wasm` et les notices de licence dans `bimc-web.tar.gz` à une nouvelle version, et changer `CONVERTER` et `CONVERTER_SHA256` dans `.github/workflows/ci.yml`. `converters/ring` remplace la caisse `ring`, dont BIMCraft n'utilise que SHA-256 et qui demande un compilateur C.
 
+## SketchUp
+
+`.skp` de SketchUp, lu sans SketchUp par la caisse `vendor/skp` (origine et licence dans son `README`). Groupes et composants deviennent des objets, avec le nom du groupe ou de sa balise ; ce qui est masqué dans SketchUp l'est ici. Pas repris : matières, textes, cotes et plans de coupe. Un vitrage n'est donc reconnu que si son groupe ou sa balise le dit (« vitre », « glass »…).
+
+## OBJ
+
+Faces de tout nombre de côtés, groupes et objets nommés, transparence du `.mtl` posé à côté. Un `.obj` ne dit ni son unité ni son axe vertical : un commentaire les donne parfois, sinon ils sont devinés d'après les dimensions et la direction des faces. `Taille de la maquette` corrige en un clic. Sur le web, le `.mtl` n'est pas lu : les vitrages ne sont alors reconnus que par leur nom.
+
+## SketchCraft
+
+`.sketchcraft`, en mètres. Mêmes règles que SketchUp.
+
 ## Reconnaître le bâtiment
 
 Voir [GEOMETRY](GEOMETRY.md#reconnaître-un-bâtiment). La première vue montre la plus grande pièce du rez-de-chaussée, de face ; sans pièce fermée, le bâtiment entier de l'extérieur, à 45°.
 
-## Ensuite
+## Suivre une maquette
 
-OBJ, puis SketchUp par `sketcraft-skp`.
+Sur ordinateur, la maquette ouverte est surveillée : dès qu'elle est enregistrée dans BIMCraft, SketchCraft ou un autre logiciel, elle est relue et le dessin se refait, vues, cotes et retouches gardées. Un fichier à moitié écrit est ignoré jusqu'à l'enregistrement suivant ; un projet qui n'a pas changé n'est pas touché.
+
+`BIMCraft et SketchCraft` liste les maquettes ouvertes dernièrement dans ces deux logiciels, d'après la liste qu'ils tiennent eux-mêmes. PERSPECTIVA lit ces fichiers et n'y écrit jamais.
+
+Un navigateur ne laisse pas surveiller un fichier : sur le web, `Projet → Mettre à jour la maquette`.

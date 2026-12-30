@@ -312,6 +312,12 @@ impl Model {
                 item.mesh(),
             );
         }
+        for w in objects.iter_mut().filter(|o| o.category == Category::Window) {
+            // The pane, which lets light through, is the first of its bodies: a block.
+            let mut frame = Mesh::clone(&w.mesh);
+            frame.triangles.drain(..12.min(frame.triangles.len()));
+            w.opaque = Some(frame.into());
+        }
         Scene {
             objects,
             interior: self.volume == Volume::Room,

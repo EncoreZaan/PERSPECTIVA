@@ -1,0 +1,59 @@
+//! Draws the templates at every level, for a look: `cargo run --release -p perspectiva-project --example show -- <folder>`.
+use perspectiva_construction::{Level, Palette};
+use perspectiva_export::{Fit, Format};
+use perspectiva_project::{Document, LightSetup, LightSource, PlacedCircle, Template, View, ViewRequest};
+use std::error::Error;
+use std::path::PathBuf;
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let folder = PathBuf::from(std::env::args().nth(1).ok_or("which folder?")?);
+    for (name, template, view) in [
+        ("cube", Template::Cube, View::TwoPoint),
+        ("room-1", Template::FurnishedRoom, View::OnePoint),
+        ("room-2", Template::FurnishedRoom, View::TwoPoint),
+    ] {
+        let mut d = Document::new(template);
+        d.compose(ViewRequest::new(view, 1));
+        d.level = Level::Complete;
+        d.sheet.fit = Fit::Construction;
+        std::fs::write(
+            folder.join(format!("{name}-all.png")),
+            d.export(Format::Png, 150.0)?,
+        )?;
+        d.level = Level::Simplified;
+        d.sheet.fit = Fit::Frame;
+        d.light = Some(d.default_light());
+        d.palette = Palette::Graphite;
+        d.circles.push(PlacedCircle {
+            view: String::new(),
+            center: [0.5, 0.5, 0.01],
+            normal: [0.0, 0.0, 1.0],
+            radius: 0.45,
+        });
+        d.add_dimension([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], None, None)?;
+        std::fs::write(
+            folder.join(format!("{name}-lit.png")),
+            d.export(Format::Png, 150.0)?,
+        )?;
+        std::fs::write(
+            folder.join(format!("{name}-lit.pdf")),
+            d.export(Format::Pdf, 150.0)?,
+        )?;
+        std::fs::write(
+            folder.join(format!("{name}-lit.svg")),
+            d.export(Format::Svg, 150.0)?,
+        )?;
+        d.light = Some(LightSetup {
+            source: LightSource::Sun {
+                azimuth: 200.0,
+                elevation: 40.0,
+            },
+            ..d.default_light()
+        });
+        std::fs::write(
+            folder.join(format!("{name}-sun.png")),
+            d.export(Format::Png, 150.0)?,
+        )?;
+    }
+    Ok(())
+}

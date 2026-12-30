@@ -1,5 +1,5 @@
 use crate::Sheet;
-use perspectiva_construction::Color;
+use perspectiva_construction::{Color, Layer, LineStyle};
 use std::fmt::Write;
 
 /// The nearest of the basic AutoCAD colours: R12 layers know no other.
@@ -23,6 +23,24 @@ fn index([r, g, b]: Color) -> u8 {
             .sum::<i32>()
     };
     BASIC.iter().min_by_key(|(_, c)| near(c)).map_or(7, |(i, _)| *i)
+}
+
+/// R12 has no transparency: a light line takes the colour it has on white paper.
+fn on_white(style: &LineStyle) -> Color {
+    let o = style.opacity.clamp(0.0, 1.0);
+    style.color.map(|v| (255.0 - (255.0 - f32::from(v)) * o) as u8)
+}
+
+/// Letters out of ASCII, as every version of AutoCAD reads them.
+fn escaped(text: &str) -> String {
+    let one = |c: char| {
+        if c.is_ascii() && !c.is_ascii_control() {
+            c.to_string()
+        } else {
+            format!("\\U+{:04X}", u32::from(c))
+        }
+    };
+    text.chars().map(one).collect()
 }
 
 /// DXF R12, which every CAD program reads: one layer for each layer of the drawing, a unit being a
@@ -108,7 +126,7 @@ pub fn write(sheet: &Sheet) -> String {
         } else {
             "CONTINUOUS"
         };
-        layer(&l.key().to_uppercase(), index(style.color), line);
+        layer(&l.key().to_uppercase(), index(on_white(style)), line);
     }
     for (c, v) in [(0, "ENDTAB"), (0, "ENDSEC"), (0, "SECTION"), (2, "ENTITIES")] {
         pair(c, v);
@@ -118,7 +136,9 @@ pub fn write(sheet: &Sheet) -> String {
         .strokes
         .iter()
         .map(|l| (l.layer.key().to_uppercase(), [l.a, l.b]));
-    for (layer, [a, b]) in frame.chain(strokes) {
+    let hand = sheet.freehand.iter().flat_map(|(line, _)| line.windows(2));
+    let hand = hand.map(|w| (Layer::Retouch.key().to_uppercase(), [w[0], w[1]]));
+    for (layer, [a, b]) in frame.chain(strokes).chain(hand) {
         pair(0, "LINE");
         pair(8, &layer);
         for (c, v) in [(10, a.x), (20, a.y), (11, b.x), (21, b.y)] {
@@ -128,10 +148,15 @@ pub fn write(sheet: &Sheet) -> String {
     for t in &sheet.texts {
         pair(0, "TEXT");
         pair(8, &t.layer.key().to_uppercase());
-        for (c, v) in [(10, t.at.x), (20, t.at.y), (40, t.height)] {
+        for (c, v) in [
+            (10, t.at.x),
+            (20, t.at.y),
+            (40, t.height),
+            (50, t.angle.to_degrees()),
+        ] {
             pair(c, &number(v));
         }
-        pair(1, t.text);
+        pair(1, &escaped(&t.text));
     }
     pair(0, "ENDSEC");
     pair(0, "EOF");

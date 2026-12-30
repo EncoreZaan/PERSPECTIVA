@@ -1,9 +1,9 @@
-use crate::ExportError;
-use perspectiva_construction::{Drawing, Layer, LineStyle, Styles};
-use perspectiva_geometry::{Point2, Rect2};
+use crate::{ExportError, font};
+use perspectiva_construction::{Drawing, Layer, LineStyle, Place};
+use perspectiva_geometry::{Point2, Rect2, trig};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 /// Size of the sheet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -51,8 +51,8 @@ pub struct SheetOptions {
     /// Millimetres left free on each side.
     pub margin: f64,
     pub fit: Fit,
-    pub layers: BTreeSet<Layer>,
-    pub styles: Styles,
+    /// The layers drawn, and how.
+    pub layers: BTreeMap<Layer, LineStyle>,
     /// Resolution of PNG pictures.
     pub dpi: f64,
 }
@@ -65,13 +65,16 @@ pub struct Stroke {
     pub b: Point2,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Text {
     pub layer: Layer,
-    /// Lower left of the text.
+    /// Start of the line the text stands on.
     pub at: Point2,
-    pub text: &'static str,
+    pub text: String,
+    /// Of its capitals.
     pub height: f64,
+    /// Radians, counter-clockwise.
+    pub angle: f64,
 }
 
 /// A drawing at its place on paper.
@@ -85,11 +88,37 @@ pub struct Sheet {
     pub strokes: Vec<Stroke>,
     pub texts: Vec<Text>,
     pub layers: Vec<(Layer, LineStyle)>,
+    /// Strokes made by hand, each with its style.
+    pub freehand: Vec<(Vec<Point2>, LineStyle)>,
 }
 
-const TEXT_HEIGHT: f64 = 3.0;
+/// Strokes that follow each other end to end, made into one line: it is dashed and joined as one.
+fn chained(strokes: impl Iterator<Item = [Point2; 2]>) -> Vec<Vec<Point2>> {
+    let mut out: Vec<Vec<Point2>> = Vec::new();
+    for [a, b] in strokes {
+        match out.last_mut() {
+            Some(line) if line.last() == Some(&a) => line.push(b),
+            _ => out.push(vec![a, b]),
+        }
+    }
+    out
+}
+
+/// What of the drawing goes on the sheet.
+fn shown_of(drawing: &Drawing, options: &SheetOptions) -> Rect2 {
+    match options.fit {
+        Fit::Frame => drawing.window,
+        Fit::Construction => drawing.extent(|l| options.layers.contains_key(&l)),
+    }
+}
 
 impl Sheet {
+    /// Paper millimetres a picture millimetre takes, without laying the sheet out.
+    pub fn scale_of(drawing: &Drawing, options: &SheetOptions) -> f64 {
+        let room = options.paper.size() - 2.0 * options.margin;
+        (room / shown_of(drawing, options).size()).min_element()
+    }
+
     pub fn lay_out(drawing: &Drawing, options: &SheetOptions) -> Result<Self, ExportError> {
         let size = options.paper.size();
         let room = Rect2 {
@@ -99,11 +128,8 @@ impl Sheet {
         if !(size.is_finite() && options.margin >= 0.0 && room.size().min_element() > 1.0) {
             return Err(ExportError::Paper);
         }
-        let keep = |l: Layer| options.layers.contains(&l);
-        let source = match options.fit {
-            Fit::Frame => drawing.window,
-            Fit::Construction => drawing.extent(keep),
-        };
+        let keep = |l: Layer| options.layers.contains_key(&l);
+        let source = shown_of(drawing, options);
         let scale = (room.size() / source.size()).min_element();
         let place = |p: Point2| room.center() + (p - source.center()) * scale;
         let shown = Rect2 {
@@ -125,13 +151,14 @@ impl Sheet {
         for m in drawing.marks.iter().filter(|m| keep(m.layer)) {
             let mut at = place(m.at);
             if !shown.contains(at) {
-                if m.cross {
+                // The label of a level line that is cut follows the line to the edge.
+                let crosses = at.y >= shown.min.y && at.y <= shown.max.y;
+                if m.place != Place::Line || !crosses {
                     continue;
                 }
-                // The label of a line that is cut follows the line to the edge.
                 at = at.clamp(shown.min, shown.max);
             }
-            if m.cross {
+            if m.cross() {
                 for d in [Point2::new(1.2, 1.2), Point2::new(1.2, -1.2)] {
                     strokes.push(Stroke {
                         layer: m.layer,
@@ -140,9 +167,21 @@ impl Sheet {
                     });
                 }
             }
+            let width = font::width(&m.label, m.height);
+            if let Place::Along(angle) = m.place {
+                let (s, c) = trig::sin_cos(angle);
+                let way = Point2::new(c, s);
+                texts.push(Text {
+                    layer: m.layer,
+                    at: at - way * (width / 2.0) + way.perp() * 0.8,
+                    text: m.label.clone(),
+                    height: m.height,
+                    angle,
+                });
+                continue;
+            }
             // Labels stay on the sheet even when their point is at its edge.
-            let width = 0.8 * TEXT_HEIGHT * m.label.len() as f64;
-            let limit = if m.cross {
+            let limit = if m.cross() {
                 Rect2 {
                     min: Point2::ONE,
                     max: size - 1.0,
@@ -150,26 +189,39 @@ impl Sheet {
             } else {
                 shown.grown(-1.0)
             };
-            let highest = (limit.max - Point2::new(width, TEXT_HEIGHT)).max(limit.min);
+            let highest = (limit.max - Point2::new(width, m.height)).max(limit.min);
             // Points are named above, lines below: LH and PF1 can start at the same place.
-            let above = if m.cross { 1.6 } else { -1.0 - TEXT_HEIGHT };
-            let at = (at + Point2::new(1.6, above)).clamp(limit.min, highest);
+            let offset = match m.place {
+                Place::Above => Point2::splat(1.6),
+                Place::Free => Point2::ZERO,
+                _ => Point2::new(1.6, -1.0 - m.height),
+            };
             texts.push(Text {
                 layer: m.layer,
-                at,
-                text: m.label,
-                height: TEXT_HEIGHT,
+                at: (at + offset).clamp(limit.min, highest),
+                text: m.label.clone(),
+                height: m.height,
+                angle: 0.0,
             });
+        }
+        let hand = options.layers.get(&Layer::Retouch);
+        let mut freehand = Vec::new();
+        for (f, over) in drawing.freehand.iter().filter_map(|f| Some((f, hand?))) {
+            let strokes = f
+                .points
+                .windows(2)
+                .filter_map(|w| shown.clip_segment([place(w[0]), place(w[1])]));
+            let style = LineStyle {
+                opacity: f.style.opacity * over.opacity,
+                ..f.style
+            };
+            freehand.extend(chained(strokes).into_iter().map(|p| (p, style)));
         }
         let frame = Rect2 {
             min: place(drawing.window.min),
             max: place(drawing.window.max),
         };
-        let layers = Layer::ALL
-            .into_iter()
-            .filter(|l| keep(*l))
-            .map(|l| (l, options.styles.of(l)))
-            .collect();
+        let layers = options.layers.iter().map(|(l, s)| (*l, *s)).collect();
         Ok(Self {
             size,
             frame,
@@ -177,7 +229,18 @@ impl Sheet {
             strokes,
             texts,
             layers,
+            freehand,
         })
+    }
+
+    /// The lines of a layer, each from end to end.
+    pub fn paths(&self, layer: Layer) -> Vec<Vec<Point2>> {
+        let strokes = self.strokes.iter().filter(|l| l.layer == layer);
+        chained(strokes.map(|l| [l.a, l.b]))
+    }
+
+    pub(crate) fn texts_of(&self, layer: Layer) -> impl Iterator<Item = &Text> {
+        self.texts.iter().filter(move |t| t.layer == layer)
     }
 
     /// The four sides of the frame.

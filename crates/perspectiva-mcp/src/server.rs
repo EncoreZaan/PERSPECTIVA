@@ -1,11 +1,11 @@
 use crate::params::*;
 use base64::Engine;
-use perspectiva_construction::Layer;
+use perspectiva_construction::{Layer, LineStyle, Note, Palette, Retouch, RetouchKind, TEXT_HEIGHT};
 use perspectiva_export::Format;
-use perspectiva_geometry::{Point2, Vector3};
+use perspectiva_geometry::{Point2, Point3, Vector3};
 use perspectiva_project::{
-    Document, Item, Maquette, Opening, ProjectError, SCHEMA, Session, SharedSession, Template, View,
-    ViewRequest, lock,
+    Adjustment, Annotation, Document, Item, Opening, ProjectError, SCHEMA, Session, SharedSession, Stamp,
+    Template, View, ViewRequest, file_name, lock, read_model, recent_models, remember_link, remembered_link,
 };
 use perspectiva_projection::{Projector, VanishingPoint};
 use perspectiva_scene::Object;
@@ -28,8 +28,16 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 const PROJECT_EXTENSIONS: [&str; 2] = [".perspectiva", ".perspectiva.json"];
-/// `.ifc` and `.rvt` are read by BIMCraft too.
-const MODEL_EXTENSIONS: [&str; 5] = [".bimc", ".bimcraft", ".glb", ".ifc", ".rvt"];
+const MODEL_EXTENSIONS: [&str; 8] = [
+    ".bimcraft",
+    ".bimc",
+    ".skp",
+    ".sketchcraft",
+    ".obj",
+    ".glb",
+    ".ifc",
+    ".rvt",
+];
 /// Largest file read, bytes.
 const MAX_FILE: u64 = 1 << 30;
 
@@ -40,11 +48,15 @@ vanishing_point or drawing_report. \
 Units: metres and degrees; x east, y north, z up. Walls: 0 east, 1 north, 2 west, 3 south, counted from the \
 direction of the building's walls. An observer's eye is 1.60 m above the floor unless told otherwise. \
 The 45° of a two-point view is its heading, not its field of view. \
-With a model made elsewhere (BIMCraft .bimc, GLB): import_model opens it and frames its main room at once; \
+With a model made elsewhere (BIMCraft, SketchUp, SketchCraft, OBJ, GLB): recent_models finds it, import_model opens \
+it, frames its main room at once and then follows its file: what is saved there changes here; \
 survey_model lists storeys and rooms; frame_room or place_camera (where one stands, then what one looks at, as \
 the camera of a building modeller) add views, orient_view turns them square or at 45° to the walls. \
 With a room made here: new_project, set_volume, add_openings, add_objects, compose_view, render_drawing to look at the \
-result, set_construction, export_drawing. Every change can be undone. When the window of the application is \
+result, set_construction, export_drawing. \
+Every kind of construction line is a layer with its own style: set_construction shows them by level, by group or \
+one by one, set_line_style sets colour, width, dashes and opacity. set_light draws shadows; add_dimensions, \
+add_notes, add_circles, draw_stroke and erase work over the drawing. Every change can be undone. When the window of the application is \
 connected, the person sees each change live.";
 
 /// A connection of one client. All of them share the session.
@@ -237,11 +249,62 @@ fn construction(d: &Document) -> Value {
         .map(|l| {
             (
                 l.key().into(),
-                json!({ "shown": d.shows(l), "style": d.styles.of(l) }),
+                json!({ "group": l.group(), "shown": d.shows(l), "style": d.styles.of(l, d.palette) }),
             )
         })
         .collect();
-    json!({ "level": d.level, "grid": d.grid, "layers": layers })
+    json!({
+        "level": d.level,
+        "palette": d.palette,
+        "strength": d.strength,
+        "grid": d.grid,
+        "layers": layers,
+    })
+}
+
+/// What was added by hand on the view drawn, each with its place in its list.
+fn annotations(d: &Document) -> Value {
+    fn here<T: serde::Serialize>(d: &Document, all: &[T], view: impl Fn(&T) -> &str) -> Vec<Value> {
+        all.iter()
+            .enumerate()
+            .filter(|(_, a)| d.is_on(view(a)))
+            .map(|(index, a)| json!({ "index": index, "what": a }))
+            .collect()
+    }
+    // Thousands of points say little: how many, and where they are.
+    let retouches: Vec<Value> = d
+        .retouches
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| d.is_on(&r.view))
+        .map(|(index, r)| {
+            json!({
+                "index": index,
+                "kind": r.kind,
+                "points": r.points.len(),
+                "from": r.points.first(),
+                "to": r.points.last(),
+            })
+        })
+        .collect();
+    json!({
+        "circles": here(d, &d.circles, |c| &c.view),
+        "dimensions": here(d, &d.dimensions, |c| &c.view),
+        "notes": here(d, &d.notes, |c| &c.view),
+        "retouches": retouches,
+    })
+}
+
+fn link(session: &Session) -> Value {
+    match session.link() {
+        None => json!({ "file": null }),
+        Some(l) => json!({
+            "file": l.path,
+            "followed": l.follow,
+            "times_renewed": l.renewed,
+            "problem": l.problem.as_ref().map(ToString::to_string),
+        }),
+    }
 }
 
 #[tool_router]
@@ -266,6 +329,7 @@ impl Server {
             },
             |d| Ok(summary(d)),
         )
+        .inspect(|_| lock(&self.session).unlink())
     }
 
     #[tool(annotations(destructive_hint = false, open_world_hint = false))]
@@ -286,20 +350,18 @@ impl Server {
     /// Open a PERSPECTIVA project of this computer, `.perspectiva` or `.perspectiva.json`. For a
     /// building model, use import_model.
     async fn open_project(&self, Parameters(p): Parameters<FilePath>) -> Outcome {
-        let read = || {
+        let open = || {
             let path = checked_path(&p.path, &PROJECT_EXTENSIONS)?;
-            Ok(Document::from_bytes(&read_file(&path)?)?)
+            let next = Document::from_bytes(&read_file(&path)?)?;
+            let mut session = lock(&self.session);
+            session.replace(next, None)?;
+            session.unlink();
+            if let Some(model) = remembered_link(&path) {
+                session.link_to(model, None);
+            }
+            Ok(summary(session.document()))
         };
-        match read() {
-            Err(e) => answer(Err(e)),
-            Ok(next) => self.change(
-                |d| {
-                    *d = next;
-                    Ok(())
-                },
-                |d| Ok(summary(d)),
-            ),
-        }
+        answer(open())
     }
 
     #[tool(annotations(destructive_hint = true, open_world_hint = false))]
@@ -317,6 +379,8 @@ impl Server {
                 d.to_bytes()?
             };
             write_file(&path, &bytes, p.overwrite)?;
+            let model = lock(&self.session).link().map(|l| l.path.clone());
+            remember_link(&path, model.as_deref())?;
             Ok(json!({ "saved": path }))
         };
         answer(save())
@@ -336,45 +400,110 @@ impl Server {
 
     // ---- Imported model
 
+    #[tool(annotations(read_only_hint = true, open_world_hint = false))]
+    /// The models opened lately in BIMCraft and SketchCraft on this computer, the last changed first,
+    /// with the paths import_model takes.
+    async fn recent_models(&self) -> Outcome {
+        let list: Vec<Value> = recent_models()
+            .into_iter()
+            .map(|r| {
+                let ago = r.modified.elapsed().map_or(0, |t| t.as_secs() / 60);
+                json!({ "program": r.program, "path": r.path, "changed_minutes_ago": ago })
+            })
+            .collect();
+        answer(Ok(json!({ "models": list })))
+    }
+
     #[tool(annotations(destructive_hint = false, open_world_hint = false))]
-    /// Open a building model made elsewhere: a BIMCraft project (.bimc, .bimcraft), or .glb, .ifc,
-    /// .rvt. Units, storeys, walls and rooms are found out, and the main room is framed at once. All
-    /// but .glb need BIMCraft on this computer. The file itself is never changed.
+    /// Open a model made elsewhere: a BIMCraft project (.bimcraft, .bimc), SketchUp (.skp), SketchCraft
+    /// (.sketchcraft), .obj, .glb, .ifc or .rvt. Units, storeys, walls and rooms are found out, and the
+    /// main room is framed at once. The file is then followed: each time it is saved, the drawing is
+    /// brought up to date and the views stay. BIMCraft projects, .ifc and .rvt need BIMCraft on this
+    /// computer. The file itself is never changed.
     async fn import_model(&self, Parameters(p): Parameters<ImportModel>) -> Outcome {
-        let path = p.path.clone();
+        let adjustment = if p.keep_views {
+            self.document().adjustment
+        } else {
+            Adjustment::default()
+        };
+        let given = p.path.clone();
         let read = tokio::task::spawn_blocking(move || {
-            let path = checked_path(&path, &MODEL_EXTENSIONS)?;
-            let mut bytes = read_file(&path)?;
-            let part =
-                |p: Option<&std::ffi::OsStr>| p.map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-            let extension = part(path.extension()).to_lowercase();
-            if extension != "glb" {
-                bytes = perspectiva_project::convert(&bytes, &extension)?;
-            }
-            Ok::<_, Failure>((part(path.file_stem()), Maquette::from_glb(&bytes)?))
+            let path = checked_path(&given, &MODEL_EXTENSIONS)?;
+            let stamp = Stamp::of(&path);
+            let model = read_model(&path, adjustment)?;
+            Ok::<_, Failure>((path, stamp, model))
         })
         .await;
-        let (name, maquette) = match read {
-            Ok(Ok(r)) => r,
-            Ok(Err(e)) => return answer(Err(e)),
-            Err(e) => return answer(Err(e.into())),
-        };
-        self.change(
-            |d| {
-                if p.keep_views {
-                    if d.maquette.is_none() {
-                        return Err(ProjectError::Invalid(
-                            "there is no imported model to renew: leave keep_views out".into(),
-                        ));
-                    }
+        let put = || {
+            let (path, stamp, maquette) = read??;
+            let mut session = lock(&self.session);
+            session.edit(|d| {
+                if !p.keep_views {
+                    let name = path.file_stem().unwrap_or_default().to_string_lossy();
+                    *d = Document::from_maquette(&name, maquette);
+                } else if d.maquette.is_some() {
                     d.update_maquette(maquette);
                 } else {
-                    *d = Document::from_maquette(&name, maquette);
+                    return Err(ProjectError::Invalid(
+                        "there is no imported model to renew: leave keep_views out".into(),
+                    ));
                 }
                 Ok(())
+            })?;
+            session.link_to(path, stamp);
+            session.follow_link(p.follow.unwrap_or(true));
+            Ok(summary(session.document()))
+        };
+        answer(put())
+    }
+
+    #[tool(annotations(destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
+    /// The file the model comes from: whether it is followed, and to read it again now. Without any
+    /// field, only tells.
+    async fn follow_model(&self, Parameters(p): Parameters<FollowModel>) -> Outcome {
+        let (path, adjustment) = {
+            let mut session = lock(&self.session);
+            if let Some(f) = p.follow {
+                session.follow_link(f);
+            }
+            if !p.refresh {
+                return answer(Ok(link(&session)));
+            }
+            let Some(l) = session.link() else {
+                return answer(fail("no file is linked to the model: import_model links one"));
+            };
+            (l.path.clone(), session.document().adjustment)
+        };
+        let from = path.clone();
+        let read =
+            tokio::task::spawn_blocking(move || (Stamp::of(&from), read_model(&from, adjustment))).await;
+        let renew = || {
+            let (stamp, read) = read?;
+            let mut session = lock(&self.session);
+            if session.link().is_some_and(|l| l.path == path) {
+                session.renew(stamp, read);
+            }
+            Ok(link(&session))
+        };
+        answer(renew())
+    }
+
+    #[tool(annotations(destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
+    /// Put right an imported model whose file had the wrong unit or lies on its side. Its views are
+    /// then made anew, and what was drawn over them goes. survey_model tells whether the sizes are those
+    /// of a building.
+    async fn adjust_model(&self, Parameters(p): Parameters<AdjustModel>) -> Outcome {
+        let answered = self.change(
+            |d| {
+                let mut a = d.adjustment;
+                set(&mut a.scale, p.scale);
+                set(&mut a.quarters, p.quarters);
+                d.adjust_maquette(a)
             },
             |d| Ok(summary(d)),
-        )
+        );
+        lock(&self.session).keep_link();
+        answered
     }
 
     #[tool(annotations(read_only_hint = true, open_world_hint = false))]
@@ -499,11 +628,12 @@ impl Server {
     }
 
     #[tool(annotations(destructive_hint = false, open_world_hint = false))]
-    /// Keep a copy of the current view under another name and draw that one.
+    /// Keep a copy of the current view under another name, with what was written and drawn on it, and
+    /// draw that one.
     async fn duplicate_view(&self, Parameters(p): Parameters<AddView>) -> Outcome {
         self.change(
             |d| {
-                d.add_view(p.name);
+                d.duplicate_view(p.name);
                 Ok(())
             },
             |d| Ok(views(d)),
@@ -839,8 +969,10 @@ impl Server {
     // ---- Construction and sheet
 
     #[tool(annotations(destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
-    /// Choose how much construction shows: a level (simplified, intermediate, complete), single
-    /// layers on or off, and the grid spacing. Without any field, tells the current settings.
+    /// Choose which construction lines show and how strongly: a level (simplified, intermediate,
+    /// complete, which is absolutely every line), whole groups, single layers, one layer alone, the
+    /// palette, the strength of all construction together and the grid spacing. Without any field, tells
+    /// the current settings of every layer.
     async fn set_construction(&self, Parameters(p): Parameters<SetConstruction>) -> Outcome {
         self.change(
             |d| {
@@ -848,8 +980,20 @@ impl Server {
                 if p.reset_layers {
                     d.layers.clear();
                 }
-                d.layers.extend(p.layers);
+                if let Some(l) = p.only {
+                    d.show_only(l);
+                }
+                for (g, shown) in p.groups {
+                    for l in g.layers() {
+                        d.show_layer(l, shown);
+                    }
+                }
+                for (l, shown) in p.layers {
+                    d.show_layer(l, shown);
+                }
                 set(&mut d.grid, p.grid);
+                set(&mut d.palette, p.palette);
+                set(&mut d.strength, p.strength);
                 Ok(())
             },
             |d| Ok(construction(d)),
@@ -857,18 +1001,19 @@ impl Server {
     }
 
     #[tool(annotations(destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
-    /// Change the colour, width or dashes of a layer's lines. With only the layer, gives it back its
-    /// default style.
+    /// Change the colour, width, dashes or opacity of a layer's lines. With only the layer, gives it back
+    /// its default style.
     async fn set_line_style(&self, Parameters(p): Parameters<SetStyle>) -> Outcome {
         self.change(
             |d| {
-                if p.color.is_none() && p.width.is_none() && p.dash.is_none() {
+                if p.color.is_none() && p.width.is_none() && p.dash.is_none() && p.opacity.is_none() {
                     d.styles.0.remove(&p.layer);
                     return Ok(());
                 }
-                let mut style = d.styles.of(p.layer);
+                let mut style = d.styles.of(p.layer, d.palette);
                 set(&mut style.color, p.color);
                 set(&mut style.width, p.width);
+                set(&mut style.opacity, p.opacity);
                 if let Some(dash) = p.dash {
                     style.dash = match dash[..] {
                         [] => None,
@@ -897,6 +1042,204 @@ impl Server {
                 Ok(())
             },
             |d| Ok(json!({ "sheet": d.sheet })),
+        )
+    }
+
+    // ---- Shadows, and what is added over the drawing
+
+    #[tool(annotations(destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
+    /// Draw shadows, for the sun or for a lamp: shaded faces, cast shadows with their exact borders, and
+    /// the light rays with their vanishing point as construction. Without any field, lights the scene.
+    async fn set_light(&self, Parameters(p): Parameters<SetLight>) -> Outcome {
+        self.change(
+            |d| {
+                if p.on == Some(false) {
+                    d.light = None;
+                    return Ok(());
+                }
+                let mut light = d.light.unwrap_or_else(|| d.default_light());
+                set(&mut light.source, p.source);
+                set(&mut light.hatch, p.hatch);
+                set(&mut light.open, p.open);
+                d.light = Some(light);
+                Ok(())
+            },
+            |d| Ok(json!({ "light": d.light })),
+        )
+    }
+
+    #[tool(annotations(destructive_hint = false, open_world_hint = false))]
+    /// Put circles on the model, drawn as the exact curves they are in perspective, with the square and
+    /// the eight points they are built from.
+    async fn add_circles(&self, Parameters(p): Parameters<AddCircles>) -> Outcome {
+        self.change(
+            |d| {
+                d.show_layer(Layer::Circles, true);
+                d.circles.extend(p.circles);
+                Ok(())
+            },
+            |d| Ok(annotations(d)),
+        )
+    }
+
+    #[tool(annotations(read_only_hint = true, open_world_hint = false))]
+    /// Corners of the model seen in the picture, with their place in space: what a dimension can be
+    /// taken from.
+    async fn list_corners(&self, Parameters(p): Parameters<Corners>) -> Outcome {
+        let list = || {
+            let mut corners = self.document().drawing()?.corners;
+            if let Some(at) = p.near.map(Point2::from_array) {
+                corners.retain(|c| c.0.distance(at) <= 5.0);
+                corners.sort_by(|a, b| a.0.distance(at).total_cmp(&b.0.distance(at)));
+            }
+            let found = corners.len();
+            let list: Vec<Value> = corners
+                .into_iter()
+                .take(p.count.unwrap_or(60))
+                .map(|(image, point)| json!({ "image": image.to_array(), "point": point.to_array() }))
+                .collect();
+            Ok(json!({ "found": found, "corners": list }))
+        };
+        answer(list())
+    }
+
+    #[tool(annotations(destructive_hint = false, open_world_hint = false))]
+    /// Write lengths measured in space on the current view, between points of the model.
+    async fn add_dimensions(&self, Parameters(p): Parameters<AddDimensions>) -> Outcome {
+        self.change(
+            |d| {
+                d.show_layer(Layer::Dimensions, true);
+                for m in p.dimensions {
+                    d.add_dimension(m.from, m.to, m.offset, m.text)?;
+                }
+                Ok(())
+            },
+            |d| Ok(annotations(d)),
+        )
+    }
+
+    #[tool(annotations(destructive_hint = false, open_world_hint = false))]
+    /// Write texts on the current view: at a place in the picture, or beside a point of the model they
+    /// are joined to by a line.
+    async fn add_notes(&self, Parameters(p): Parameters<AddNotes>) -> Outcome {
+        self.change(
+            |d| {
+                d.show_layer(Layer::Notes, true);
+                let projector = Projector::new(&d.camera())?;
+                for n in p.notes {
+                    let leader = match n.about {
+                        None => None,
+                        Some(q) => match projector.project(Point3::from_array(q)) {
+                            Some(i) => Some(i),
+                            None => {
+                                return Err(ProjectError::Invalid(
+                                    "the point a text is about is behind the observer".into(),
+                                ));
+                            }
+                        },
+                    };
+                    let at = n.at.map(Point2::from_array);
+                    let Some(at) = at.or(leader.map(|l| l + Point2::new(1.5, 1.5))) else {
+                        return Err(ProjectError::Invalid("a text needs `at` or `about`".into()));
+                    };
+                    d.notes.push(Note {
+                        view: d.view.clone(),
+                        at: at.to_array(),
+                        text: n.text,
+                        height: n.height.unwrap_or(TEXT_HEIGHT),
+                        leader: leader.map(|l| l.to_array()),
+                    });
+                }
+                Ok(())
+            },
+            |d| Ok(annotations(d)),
+        )
+    }
+
+    #[tool(annotations(destructive_hint = false, open_world_hint = false))]
+    /// Draw a stroke by hand over the current view.
+    async fn draw_stroke(&self, Parameters(p): Parameters<DrawStroke>) -> Outcome {
+        self.change(
+            |d| {
+                if p.points.len() < 2 {
+                    return Err(ProjectError::Invalid("a stroke needs two points or more".into()));
+                }
+                let mut style: LineStyle = Layer::Retouch.default_style(Palette::Colour);
+                set(&mut style.color, p.color);
+                set(&mut style.width, p.width);
+                set(&mut style.opacity, p.opacity);
+                d.show_layer(Layer::Retouch, true);
+                d.retouches.push(Retouch {
+                    view: d.view.clone(),
+                    points: p.points,
+                    kind: RetouchKind::Stroke(style),
+                });
+                Ok(())
+            },
+            |d| Ok(annotations(d)),
+        )
+    }
+
+    #[tool(annotations(destructive_hint = false, open_world_hint = false))]
+    /// Rub out lines of the current view along a path, as with an eraser. The model is not changed, and
+    /// undo or remove_annotation brings the lines back.
+    async fn erase(&self, Parameters(p): Parameters<Erase>) -> Outcome {
+        self.change(
+            |d| {
+                d.retouches.push(Retouch {
+                    view: d.view.clone(),
+                    points: p.points,
+                    kind: RetouchKind::Eraser {
+                        radius: p.radius,
+                        construction_only: p.construction_only,
+                    },
+                });
+                Ok(())
+            },
+            |d| Ok(annotations(d)),
+        )
+    }
+
+    #[tool(annotations(read_only_hint = true, open_world_hint = false))]
+    /// Circles, dimensions, texts, strokes and rubbings-out of the current view.
+    async fn list_annotations(&self) -> Outcome {
+        answer(Ok(annotations(&self.document())))
+    }
+
+    #[tool(annotations(destructive_hint = false, open_world_hint = false))]
+    /// Take away one thing added over the drawing. Those after it in its list move up by one.
+    async fn remove_annotation(&self, Parameters(p): Parameters<RemoveAdded>) -> Outcome {
+        self.change(
+            |d| {
+                let which = match p.kind {
+                    Added::Circles => Annotation::Circle(p.index),
+                    Added::Dimensions => Annotation::Dimension(p.index),
+                    Added::Notes => Annotation::Note(p.index),
+                    Added::Retouches => Annotation::Retouch(p.index),
+                };
+                if d.remove_annotation(which) {
+                    Ok(())
+                } else {
+                    Err(ProjectError::Invalid(format!(
+                        "there is no such thing at {}",
+                        p.index
+                    )))
+                }
+            },
+            |d| Ok(annotations(d)),
+        )
+    }
+
+    #[tool(annotations(destructive_hint = false, open_world_hint = false))]
+    /// Take away everything added over the current view: circles, dimensions, texts, strokes and
+    /// rubbings-out.
+    async fn clear_annotations(&self) -> Outcome {
+        self.change(
+            |d| {
+                d.clear_annotations();
+                Ok(())
+            },
+            |d| Ok(annotations(d)),
         )
     }
 
@@ -1016,18 +1359,18 @@ impl Server {
                         }
                     }
                 }
+                Which::Saved if p.one_file => {
+                    for f in &p.formats {
+                        let (bytes, extension) = d.export_views(*f, 200.0)?;
+                        let path = folder.join(format!("views-{}.{extension}", f.extension()));
+                        write_file(&path, &bytes, p.overwrite)?;
+                        files.push(path);
+                    }
+                }
                 Which::Saved => {
                     for v in d.views.clone() {
                         d.open_view(&v.id)?;
-                        let plain = |c: char| {
-                            if r#"\/:*?"<>|"#.contains(c) || c.is_control() {
-                                '-'
-                            } else {
-                                c
-                            }
-                        };
-                        let name: String = v.name.chars().map(plain).collect();
-                        write(&d, &format!("{} {}", v.id, name.trim()))?;
+                        write(&d, &format!("{} {}", v.id, file_name(&v.name)))?;
                     }
                 }
             }

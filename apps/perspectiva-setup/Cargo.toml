@@ -1,0 +1,21 @@
+[package]
+name = "perspectiva-setup"
+description = "Installs PERSPECTIVA on Windows"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[lints]
+workspace = true
+
+[target.'cfg(windows)'.dependencies]
+eframe.workspace = true
+egui.workspace = true
+thiserror.workspace = true
+winreg = "0.56"
+zip.workspace = true
+
+[build-dependencies]
+winresource.workspace = true

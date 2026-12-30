@@ -10,8 +10,12 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+earcutr.workspace = true
 gltf.workspace = true
 perspectiva-geometry.workspace = true
 perspectiva-scene.workspace = true
+schemars.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+sketcraft-skp.workspace = true
 thiserror.workspace = true

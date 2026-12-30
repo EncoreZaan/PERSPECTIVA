@@ -1,24 +1,37 @@
-use crate::{Drawing, Layer, Line, Mark};
+use crate::{Dimension, Drawing, Layer, Lighting, Line, Mark, Note, Place, Retouch, TEXT_HEIGHT};
 use perspectiva_camera::{Camera, CameraError};
-use perspectiva_geometry::{DVec2, Line2, Point2, Point3, Rect2, UprightBox, Vector3};
+use perspectiva_geometry::{DVec2, LENGTH_TOLERANCE, Line2, Point2, Point3, Rect2, UprightBox, Vector3};
 use perspectiva_projection::{Projector, VanishingPoint};
-use perspectiva_scene::Scene;
-use perspectiva_visibility::{EdgeRole, drawn_edges};
+use perspectiva_scene::{Circle, Scene};
+use perspectiva_visibility::{DrawnEdge, EdgeRole, Sight};
+use std::collections::{HashMap, HashSet};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ConstructionOptions {
+/// What is drawn beside the model itself.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ConstructionOptions<'a> {
     /// Spacing of the floor and wall grids, metres.
     pub grid: f64,
+    /// The light shadows are drawn for, if any.
+    pub lighting: Option<Lighting>,
+    /// What stops that light: the drawn scene itself when left out.
+    pub casters: Option<&'a Scene>,
+    /// Height of a level ground that takes shadows without being drawn.
+    pub ground: Option<f64>,
+    /// Circles drawn by hand on the model.
+    pub circles: &'a [Circle],
+    pub dimensions: &'a [Dimension],
+    pub notes: &'a [Note],
+    pub retouches: &'a [Retouch],
 }
 
 /// More grid lines than this on a side are a mistake of scale, not a construction.
 const MAX_GRID_LINES: usize = 200;
 
-struct Builder<'a> {
-    projector: &'a Projector,
-    window: Rect2,
-    lines: Vec<Line>,
-    marks: Vec<Mark>,
+pub(crate) struct Builder<'a> {
+    pub projector: &'a Projector,
+    pub window: Rect2,
+    pub lines: Vec<Line>,
+    pub marks: Vec<Mark>,
 }
 
 /// Draws `scene` as `camera` sees it, on all layers. Styles and layer choices come later.
@@ -39,7 +52,9 @@ pub fn build(scene: &Scene, camera: &Camera, options: ConstructionOptions) -> Re
         marks: Vec::new(),
     };
 
-    b.contours(scene);
+    let sight = Sight::new(projector, scene);
+    let edges = sight.edges(scene);
+    b.contours(&edges);
     b.section(scene);
     b.vanishing_points(&vanishing);
     b.horizon(&vanishing);
@@ -48,32 +63,117 @@ pub fn build(scene: &Scene, camera: &Camera, options: ConstructionOptions) -> Re
             b.run_to_vanishing_point(Layer::VanishingLines, p, q);
         }
     }
+    b.object_vanishing(&edges);
     b.vertical_guides(volume);
     b.grids(volume, scene.interior, options.grid);
     b.diagonals(volume);
-    let picture_plane = b.ground_line(volume, scene.interior);
+    let (picture_plane, corner) = b.ground_line(volume, scene.interior);
     b.axes(volume);
+    b.principal_lines();
+    b.face_diagonals(volume, scene.interior);
+    if let Some(corner) = corner {
+        b.height_scale(volume, corner);
+        b.measuring(volume, corner);
+    }
+    b.station(volume);
+    b.vision_cone();
+    b.plan(scene, &edges, picture_plane);
+    b.slopes(scene, &edges, &vanishing);
+    b.circles(scene, &sight, options.circles);
+    if let Some(lighting) = options.lighting {
+        let casters = options.casters.unwrap_or(scene);
+        b.shadows(scene, casters, options.ground, &sight, lighting, picture_plane);
+    }
+    for (rank, d) in options.dimensions.iter().enumerate() {
+        b.dimension(d, rank);
+    }
+    for (rank, n) in options.notes.iter().enumerate() {
+        b.note(n, rank);
+    }
 
-    Ok(Drawing {
+    let mut drawing = Drawing {
         window,
         kind: projector.kind(volume),
         vanishing,
         lines: b.lines,
         marks: b.marks,
+        freehand: Vec::new(),
+        corners: corners(projector, scene, &edges),
         picture_plane,
         scale: projector.focal() / picture_plane,
-    })
+    };
+    drawing.retouch(options.retouches);
+    Ok(drawing)
+}
+
+/// The ends of the edges seen, once each. Where a straight edge is only cut in two by the way its faces
+/// were divided, there is no corner. Nor is there where a wall was cut away, but for those of the room:
+/// the cut is a hair inside it, and lengths are measured from the wall itself.
+fn corners(projector: &Projector, scene: &Scene, edges: &[DrawnEdge]) -> Vec<(Point2, Point3)> {
+    /// Farther than the cut is from the wall.
+    const HAIR: f64 = 0.02;
+    let place = |p: Point3| (p * 1e3).round().as_i64vec3();
+    // An edge cut short ends where the lines of the cut across its two faces meet. Looked for on both
+    // sides, for rounding not to matter.
+    let ends: HashSet<_> = scene.section.iter().flat_map(|(_, s)| *s).map(place).collect();
+    let cut = |p: Point3| {
+        let around = |i: i32| {
+            let side = |bit: i32| {
+                if i >> bit & 1 == 0 {
+                    -LENGTH_TOLERANCE
+                } else {
+                    LENGTH_TOLERANCE
+                }
+            };
+            Vector3::new(side(0), side(1), side(2))
+        };
+        !ends.is_empty() && (0..8).any(|i| ends.contains(&place(p + around(i))))
+    };
+    let own = |p: Point3| {
+        if !cut(p) {
+            return Some(p);
+        }
+        let mut of_room = (0..8).map(|i| scene.volume.corner(i));
+        of_room.find(|c| scene.interior && c.distance(p) < HAIR)
+    };
+    // In the order of the edges, for the list to be the same each time.
+    let mut places: HashMap<_, usize> = HashMap::new();
+    let mut found: Vec<(Point3, bool, Vec<Vector3>)> = Vec::new();
+    for e in edges {
+        for (p, other, whole) in [(e.a, e.b, e.whole[0]), (e.b, e.a, e.whole[1])] {
+            let Some(p) = own(p).filter(|_| whole) else {
+                continue;
+            };
+            let at = *places.entry(place(p)).or_insert(found.len());
+            if at == found.len() {
+                found.push((p, false, Vec::new()));
+            }
+            if let Some((_, seen, ways)) = found.get_mut(at) {
+                *seen |= e.visible;
+                ways.extend((other - p).try_normalize());
+            }
+        }
+    }
+    let straight = |ways: &[Vector3]| {
+        let along = |w: &Vector3| ways.first().map_or(0.0, |f| w.dot(*f));
+        ways.iter().all(|w| along(w).abs() > 1.0 - 1e-9) && ways.iter().any(|w| along(w) < 0.0)
+    };
+    found
+        .into_iter()
+        .filter(|(_, seen, ways)| *seen && !straight(ways))
+        .filter_map(|(p, _, _)| Some((projector.project(p)?, p)))
+        .collect()
 }
 
 impl Builder<'_> {
-    fn line(&mut self, layer: Layer, [a, b]: [Point2; 2], object: Option<usize>) {
+    pub fn line(&mut self, layer: Layer, [a, b]: [Point2; 2], object: Option<usize>) {
         if (b - a).length() > 1e-6 {
             self.lines.push(Line { layer, a, b, object });
         }
     }
 
     /// Projects a segment and keeps what is in the frame.
-    fn segment(&mut self, layer: Layer, a: Point3, b: Point3, object: Option<usize>) {
+    pub fn segment(&mut self, layer: Layer, a: Point3, b: Point3, object: Option<usize>) {
         if let Some(s) = self
             .projector
             .project_segment(a, b)
@@ -83,8 +183,8 @@ impl Builder<'_> {
         }
     }
 
-    fn contours(&mut self, scene: &Scene) {
-        for e in drawn_edges(self.projector, scene) {
+    fn contours(&mut self, edges: &[DrawnEdge]) {
+        for e in edges {
             let layer = match (e.visible, e.role) {
                 (false, _) => Layer::Hidden,
                 (true, EdgeRole::Primary) => Layer::PrimaryContours,
@@ -117,12 +217,14 @@ impl Builder<'_> {
         }
     }
 
-    fn mark(&mut self, layer: Layer, at: Point2, label: &'static str, cross: bool) {
+    pub fn mark(&mut self, layer: Layer, at: Point2, label: impl Into<String>, place: Place) {
         self.marks.push(Mark {
             layer,
             at,
-            label,
-            cross,
+            label: label.into(),
+            place,
+            height: TEXT_HEIGHT,
+            object: None,
         });
     }
 
@@ -130,10 +232,10 @@ impl Builder<'_> {
         let mut horizontal: Vec<Point2> = vanishing[..2].iter().filter_map(|v| v.finite()).collect();
         horizontal.sort_by(|a, b| a.x.total_cmp(&b.x));
         for (p, label) in horizontal.into_iter().zip(["PF1", "PF2"]) {
-            self.mark(Layer::VanishingPoints, p, label, true);
+            self.mark(Layer::VanishingPoints, p, label, Place::Above);
         }
         if let Some(p) = vanishing[2].finite() {
-            self.mark(Layer::VanishingPoints, p, "PF3", true);
+            self.mark(Layer::VanishingPoints, p, "PF3", Place::Above);
         }
     }
 
@@ -148,12 +250,12 @@ impl Builder<'_> {
         if let Some(s) = h.clip(&area) {
             self.line(Layer::Horizon, s, None);
             let left = if s[0].x <= s[1].x { s[0] } else { s[1] };
-            self.mark(Layer::Horizon, left, "LH", false);
+            self.mark(Layer::Horizon, left, "LH", Place::Line);
         }
     }
 
     /// Draws the segment `p`–`q` carried on to its vanishing point, or only itself when it has none.
-    fn run_to_vanishing_point(&mut self, layer: Layer, p: Point3, q: Point3) {
+    pub fn run_to_vanishing_point(&mut self, layer: Layer, p: Point3, q: Point3) {
         let Some(VanishingPoint::Finite(v)) = self.projector.vanishing_point(q - p) else {
             return;
         };
@@ -223,17 +325,76 @@ impl Builder<'_> {
         };
         let (x, y, z) = (Vector3::X * size.x, Vector3::Y * size.y, Vector3::Z * size.z);
         face(Layer::FloorGrid, Vector3::ZERO, x, y);
-        let [ax, ay, _] = volume.axes();
-        let walls = [
-            (Vector3::ZERO, y, -ax),
-            (x, y, ax),
-            (Vector3::ZERO, x, -ay),
-            (y, x, ay),
-        ];
-        for (origin, along, outward) in walls {
-            let outside = outward.dot(eye - volume.point(origin)) > 0.0;
-            if outside != interior {
-                face(Layer::WallGrid, origin, along, z);
+        if (eye.z > volume.origin.z + size.z) != interior {
+            face(Layer::CeilingGrid, z, x, y);
+        }
+        for (origin, along) in walls_faced(volume, interior, eye) {
+            face(Layer::WallGrid, origin, along, z);
+        }
+    }
+
+    /// The diagonals of the faces turned to the observer, which cross at their middles, and the
+    /// lines that halve them.
+    fn face_diagonals(&mut self, volume: &UprightBox, interior: bool) {
+        let eye = self.projector.eye();
+        let size = volume.size;
+        let (x, y, z) = (Vector3::X * size.x, Vector3::Y * size.y, Vector3::Z * size.z);
+        let mut faces = vec![(Vector3::ZERO, x, y)];
+        if (eye.z > volume.origin.z + size.z) != interior {
+            faces.push((z, x, y));
+        }
+        faces.extend(
+            walls_faced(volume, interior, eye)
+                .into_iter()
+                .map(|(o, along)| (o, along, z)),
+        );
+        for (o, u, v) in faces {
+            for (a, b) in [
+                (o, o + u + v),
+                (o + u, o + v),
+                (o + u / 2.0, o + u / 2.0 + v),
+                (o + v / 2.0, o + v / 2.0 + u),
+            ] {
+                self.segment(Layer::FaceDiagonals, volume.point(a), volume.point(b), None);
+            }
+        }
+    }
+
+    /// The principal point, where the sight meets the picture, and the vertical through it.
+    fn principal_lines(&mut self) {
+        let area = self.window.including(Point2::ZERO);
+        let line = Line2 {
+            point: Point2::ZERO,
+            direction: DVec2::Y,
+        };
+        if let Some(s) = line.clip(&area) {
+            self.line(Layer::PrincipalLines, s, None);
+        }
+        self.mark(Layer::PrincipalLines, Point2::ZERO, "P", Place::Below);
+    }
+
+    /// The level edges seen of every object, carried on to where they vanish. Edges on one line give
+    /// it once.
+    fn object_vanishing(&mut self, edges: &[DrawnEdge]) {
+        let mut known = HashSet::new();
+        for e in edges.iter().filter(|e| e.visible && e.crease) {
+            let d = e.b - e.a;
+            let length = d.length();
+            if length < 0.05 || d.z.abs() > 1e-3 * length {
+                continue;
+            }
+            let Some(VanishingPoint::Finite(v)) = self.projector.vanishing_point(d) else {
+                continue;
+            };
+            let Some(from) = self.projector.project(e.a) else {
+                continue;
+            };
+            // The vanishing point and the angle of the line there say which line it is.
+            let Some(way) = (from - v).try_normalize() else {
+                continue;
+            };
+            if known.insert(((v * 1e2).round().as_i64vec2(), (way * 1e4).round().as_i64vec2())) {
+                self.run_to_vanishing_point(Layer::ObjectVanishing, e.a, e.b);
             }
         }
     }
@@ -261,13 +422,14 @@ impl Builder<'_> {
             .collect();
         points.sort_by(|a, b| a.x.total_cmp(&b.x));
         for (p, label) in points.into_iter().zip(["D1", "D2"]) {
-            self.mark(Layer::ProjectionGuides, p, label, true);
+            self.mark(Layer::ProjectionGuides, p, label, Place::Above);
         }
     }
 
     /// The picture plane is set through the upright of the volume farthest from the eye in a room,
-    /// nearest to it outside: heights and widths read true there. Returns its distance.
-    fn ground_line(&mut self, volume: &UprightBox, interior: bool) -> f64 {
+    /// nearest to it outside: heights and widths read true there. Returns its distance, and the foot
+    /// of that upright when it is in front of the observer.
+    fn ground_line(&mut self, volume: &UprightBox, interior: bool) -> (f64, Option<Point3>) {
         let depth = |p: &Point3| self.projector.depth(*p);
         let corners: Vec<Point3> = volume.edges_along(2).iter().map(|e| e[0]).collect();
         let by_depth = |a: &&Point3, b: &&Point3| depth(a).total_cmp(&depth(b));
@@ -276,25 +438,27 @@ impl Builder<'_> {
         } else {
             corners.iter().min_by(by_depth)
         };
-        let Some(&corner) = corner else { return 1.0 };
+        let Some(&corner) = corner else {
+            return (1.0, None);
+        };
         let distance = depth(&corner);
         if distance <= self.projector.near() {
-            return 1.0;
+            return (1.0, None);
         }
         // The line goes through the corner along the camera's right, which is always level.
         let right = self.projector.basis().right;
         let Some(at) = self.projector.project(corner) else {
-            return distance;
+            return (distance, Some(corner));
         };
         let line = Line2 {
             point: at,
             direction: DVec2::X,
         };
         let Some(s) = line.clip(&self.window) else {
-            return distance;
+            return (distance, Some(corner));
         };
         self.line(Layer::GroundLine, s, None);
-        self.mark(Layer::GroundLine, s[1], "LT", false);
+        self.mark(Layer::GroundLine, s[1], "LT", Place::Line);
         let metre = self.projector.focal() / distance;
         let reach = ((self.window.size().x / metre).ceil() + 1.0).min(MAX_GRID_LINES as f64) as i32;
         for k in -reach..=reach {
@@ -306,7 +470,7 @@ impl Builder<'_> {
                 self.line(Layer::GroundLine, [p - tick, p + tick], None);
             }
         }
-        distance
+        (distance, Some(corner))
     }
 
     fn axes(&mut self, volume: &UprightBox) {
@@ -322,8 +486,25 @@ impl Builder<'_> {
             let end = corner + inward * 0.5;
             self.segment(Layer::Axes, corner, end, None);
             if let Some(p) = self.projector.project(end).filter(|p| self.window.contains(*p)) {
-                self.mark(Layer::Axes, p, label, false);
+                self.mark(Layer::Axes, p, label, Place::Line);
             }
         }
     }
+}
+
+/// The walls of the volume whose inside (for a room) or outside is turned to the eye: a corner and
+/// the side along the floor, in local coordinates.
+fn walls_faced(volume: &UprightBox, interior: bool, eye: Point3) -> Vec<(Vector3, Vector3)> {
+    let (x, y) = (Vector3::X * volume.size.x, Vector3::Y * volume.size.y);
+    let [ax, ay, _] = volume.axes();
+    [
+        (Vector3::ZERO, y, -ax),
+        (x, y, ax),
+        (Vector3::ZERO, x, -ay),
+        (y, x, ay),
+    ]
+    .into_iter()
+    .filter(|(origin, _, outward)| (outward.dot(eye - volume.point(*origin)) > 0.0) != interior)
+    .map(|(origin, along, _)| (origin, along))
+    .collect()
 }

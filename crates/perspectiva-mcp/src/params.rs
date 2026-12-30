@@ -1,8 +1,10 @@
 //! Parameters of the tools. Field comments become the descriptions AI clients read.
 
-use perspectiva_construction::{Color, Layer, Level};
+use perspectiva_construction::{Color, Group, Layer, Level, Palette};
 use perspectiva_export::{Fit, Format, Paper};
-use perspectiva_project::{Opening, OpeningKind, Orientation, Shape, Template, View, Volume};
+use perspectiva_project::{
+    LightSource, Opening, OpeningKind, Orientation, PlacedCircle, Shape, Template, View, Volume,
+};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -38,12 +40,33 @@ pub struct SaveProject {
 
 #[derive(Deserialize, JsonSchema)]
 pub struct ImportModel {
-    /// Absolute path of a `.bimc`, `.bimcraft`, `.glb`, `.ifc` or `.rvt` file.
+    /// Absolute path of a `.bimcraft`, `.bimc`, `.skp`, `.sketchcraft`, `.obj`, `.glb`, `.ifc` or `.rvt`
+    /// file.
     pub path: String,
     /// Take a newer state of the model already imported and keep the project's views. False by
     /// default: a new project is made around the model.
     #[serde(default)]
     pub keep_views: bool,
+    /// Take the model again by itself each time its file is saved. True by default.
+    pub follow: Option<bool>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct FollowModel {
+    /// Take each new state of the file as it is saved, or no more.
+    pub follow: Option<bool>,
+    /// Read the file again now.
+    #[serde(default)]
+    pub refresh: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct AdjustModel {
+    /// Metres one unit of the file stands for: 1 metres, 0.01 centimetres, 0.001 millimetres, 0.0254
+    /// inches, 0.3048 feet.
+    pub scale: Option<f64>,
+    /// Quarter turns about the x axis from the file as it is: 1 stands up a model lying on its back.
+    pub quarters: Option<u8>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -293,14 +316,125 @@ pub struct Direction {
 #[derive(Deserialize, JsonSchema)]
 pub struct SetConstruction {
     pub level: Option<Level>,
-    /// Layers turned on or off whatever the level says.
+    /// Whole groups of layers turned on or off.
+    #[serde(default)]
+    pub groups: BTreeMap<Group, bool>,
+    /// Layers turned on or off whatever the level and the groups say.
     #[serde(default)]
     pub layers: BTreeMap<Layer, bool>,
+    /// Show this one kind of construction alone with the drawing itself: to explain it, for instance.
+    pub only: Option<Layer>,
     /// Forget the layers turned on or off before. False by default.
     #[serde(default)]
     pub reset_layers: bool,
     /// Grid spacing, metres.
     pub grid: Option<f64>,
+    /// `colour`, or `graphite`: black alone, told apart by strength as with a pencil.
+    pub palette: Option<Palette>,
+    /// Strength of all construction lines together, 0 to 1, over the opacity of each.
+    pub strength: Option<f32>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct SetLight {
+    /// Draw shadows or not. True by default.
+    pub on: Option<bool>,
+    /// The sun or a lamp. A lamp in the middle of the room, or the sun over the observer's shoulder,
+    /// when there was no light yet.
+    pub source: Option<LightSource>,
+    /// Between two lines of hatching, millimetres on a picture 36 mm wide (0.35 to begin with).
+    pub hatch: Option<f64>,
+    /// In a room, let the sun in from above and through the walls cut away. Otherwise it only enters
+    /// by the windows.
+    pub open: Option<bool>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct AddCircles {
+    pub circles: Vec<PlacedCircle>,
+}
+
+/// A length to measure.
+#[derive(Deserialize, JsonSchema)]
+pub struct NewDimension {
+    /// Ends of what is measured, metres in space: take them from list_corners or list_objects.
+    pub from: [f64; 3],
+    pub to: [f64; 3],
+    /// From what is measured to the line of the dimension, metres in space. Chosen clear of the model
+    /// when left out.
+    pub offset: Option<[f64; 3]>,
+    /// Written instead of the length.
+    pub text: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct AddDimensions {
+    pub dimensions: Vec<NewDimension>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct NewNote {
+    pub text: String,
+    /// Where the text starts, picture millimetres from the principal point, as project_points gives.
+    pub at: Option<[f64; 2]>,
+    /// A point of space the text is joined to by a line, and stands beside when `at` is left out.
+    pub about: Option<[f64; 3]>,
+    /// Height of the letters, millimetres on paper: 3 by default.
+    pub height: Option<f64>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct AddNotes {
+    pub notes: Vec<NewNote>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct DrawStroke {
+    /// Picture millimetres from the principal point, y up: project_points turns points of space into
+    /// them.
+    pub points: Vec<[f64; 2]>,
+    /// Red, green, blue, 0 to 255. Black by default.
+    pub color: Option<Color>,
+    /// Millimetres on paper: 0.35 by default.
+    pub width: Option<f32>,
+    /// 0 to 1.
+    pub opacity: Option<f32>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct Erase {
+    /// Where the eraser goes, picture millimetres from the principal point, y up.
+    pub points: Vec<[f64; 2]>,
+    /// Half its width, picture millimetres.
+    pub radius: f64,
+    /// Leave the model, its shadows and what was written. False by default.
+    #[serde(default)]
+    pub construction_only: bool,
+}
+
+#[derive(Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Added {
+    Circles,
+    Dimensions,
+    Notes,
+    /// Strokes made by hand and the marks of the eraser, in one list.
+    Retouches,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct RemoveAdded {
+    pub kind: Added,
+    /// Position in its list, from 0, as list_annotations gives them.
+    pub index: usize,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct Corners {
+    /// Only corners within 5 mm of this point of the picture, the nearest first.
+    pub near: Option<[f64; 2]>,
+    /// How many are listed, 60 by default.
+    pub count: Option<usize>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -310,6 +444,8 @@ pub struct SetStyle {
     pub color: Option<Color>,
     /// Millimetres on paper.
     pub width: Option<f32>,
+    /// From 0, which cannot be seen, to 1.
+    pub opacity: Option<f32>,
     /// Dash and gap lengths, mm on paper; an empty list makes the line solid.
     pub dash: Option<Vec<f32>>,
 }
@@ -348,6 +484,10 @@ pub struct ExportViews {
     pub formats: Vec<Format>,
     #[serde(default)]
     pub which: Which,
+    /// For the saved views: one PDF with a page for each, and one archive for each other format. False
+    /// by default.
+    #[serde(default)]
+    pub one_file: bool,
     /// Replace files that exist. False by default.
     #[serde(default)]
     pub overwrite: bool,

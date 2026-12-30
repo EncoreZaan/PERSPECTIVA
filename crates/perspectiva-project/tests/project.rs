@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-use perspectiva_construction::{Layer, Level};
+use perspectiva_construction::{Layer, Level, Note, Palette, Retouch, RetouchKind, Touched};
 use perspectiva_export::Format;
 use perspectiva_project::*;
 
@@ -82,7 +82,7 @@ fn documents_survive_a_round_trip() {
 fn bad_files_are_refused() {
     let good = Document::new(Template::SimpleRoom).to_json().unwrap();
     assert!(matches!(Document::from_json("{}"), Err(ProjectError::Format(_))));
-    let newer = good.replacen("\"schema\": 2", "\"schema\": 99", 1);
+    let newer = good.replacen("\"schema\": 3", "\"schema\": 99", 1);
     assert!(matches!(
         Document::from_json(&newer),
         Err(ProjectError::Newer { found: 99, .. })
@@ -365,4 +365,246 @@ fn views_are_kept_apart() {
     assert_eq!((s.document().views.len(), s.document().observer), (1, before));
     assert!(s.edit(|d| d.remove_view(&first)).is_err());
     assert!(s.edit(|d| d.open_view("none")).is_err());
+}
+
+/// A room with one of each thing format 3 brought.
+fn dressed() -> Document {
+    let mut d = Document::new(Template::FurnishedRoom);
+    d.light = Some(d.default_light());
+    d.strength = 0.5;
+    d.palette = Palette::Graphite;
+    let mut style = d.styles.of(Layer::Horizon, d.palette);
+    style.opacity = 0.25;
+    d.styles.0.insert(Layer::Horizon, style);
+    d.circles.push(PlacedCircle {
+        view: String::new(),
+        center: [2.0, 1.5, 0.0],
+        normal: [0.0, 0.0, 1.0],
+        radius: 0.6,
+    });
+    d.add_dimension([0.0, 4.0, 0.0], [5.0, 4.0, 0.0], None, None)
+        .unwrap();
+    d.notes.push(Note {
+        view: d.view.clone(),
+        at: [1.0, 2.0],
+        text: "Séjour".into(),
+        height: 4.0,
+        leader: Some([3.0, 3.0]),
+    });
+    for kind in [
+        RetouchKind::Stroke(Layer::Retouch.default_style(Palette::Colour)),
+        RetouchKind::Eraser {
+            radius: 1.0,
+            construction_only: true,
+        },
+    ] {
+        d.retouches.push(Retouch {
+            view: d.view.clone(),
+            points: vec![[-5.0, -3.0], [5.0, 3.0]],
+            kind,
+        });
+    }
+    d
+}
+
+/// Written by format 3: see `fixtures_of_format_2_still_open`.
+#[test]
+fn a_fixture_of_format_3_still_opens() {
+    let text = include_str!("../../../fixtures/format-3/dressed-room.perspectiva.json");
+    let d = Document::from_json(text).unwrap();
+    assert_eq!(d, dressed());
+    assert_eq!(d.to_json().unwrap(), text.trim_end());
+}
+
+#[test]
+fn what_is_added_belongs_to_its_view_and_can_be_taken_away() {
+    let mut d = dressed();
+    let drawing = d.drawing().unwrap();
+    assert_eq!(drawing.freehand.len(), 1);
+    // Each thing touched is found again in the project.
+    for (layer, which) in [
+        (Layer::Circles, Annotation::Circle(0)),
+        (Layer::Dimensions, Annotation::Dimension(0)),
+        (Layer::Notes, Annotation::Note(0)),
+    ] {
+        let l = drawing.layer(layer).next().unwrap();
+        let touched = drawing.touched(l.a.lerp(l.b, 0.5), 0.05, |x| x == layer).unwrap();
+        assert_eq!(d.annotation(touched), Some(which));
+    }
+    let first = d.view.clone();
+    let copy = d.duplicate_view(None);
+    assert_eq!((d.dimensions.len(), d.notes.len(), d.retouches.len()), (2, 2, 4));
+    assert_eq!(d.circles.len(), 1, "a circle is on the model, for every view");
+    let last = Touched {
+        layer: Layer::Notes,
+        object: Some(0),
+    };
+    assert_eq!(d.annotation(last), Some(Annotation::Note(1)), "that of the copy");
+    assert!(d.remove_annotation(Annotation::Note(1)) && !d.remove_annotation(Annotation::Note(1)));
+    d.remove_view(&copy).unwrap();
+    assert_eq!(
+        (d.view.clone(), d.dimensions.len(), d.retouches.len()),
+        (first, 1, 2)
+    );
+    assert_eq!(d.clear_annotations(), 5);
+    let plain = d.drawing().unwrap();
+    assert!(plain.freehand.is_empty() && plain.layer(Layer::Dimensions).next().is_none());
+}
+
+#[test]
+fn only_what_changes_the_lines_asks_for_a_new_drawing() {
+    let d = dressed();
+    let changed = |f: &dyn Fn(&mut Document)| {
+        let mut e = d.clone();
+        f(&mut e);
+        assert_ne!(e, d);
+        let same = e.plain_drawing_of(e.world()).unwrap() == d.plain_drawing_of(d.world()).unwrap();
+        assert_eq!(e.draws_like(&d), same);
+        same
+    };
+    assert!(changed(&|d| d.show_layer(Layer::Horizon, false)));
+    assert!(changed(&|d| d.strength = 0.1));
+    assert!(changed(&|d| d.palette = Palette::Colour));
+    assert!(changed(&|d| d.retouches.clear()));
+    assert!(changed(&|d| d.name = "Autre".into()));
+    assert!(!changed(&|d| d.light = None));
+    assert!(!changed(&|d| d.grid = 0.25));
+    assert!(!changed(&|d| d.circles.clear()));
+    assert!(!changed(&|d| d.observer.eye_height = 1.2));
+    assert!(!changed(&|d| {
+        let first = d.world().objects[0].id.clone();
+        d.hidden.insert(first);
+    }));
+}
+
+#[test]
+fn strength_and_levels_are_those_shown_and_exported() {
+    let mut d = dressed();
+    d.level = Level::Complete;
+    assert!(Layer::ALL.into_iter().all(|l| d.shows(l)), "every line there is");
+    let full = d.styles.of(Layer::Slopes, d.palette).opacity;
+    assert!((d.style(Layer::Slopes).opacity - full * 0.5).abs() < 1e-6);
+    assert_eq!(
+        d.style(Layer::PrimaryContours).opacity,
+        1.0,
+        "the drawing keeps its own"
+    );
+    d.show_only(Layer::Station);
+    let construction: Vec<Layer> = Layer::ALL
+        .into_iter()
+        .filter(|l| l.group().is_construction() && d.shows(*l))
+        .collect();
+    assert_eq!(construction, [Layer::Station]);
+    assert!(d.shows(Layer::PrimaryContours));
+    assert!(!d.sheet_options(100.0).layers.contains_key(&Layer::Horizon));
+}
+
+#[test]
+fn all_views_go_in_one_file() {
+    let mut d = Document::new(Template::SimpleRoom);
+    for v in [View::TwoPoint, View::ThreePoint] {
+        d.add_view(Some(format!("Vue {v:?} / bis")));
+        d.compose(ViewRequest::new(v, 0));
+    }
+    d.keep_view();
+    let (pdf, extension) = d.export_views(Format::Pdf, 100.0).unwrap();
+    let text = String::from_utf8_lossy(&pdf);
+    assert_eq!((extension, text.matches("/Type /Page\n").count()), ("pdf", 3));
+    assert!(text.contains("/Count 3"));
+    let (zip, extension) = d.export_views(Format::Svg, 100.0).unwrap();
+    assert_eq!(extension, "zip");
+    // Names are kept in the archive as they are; one drawing is that of the view alone.
+    let names = String::from_utf8_lossy(&zip);
+    assert!(
+        names.contains("01 Vue 1.svg") && names.contains("02 Vue TwoPoint - bis.svg"),
+        "no path in names"
+    );
+}
+
+#[test]
+fn a_model_in_the_wrong_unit_is_put_right_and_stays_so() {
+    let glb = include_bytes!("../../../fixtures/bimcraft/maison.glb");
+    let mut d = Document::from_maquette("Maison", Maquette::from_glb(glb).unwrap());
+    let size = |d: &Document| {
+        let [low, high] = d.world().bounds().unwrap();
+        high - low
+    };
+    let before = size(&d);
+    d.add_dimension([0.0; 3], [1.0, 0.0, 0.0], None, None).unwrap();
+    let turned = Adjustment {
+        scale: 0.5,
+        quarters: 1,
+    };
+    d.adjust_maquette(turned).unwrap();
+    let after = size(&d);
+    // Lying on its back: what was deep is high.
+    assert!((after.z - before.y * 0.5).abs() < 1e-9 && (after.y - before.z * 0.5).abs() < 1e-9);
+    assert!(d.dimensions.is_empty());
+    let back = Document::from_bytes(&d.to_bytes().unwrap()).unwrap();
+    assert_eq!((back.adjustment, size(&back)), (turned, after));
+    assert!(
+        d.adjust_maquette(Adjustment {
+            scale: 0.0,
+            quarters: 0
+        })
+        .is_err()
+    );
+    d.adjust_maquette(Adjustment::default()).unwrap();
+    assert_eq!(size(&d), before);
+}
+
+/// The sun at 45° due east enters by the only window, whose glass stops nothing: what is at a height
+/// `z` in the wall x = 5 lights the floor at x = 5 - z.
+#[test]
+fn the_sun_enters_by_the_windows_alone() {
+    let mut d = Document::new(Template::SimpleRoom);
+    d.light = Some(LightSetup {
+        source: LightSource::Sun {
+            azimuth: 0.0,
+            elevation: 45.0,
+        },
+        hatch: 0.1,
+        open: false,
+    });
+    let near = |d: &Document, x: f64, y: f64| {
+        let projector = perspectiva_projection::Projector::new(&d.camera()).unwrap();
+        let at = projector
+            .project(perspectiva_geometry::Point3::new(x, y, 0.0))
+            .unwrap();
+        d.drawing()
+            .unwrap()
+            .layer(Layer::CastShadow)
+            .map(|l| {
+                let along = l.b - l.a;
+                let t = ((at - l.a).dot(along) / along.length_squared()).clamp(0.0, 1.0);
+                (l.a + along * t - at).length()
+            })
+            .fold(f64::INFINITY, f64::min)
+    };
+    // The window is between 2.05 and 3.45 m along the wall, and 0.90 and 2.15 m high; a post stands in
+    // its middle, 2.75 m along.
+    // Hatching is 0.1 mm apart: in the dark, a line is always within half of that.
+    let (dark, lit) = (|r: f64| r < 0.051, |r: f64| r > 0.1);
+    assert!(lit(near(&d, 3.5, 2.4)), "in the sun");
+    assert!(dark(near(&d, 3.5, 1.7)), "beside the window");
+    assert!(dark(near(&d, 3.5, 2.75)), "behind its post");
+    assert!(dark(near(&d, 1.0, 2.4)), "too far for the sun");
+    d.hidden.insert("window-0".into());
+    assert!(lit(near(&d, 3.5, 2.75)), "no post any more");
+}
+
+/// The wall of the window is made of several faces, which divide its top edge: the ceiling still has
+/// four corners and no more.
+#[test]
+fn corners_are_those_of_the_room() {
+    let d = Document::new(Template::SimpleRoom).drawing().unwrap();
+    let mut top: Vec<[i32; 2]> = d
+        .corners
+        .iter()
+        .filter(|(_, p)| (p.z - 2.5).abs() < 1e-6)
+        .map(|(_, p)| [p.x, p.y].map(|v| (v * 1000.0).round() as i32))
+        .collect();
+    top.sort_unstable();
+    top.dedup();
+    assert_eq!(top, [[0, 0], [0, 4000], [5000, 0], [5000, 4000]]);
 }

@@ -142,9 +142,13 @@ impl Survey {
 
         // Horizontal faces turned upwards, by height to the centimetre.
         let mut heights: Vec<(f64, f64)> = Vec::new();
-        for t in only(Category::Floor).flat_map(|o| o.mesh.faces()) {
-            if triangle_normal(t).is_some_and(|n| n.z > 0.999) {
-                heights.push((t[0].z, area(t)));
+        for o in only(Category::Floor) {
+            // A sheet is a floor whichever way it was drawn; a slab is one on its upper face.
+            let sheet = o.edges.iter().any(|e| e.normals[1].is_none());
+            for t in o.mesh.faces() {
+                if triangle_normal(t).is_some_and(|n| n.z > 0.999 || sheet && n.z < -0.999) {
+                    heights.push((t[0].z, area(t)));
+                }
             }
         }
         heights.sort_by(|a, b| a.0.total_cmp(&b.0));

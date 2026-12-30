@@ -95,7 +95,7 @@ fn every_tool_is_described() {
         .as_array()
         .unwrap()
         .clone();
-    assert!(tools.len() >= 40, "{}", tools.len());
+    assert!(tools.len() >= 54, "{}", tools.len());
     for t in &tools {
         assert!(t["description"].as_str().unwrap().len() > 20, "{}", t["name"]);
         assert_eq!(t["inputSchema"]["type"], "object", "{}", t["name"]);
@@ -397,4 +397,161 @@ fn http_clients_share_a_session_and_web_pages_are_kept_out() {
     assert!(page.starts_with("HTTP/1.1 403"), "{page}");
     child.kill().unwrap();
     child.wait().unwrap();
+}
+
+fn count(v: &Value) -> usize {
+    v.as_array().unwrap().len()
+}
+
+#[test]
+fn an_ai_can_light_measure_write_and_retouch() {
+    let mut c = Client::start();
+    c.call("new_project", json!({ "template": "furnished_room" }));
+    let before = c.call("get_project", json!({}));
+
+    let all = c.call(
+        "set_construction",
+        json!({ "level": "complete", "strength": 0.4, "palette": "graphite" }),
+    );
+    let layers = all["layers"].as_object().unwrap();
+    assert_eq!(layers.len(), 33);
+    assert!(layers.values().all(|l| l["shown"] == true));
+    let fewer = c.call(
+        "set_construction",
+        json!({ "groups": { "vanishing": false }, "layers": { "slopes": true } }),
+    );
+    assert_eq!(fewer["layers"]["vanishing_lines"]["shown"], false);
+    assert_eq!(fewer["layers"]["slopes"]["shown"], true);
+    let one = c.call("set_construction", json!({ "only": "station" }));
+    assert_eq!(
+        (
+            &one["layers"]["station"]["shown"],
+            &one["layers"]["horizon"]["shown"]
+        ),
+        (&json!(true), &json!(false))
+    );
+    let faint = c.call("set_line_style", json!({ "layer": "station", "opacity": 0.2 }));
+    assert!((faint["layers"]["station"]["style"]["opacity"].as_f64().unwrap() - 0.2).abs() < 1e-6);
+    assert!(
+        c.refusal("set_line_style", json!({ "layer": "station", "opacity": 3.0 }))
+            .contains("opacity")
+    );
+
+    let light = c.call(
+        "set_light",
+        json!({ "source": { "sun": { "azimuth": 200.0, "elevation": 35.0 } }, "open": true }),
+    );
+    assert_eq!(light["light"]["source"]["sun"]["elevation"], 35.0);
+    let lines = c.call("drawing_report", json!({}))["lines"].clone();
+    assert!(lines["cast_shadow"].as_u64().unwrap() > 10 && lines["light_rays"].as_u64().unwrap() > 0);
+    assert_eq!(c.call("set_light", json!({ "on": false }))["light"], json!(null));
+
+    let corners = c.call("list_corners", json!({ "count": 2 }));
+    assert_eq!(count(&corners["corners"]), 2);
+    let ends = [&corners["corners"][0]["point"], &corners["corners"][1]["point"]];
+    let added = c.call(
+        "add_dimensions",
+        json!({ "dimensions": [{ "from": ends[0], "to": ends[1] }] }),
+    );
+    assert_eq!(count(&added["dimensions"]), 1);
+    c.call(
+        "add_notes",
+        json!({ "notes": [{ "text": "Parquet", "about": [2.0, 2.0, 0.0] }] }),
+    );
+    assert!(
+        c.refusal("add_notes", json!({ "notes": [{ "text": "?" }] }))
+            .contains("`at`")
+    );
+    c.call(
+        "add_circles",
+        json!({ "circles": [{ "center": [2.0, 1.5, 0.0], "normal": [0, 0, 1], "radius": 0.5 }] }),
+    );
+    c.call(
+        "draw_stroke",
+        json!({ "points": [[-5, 0], [5, 0]], "color": [200, 0, 0], "opacity": 0.5 }),
+    );
+    let list = c.call("erase", json!({ "points": [[0, -5], [0, 5]], "radius": 0.5 }));
+    assert_eq!(
+        (
+            count(&list["notes"]),
+            count(&list["circles"]),
+            count(&list["retouches"])
+        ),
+        (1, 1, 2)
+    );
+    let left = c.call("remove_annotation", json!({ "kind": "retouches", "index": 1 }));
+    assert_eq!(count(&left["retouches"]), 1);
+    assert!(
+        c.refusal("remove_annotation", json!({ "kind": "notes", "index": 7 }))
+            .contains("7")
+    );
+    let none = c.call("clear_annotations", json!({}));
+    assert!(
+        ["circles", "dimensions", "notes", "retouches"]
+            .iter()
+            .all(|k| count(&none[k]) == 0)
+    );
+    while c.raw("undo", json!({}))["isError"] != true {}
+    // Back to the room the server starts with, then forward to the one asked for.
+    c.call("redo", json!({}));
+    assert_eq!(c.call("get_project", json!({})), before);
+}
+
+#[test]
+fn a_model_is_followed_while_its_author_works() {
+    let folder = std::env::temp_dir().join(format!("perspectiva-mcp-follow-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("tour.obj");
+    let tower = |height: f64| {
+        let mut s = String::from("# units: meters\n# z up\nusemtl beton\no tour\n");
+        for i in 0..8 {
+            let on = |bit: u32| f64::from((i >> bit) & 1);
+            s += &format!("v {} {} {}\n", on(0) * 3.0, on(1) * 4.0, on(2) * height);
+        }
+        s + "f 1 3 4 2\nf 5 6 8 7\nf 1 2 6 5\nf 3 7 8 4\nf 1 5 7 3\nf 2 4 8 6\n"
+    };
+    std::fs::write(&path, tower(9.0)).unwrap();
+    let mut c = Client::start();
+    assert!(
+        c.refusal("follow_model", json!({ "refresh": true }))
+            .contains("import_model")
+    );
+    c.call("import_model", json!({ "path": path.display().to_string() }));
+    let top = |c: &mut Client| {
+        c.call("list_objects", json!({}))["objects"][0]["bounds"][1][2]
+            .as_f64()
+            .unwrap()
+    };
+    assert_eq!(top(&mut c), 9.0);
+    c.call("duplicate_view", json!({ "name": "Autre" }));
+
+    std::fs::write(&path, tower(12.5)).unwrap();
+    let mut waited = 0;
+    while top(&mut c) != 12.5 {
+        waited += 1;
+        assert!(waited < 100, "the saved model is taken by itself");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert_eq!(count(&c.call("list_views", json!({}))["views"]), 2);
+    let link = c.call("follow_model", json!({ "follow": false }));
+    assert_eq!(
+        (&link["followed"], &link["times_renewed"], &link["problem"]),
+        (&json!(false), &json!(1), &json!(null))
+    );
+
+    // Left alone, it is taken when asked.
+    std::fs::write(&path, tower(7.0)).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    assert_eq!(top(&mut c), 12.5);
+    c.call("follow_model", json!({ "refresh": true }));
+    assert_eq!(top(&mut c), 7.0);
+    c.call("adjust_model", json!({ "scale": 0.1 }));
+    assert!((top(&mut c) - 0.7).abs() < 1e-12);
+    let written = c.call(
+        "export_all_views",
+        json!({ "folder": folder.join("vues").display().to_string(), "formats": ["pdf", "png"], "which": "saved", "one_file": true }),
+    );
+    assert_eq!(count(&written["written"]), 2);
+    assert!(folder.join("vues/views-pdf.pdf").exists() && folder.join("vues/views-png.zip").exists());
+    std::fs::remove_dir_all(&folder).unwrap();
 }

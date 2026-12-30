@@ -1,4 +1,8 @@
+use crate::{Event, File};
 use js_sys::{Array, Promise, Uint8Array};
+use perspectiva_import::ImportError;
+use perspectiva_project::{Adjustment, BIMCRAFT_EXTENSIONS, Maquette, ProjectError, to_glb};
+use std::path::PathBuf;
 use wasm_bindgen::{JsCast, JsValue, closure::Closure};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{Blob, BlobPropertyBag, Cache, MessageEvent, Response, Url, Worker};
@@ -36,7 +40,7 @@ fn start() -> Result<Worker, JsValue> {
 
 /// The engine says it is ready with null, is sent the project, and answers with the model, or with
 /// words when something went wrong.
-pub async fn convert(_name: &str, project: Vec<u8>) -> Result<Vec<u8>, String> {
+async fn convert(project: Vec<u8>) -> Result<Vec<u8>, String> {
     let worker = start().map_err(|e| text(&e))?;
     let engine = worker.clone();
     let mut project = Some(project);
@@ -69,6 +73,29 @@ pub async fn convert(_name: &str, project: Vec<u8>) -> Result<Vec<u8>, String> {
     let answer = JsFuture::from(answer).await;
     worker.terminate();
     answer.map(|a| Uint8Array::new(&a).to_vec()).map_err(|e| text(&e))
+}
+
+pub async fn read_model(file: File, adjustment: Adjustment) -> Result<Maquette, ProjectError> {
+    let extension = file.extension();
+    let glb = if BIMCRAFT_EXTENSIONS.contains(&extension.as_str()) {
+        convert(file.bytes).await.map_err(ImportError::Bimcraft)?
+    } else {
+        // A page is given the file chosen and none of those beside it.
+        to_glb(&file.bytes, &extension, &|_| None)?
+    };
+    Maquette::adjusted(&glb, adjustment)
+}
+
+pub async fn chosen(file: rfd::FileHandle) -> Event {
+    Event::Opened(File {
+        name: file.file_name(),
+        path: None,
+        bytes: file.read().await,
+    })
+}
+
+pub fn path_of(_: &rfd::FileHandle) -> Option<PathBuf> {
+    None
 }
 
 async fn cache() -> Result<Cache, JsValue> {

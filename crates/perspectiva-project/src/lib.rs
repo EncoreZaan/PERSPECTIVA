@@ -2,22 +2,32 @@
 //! ways of driving this crate, so both always give the same drawing.
 
 mod document;
+#[cfg(not(target_arch = "wasm32"))]
+mod files;
 mod guide;
+mod light;
+mod link;
 mod maquette;
 mod model;
 mod session;
 
 pub use document::{
-    Document, Observer, Orientation, Report, SCHEMA, SavedView, SheetSetup, VanishingReport, View,
-    ViewRequest,
+    Annotation, Document, Observer, Orientation, PlacedCircle, Report, SCHEMA, SavedView, SheetSetup,
+    VanishingReport, View, ViewRequest, file_name,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use files::{Recent, folder, read_model, recent_models, remember_link, remembered_link};
 pub use guide::{Step, tenths};
+pub use light::{LightSetup, LightSource};
+#[cfg(not(target_arch = "wasm32"))]
+pub use link::follow;
+pub use link::{Link, Stamp};
 pub use maquette::Maquette;
 pub use model::{Item, MAX_ITEMS, Model, Opening, OpeningKind, Shape, Template, Volume};
 pub use perspectiva_camera::Placement as FrontalPlacement;
-pub use perspectiva_import::BIMCRAFT_EXTENSIONS;
 #[cfg(not(target_arch = "wasm32"))]
 pub use perspectiva_import::convert;
+pub use perspectiva_import::{Adjustment, BIMCRAFT_EXTENSIONS, READ_EXTENSIONS, to_glb};
 pub use session::{Session, SharedSession, lock, share};
 
 use perspectiva_camera::CameraError;
@@ -36,6 +46,8 @@ pub enum ProjectError {
     Export(#[from] ExportError),
     #[error(transparent)]
     Import(#[from] ImportError),
+    #[error("the model `{0}` is not there any more")]
+    Missing(String),
     #[error("this archive cannot be read: {0}")]
     Archive(#[from] zip::result::ZipError),
     #[error("this archive cannot be read: {0}")]

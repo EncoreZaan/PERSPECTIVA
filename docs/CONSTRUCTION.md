@@ -1,0 +1,68 @@
+# Construction
+
+Comment chaque trait est calculé. Le code est dans `perspectiva-construction` ; le vocabulaire de la projection est dans [PROJECTION](PROJECTION.md).
+
+Règle : un trait est l'image d'une droite de l'espace, ou une figure dont la propriété est démontrée ci-dessous. Quand un point n'existe pas (parallèles au tableau, regard incliné), le trait n'est pas tracé.
+
+## Les 33 calques
+
+Chaque calque s'affiche ou non, avec sa couleur, son épaisseur, son opacité et ses tirets. « Force de la construction » multiplie l'opacité de tous les calques marqués ●. La palette « Crayon noir » met tout en noir : seules l'opacité et l'épaisseur distinguent alors les traits.
+
+| Groupe | Calques |
+| --- | --- |
+| Le dessin | contours principaux, contours secondaires, coupe, arêtes cachées, cercles tracés |
+| Ombres | ombre propre, ombre portée, contours des ombres, rayons lumineux |
+| ● Repères | horizon (LH), points de fuite (PF), ligne de terre (LT), point principal (P), repères verticaux, axes, cercle de vision |
+| ● Fuyantes | du volume, des objets, plans inclinés |
+| ● Mesures et quadrillages | sol, murs, plafond, points de distance (D), points de mesure (M), échelle des hauteurs |
+| ● Construction depuis le plan | œil rabattu, plan au-dessus, rayons visuels |
+| ● Cercles et diagonales | diagonales et milieux, cercles en perspective |
+| Cotes, textes et retouches | cotes, textes, retouches |
+
+Le niveau (simplifié, intermédiaire, complet) choisit d'un coup ce qui se voit ; un calque réglé à la main garde son réglage. « Complet » montre tout ; les ombres demandent en plus une lumière.
+
+## L'œil rabattu
+
+Tourné autour de l'horizon jusque dans le tableau, l'œil tombe à `√(d² + f²)` de LH, où `d` est l'écart du point principal à LH. De là, toute direction horizontale se voit sous son angle vrai. Les droites vers PF1 et PF2 y font donc un angle droit, et l'œil est sur le demi-cercle de diamètre PF1–PF2 (Thalès).
+
+## Points de mesure
+
+Pour reporter une longueur sur une fuyante partant du tableau en A : on la porte sur LT à partir de A, puis on la conduit vers M. Les deux longueurs égales et la droite qui les joint font un triangle isocèle ; M est le point de fuite de cette droite. On le trouve aussi au compas : M est sur LH, à la distance PF–œil rabattu. Les deux façons sont comparées dans les tests.
+
+Les points de distance sont le même procédé pour les diagonales à 45°.
+
+## Plan au-dessus et rayons visuels
+
+Le plan est posé au-dessus du dessin à l'échelle `f / distance du tableau`. Chaque rayon visuel coupe alors la trace du tableau exactement à la verticale du point qu'il montre : il suffit de descendre. Les parallèles aux murs menées de l'œil coupent la trace au-dessus des points de fuite. Cette construction n'existe que pour un regard horizontal.
+
+## Plans inclinés
+
+Toits, rampes et escaliers sont trouvés dans la maquette : faces ni horizontales ni verticales, et nez de marches alignés. Pour chaque pente :
+
+- son point de fuite est celui de sa ligne de plus grande pente : aérien (PFA) si elle monte en s'éloignant, terrestre (PFT) si elle descend ;
+- il est à l'aplomb du point de fuite de la même direction prise à l'horizontale ;
+- la ligne de fuite du plan porte tous les points de fuite de ses droites.
+
+Les douze plus grandes sont tracées ; au-delà le dessin ne se lit plus.
+
+## Cercles
+
+L'image d'un cercle est une conique. Les tracés sont ceux du dessin à la main : le carré, ses diagonales, ses milieux, et les huit points, dont quatre sur les diagonales à `1/√2` du centre. La courbe est la projection du cercle lui-même, en 128 segments. Les cercles sont reconnus dans la maquette ; l'outil Cercle en pose d'autres sur une surface.
+
+## Ombres
+
+Soleil (rayons parallèles) ou lampe (rayons issus d'un point).
+
+- **Ombre propre** : faces tournées à l'opposé de la lumière.
+- **Ombre portée** : sur une face éclairée, un point est à l'ombre si une face est entre lui et la lumière. C'est le calcul des parties cachées, vu de la lumière.
+- **Hachures** : droites tracées dans le plan de la face, donc elles aussi en perspective.
+- **Contour** : les arêtes qui séparent une face éclairée d'une face à l'ombre sont portées sur les faces derrière elles.
+- **Rayons** : pour le soleil, l'ombre d'une verticale fuit vers le pied, sur LH, du point de fuite des rayons ; pour une lampe, vers son aplomb sur le sol.
+
+Les vitrages laissent passer la lumière. Dans une pièce dont on a coupé des murs, le soleil peut entrer par la coupe ou seulement par les fenêtres : c'est un réglage. Les ombres ont un bord net : la lumière diffuse et les reflets ne sont pas calculés.
+
+## Cotes, textes et retouches
+
+- Une **cote** mesure entre deux points de l'espace. Sa ligne, ses attaches et sa longueur sont calculées ; elle suit la vue.
+- Un **texte** est posé sur une vue, avec ou sans ligne de rappel.
+- Une **retouche** est un trait de la main ou un coup de gomme, sur une seule vue. Elle s'ajoute après le calcul : la géométrie ne change jamais, et supprimer la retouche rend le dessin d'origine. La gomme peut n'effacer que la construction.

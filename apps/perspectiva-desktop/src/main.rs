@@ -1,11 +1,13 @@
 //! PERSPECTIVA on Windows, macOS and Linux.
 //!
-//! `perspectiva-desktop --mcp [port]` also lets the AI clients of this computer work in the window.
+//! `perspectiva-desktop [file] [--mcp [port]]`: opens a model or a project, and lets the AI clients of
+//! this computer work in the window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use perspectiva_project::{Document, SharedSession, Template, share};
+use perspectiva_project::{Document, SharedSession, Template, follow, share};
 use std::error::Error;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::mpsc::channel;
 
 const PORT: u16 = 7878;
@@ -33,29 +35,38 @@ fn start_mcp(session: SharedSession, port: u16) -> Result<SocketAddr, String> {
 
 fn main() -> Result<(), Box<dyn Error>> {
     tracing_subscriber::fmt().with_writer(std::io::stderr).init();
-    let args: Vec<String> = std::env::args().skip(1).collect();
     let session = share(Document::new(Template::FurnishedRoom));
-    let mcp = match args.first().map(String::as_str) {
-        None => None,
-        Some("--mcp") => {
-            let port = args
-                .get(1)
-                .map_or(Ok(PORT), |p| p.parse())
-                .map_err(|_| "this is not a port")?;
-            Some(match start_mcp(session.clone(), port) {
+    // What is saved in BIMCraft or SketchCraft shows by itself.
+    follow(&session);
+    let (mut mcp, mut file) = (None, None);
+    let mut args = std::env::args_os().skip(1).peekable();
+    while let Some(arg) = args.next() {
+        if arg == "--mcp" {
+            let given = args.peek().and_then(|p| p.to_str()?.parse().ok());
+            if given.is_some() {
+                args.next();
+            }
+            mcp = Some(match start_mcp(session.clone(), given.unwrap_or(PORT)) {
                 Ok(address) => format!("http://{address}/mcp"),
                 // The window still opens, and says so.
                 Err(e) => e,
-            })
+            });
+        } else if arg.to_string_lossy().starts_with("--") {
+            return Err(format!("unknown option {}; try [file] [--mcp [port]]", arg.display()).into());
+        } else {
+            file = Some(PathBuf::from(arg));
         }
-        Some(other) => return Err(format!("unknown option {other}; try --mcp [port]").into()),
-    };
+    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("PERSPECTIVA")
             .with_app_id("perspectiva")
             .with_inner_size([1440.0, 900.0])
-            .with_min_inner_size([420.0, 480.0]),
+            .with_min_inner_size([420.0, 480.0])
+            .with_icon(
+                eframe::icon_data::from_png_bytes(include_bytes!("../assets/perspectiva.png"))
+                    .unwrap_or_default(),
+            ),
         ..Default::default()
     };
     eframe::run_native(
@@ -64,6 +75,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         Box::new(move |cc| {
             let mut app = perspectiva_ui::App::new(cc, session);
             app.mcp = mcp;
+            if let Some(file) = file {
+                app.open_path(&cc.egui_ctx, file);
+            }
             Ok(Box::new(app))
         }),
     )?;

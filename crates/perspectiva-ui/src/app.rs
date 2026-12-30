@@ -1,15 +1,16 @@
-use crate::paper::PaperView;
+use crate::paper::{PaperView, Shown as Drawn};
 use crate::plan::{Change, PlanView, Tool};
 use crate::space::{Click, Shown, SpaceView};
+use crate::tools::Tools;
 use crate::{labels, panels};
 use egui::{Key, KeyboardShortcut, Modifiers, Panel, RichText, Ui};
 use perspectiva_construction::{Drawing, Layer};
 use perspectiva_export::Format;
 use perspectiva_geometry::UprightBox;
-use perspectiva_platform::{Event, Inbox};
+use perspectiva_platform::{Event, File, Inbox, Model};
 use perspectiva_project::{
-    BIMCRAFT_EXTENSIONS, Document, Maquette, ProjectError, Session, SharedSession, Step, Template, View,
-    ViewRequest, lock, tenths,
+    Adjustment, Document, LightSetup, Maquette, ProjectError, Session, SharedSession, Step, Template, View,
+    ViewRequest, file_name, lock, tenths,
 };
 use perspectiva_projection::Projector;
 use perspectiva_scene::{Plan, Scene};
@@ -17,6 +18,8 @@ use std::time::Duration;
 
 /// Where the first versions kept the project left last, as text.
 const STORAGE: &str = "perspectiva.document";
+/// The file the model of the project left last came from.
+const LINK: &str = "perspectiva.link";
 /// A drawing that takes longer than this waits for the end of a gesture.
 const SLOW: Duration = Duration::from_millis(60);
 const UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
@@ -51,6 +54,8 @@ struct Built {
     room: Option<UprightBox>,
     volume: UprightBox,
     observer: Option<Projector>,
+    /// The drawing before what was done to it by hand, and after.
+    plain: Result<Drawing, String>,
     drawing: Result<Drawing, String>,
     took: Duration,
     /// The drawing is that of an older revision.
@@ -70,6 +75,7 @@ impl Built {
             room: None,
             volume: world.volume,
             observer: None,
+            plain: Err(String::new()),
             drawing: Err(String::new()),
             took: Duration::ZERO,
             late: true,
@@ -88,7 +94,7 @@ impl Built {
         self.state += 1;
     }
 
-    /// Follows the document. True when the building is another one.
+    /// Follows the document. True when the building is another one, and not a newer state of it.
     fn update(&mut self, session: &Session, busy: bool) -> bool {
         let next = session.document();
         let old = std::mem::replace(&mut self.document, next.clone());
@@ -103,12 +109,24 @@ impl Built {
             self.look_at_floor(if moved { floor } else { self.floor });
         }
         self.observer = Projector::new(&next.camera()).ok();
-        if busy && self.took > SLOW {
+        if !self.late && old.draws_like(next) {
+            // Colours, layers and names are read when the drawing is shown.
+            if old.retouches != next.retouches {
+                self.retouch();
+            }
+        } else if busy && self.took > SLOW {
             self.late = true;
         } else {
             self.draw();
         }
-        old.maquette != self.document.maquette
+        old.maquette != self.document.maquette && old.views != self.document.views
+    }
+
+    fn retouch(&mut self) {
+        self.drawing = self.plain.clone();
+        if let Ok(drawing) = &mut self.drawing {
+            self.document.retouch(drawing);
+        }
     }
 
     fn draw(&mut self) {
@@ -118,9 +136,8 @@ impl Built {
         self.volume = volume;
         self.room = room.map(|r| r.volume);
         self.observer = Projector::new(&d.camera()).ok();
-        self.drawing = d
-            .drawing_of(&d.scene_of(self.world.clone()))
-            .map_err(|e| e.to_string());
+        self.plain = d.plain_drawing_of(self.world.clone()).map_err(|e| e.to_string());
+        self.retouch();
         self.took = start.elapsed();
         self.late = false;
     }
@@ -140,6 +157,23 @@ enum Action {
     Update,
     Save,
     Export(Format),
+    /// All the views in one file.
+    ExportViews(Format),
+    /// Reads the model again with another unit or upright axis.
+    Adjust(Adjustment),
+    Follow(bool),
+    #[cfg(not(target_arch = "wasm32"))]
+    OpenPath(std::path::PathBuf),
+}
+
+/// What to do with the model being read.
+#[derive(Clone, Copy, PartialEq)]
+enum Reading {
+    /// Makes a project around it.
+    New,
+    /// Renews that of the project, keeping the views.
+    Renewed,
+    Adjusted(Adjustment),
 }
 
 pub struct App {
@@ -147,10 +181,17 @@ pub struct App {
     built: Built,
     space: SpaceView,
     paper: PaperView,
+    tools: Tools,
+    /// The kind of line being set.
+    layer: Option<Layer>,
+    /// The light put out, to light it again as it was.
+    light: Option<LightSetup>,
     plan: PlanView,
     /// Whether the plan is shown rather than the 3D view, where only one of them has room.
     flat: bool,
     pane: Pane,
+    /// The drawing takes the place of the plan too.
+    large: bool,
     view: ViewRequest,
     selected: Option<String>,
     inbox: Inbox,
@@ -158,10 +199,19 @@ pub struct App {
     gesture: u64,
     /// What to tell the person, and whether it is a problem.
     message: Option<(String, bool)>,
-    /// The file being opened only renews the model.
+    /// The file about to be chosen only renews the model.
     updating: bool,
-    /// Name of the file BIMCraft is converting.
-    converting: Option<String>,
+    /// The model being read, and what for.
+    reading: Option<(String, Reading)>,
+    /// File of the model of the project left last, until that project is back.
+    recalled: Option<std::path::PathBuf>,
+    /// The file followed at the last save, and how many times it was taken anew at the last frame.
+    linked: Option<std::path::PathBuf>,
+    renewed: u32,
+    /// What the panel of the model asks for.
+    adjusting: Option<Adjustment>,
+    #[cfg(not(target_arch = "wasm32"))]
+    recent: Option<(web_time::Instant, Vec<perspectiva_project::Recent>)>,
     steps: Option<(u64, Vec<Step>)>,
     /// Revision kept for the next start.
     kept: u64,
@@ -173,10 +223,12 @@ impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, session: SharedSession) -> Self {
         let mut message = None;
         let inbox = Inbox::default();
+        let mut recalled = None;
         // The project left last time, if any. Nothing is kept without a storage: a test, say.
         if let Some(storage) = cc.storage {
             let context = cc.egui_ctx.clone();
             inbox.recall(move || context.request_repaint());
+            recalled = storage.get_string(LINK).filter(|p| !p.is_empty()).map(Into::into);
             if let Some(text) = storage.get_string(STORAGE).filter(|t| !t.is_empty()) {
                 match Document::from_json(&text) {
                     Ok(d) => *lock(&session) = Session::new(d),
@@ -208,111 +260,154 @@ impl App {
             built,
             space,
             paper: PaperView::default(),
+            tools: Tools::default(),
+            layer: None,
+            light: None,
             plan: PlanView::default(),
             flat: true,
             pane: Pane::Drawing,
+            large: false,
             view,
             selected: None,
             inbox,
             gesture: 0,
             message,
             updating: false,
-            converting: None,
+            reading: None,
+            linked: recalled.clone(),
+            recalled,
+            renewed: 0,
+            adjusting: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            recent: None,
             steps: None,
             kept,
             mcp: None,
         }
     }
 
-    /// Reads a project, or makes one around a model.
-    fn read(&self, name: &str, bytes: &[u8], current: &Document) -> Result<Document, ProjectError> {
-        if !name.to_lowercase().ends_with(".glb") {
-            return Document::from_bytes(bytes);
-        }
-        let maquette = Maquette::from_glb(bytes)?;
-        if self.updating && current.maquette.is_some() {
-            let mut d = current.clone();
-            d.update_maquette(maquette);
-            return Ok(d);
-        }
-        let stem = name.rsplit_once('.').map_or(name, |n| n.0);
-        Ok(Document::from_maquette(stem, maquette))
+    /// Opens a file of this computer.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn open_path(&self, ctx: &egui::Context, path: std::path::PathBuf) {
+        let ctx = ctx.clone();
+        self.inbox.load_path(path, move || ctx.request_repaint());
     }
 
-    fn open(&mut self, name: &str, bytes: &[u8], session: &mut Session) {
-        let shown = name.trim_end_matches(".glb").to_owned();
-        let read = self.read(name, bytes, session.document());
-        self.message = Some(match read.and_then(|d| session.replace(d, None)) {
-            Err(e) => (format!("{shown} ne s'ouvre pas : {}", labels::problem(&e)), true),
-            Ok(()) => {
-                self.show_whole(session.document());
-                let d = session.document();
-                match &d.maquette {
-                    Some(m) if self.updating => (
-                        format!("Maquette mise à jour ({} objets)", m.objects().len()),
-                        false,
-                    ),
-                    Some(m) => (
-                        format!(
-                            "{shown} est ouvert : {} objets. Placez vos caméras sur le plan.",
-                            m.objects().len()
-                        ),
-                        false,
-                    ),
-                    None => (format!("{shown} est ouvert"), false),
-                }
+    /// Opens a project, or has a model read.
+    fn open(&mut self, ctx: &egui::Context, file: File, session: &mut Session) {
+        if !file.is_model() {
+            let read = Document::from_bytes(&file.bytes).and_then(|d| session.replace(d, None));
+            if let Err(e) = read {
+                let why = labels::problem(&e);
+                self.message = Some((format!("{} ne s'ouvre pas : {why}", file.name), true));
+                return;
             }
-        });
-        self.updating = false;
+            session.unlink();
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(model) = file.path.and_then(|p| perspectiva_project::remembered_link(&p)) {
+                // Read again at once: it may have changed since.
+                session.link_to(model, None);
+            }
+            self.show_whole(session.document());
+            self.message = Some((format!("{} est ouvert", file.name), false));
+            return;
+        }
+        if self.reading.is_some() {
+            self.message = Some(("Une maquette est déjà en cours de lecture".into(), true));
+            return;
+        }
+        let d = session.document();
+        let renews = std::mem::take(&mut self.updating) && d.maquette.is_some();
+        let (what, adjustment) = if renews {
+            (Reading::Renewed, d.adjustment)
+        } else {
+            (Reading::New, Adjustment::default())
+        };
+        self.reading = Some((file.name.clone(), what));
+        self.message = None;
+        let ctx = ctx.clone();
+        self.inbox
+            .read_model(file, adjustment, move || ctx.request_repaint());
+    }
+
+    fn take(&mut self, model: Model, session: &mut Session) {
+        let Some((_, what)) = self.reading.take() else {
+            return;
+        };
+        let (name, path, stamp) = (model.name, model.path, model.stamp);
+        let put = |m: Maquette, session: &mut Session| {
+            let mut d = session.document().clone();
+            match what {
+                Reading::New => {
+                    let stem = name.rsplit_once('.').map_or(name.as_str(), |n| n.0);
+                    d = Document::from_maquette(stem, m);
+                }
+                Reading::Renewed => d.update_maquette(m),
+                Reading::Adjusted(a) => d.take_adjusted(m, a),
+            }
+            session.replace(d, None)?;
+            match path {
+                Some(p) => session.link_to(p, stamp),
+                None if what == Reading::New => session.unlink(),
+                None => session.keep_link(),
+            }
+            Ok::<_, ProjectError>(())
+        };
+        if let Err(e) = model.read.and_then(|m| put(m, session)) {
+            let why = labels::problem(&e);
+            self.message = Some((format!("{name} ne s'ouvre pas : {why}"), true));
+            return;
+        }
+        self.renewed = 0;
+        let count = session
+            .document()
+            .maquette
+            .as_ref()
+            .map_or(0, |m| m.objects().len());
+        self.message = Some((
+            match what {
+                Reading::New => {
+                    format!("{name} est ouvert : {count} objets. Placez vos caméras sur le plan.")
+                }
+                Reading::Renewed => format!("Maquette mise à jour ({count} objets)"),
+                Reading::Adjusted(_) => "Maquette remise à sa taille".into(),
+            },
+            false,
+        ));
+        if what == Reading::Renewed {
+            self.tools.rest();
+        } else {
+            self.show_whole(session.document());
+        }
     }
 
     fn show_whole(&mut self, d: &Document) {
         self.selected = None;
+        self.tools.rest();
         self.space.frame(&d.world().volume);
         self.paper.fit(false);
         self.plan.fit();
         self.plan.tool = Tool::Look;
     }
 
-    /// Opens a file by its extension, after a stay with BIMCraft for its projects.
-    fn take(&mut self, ctx: &egui::Context, name: String, bytes: Vec<u8>, session: &mut Session) {
-        let extension = name
-            .rsplit_once('.')
-            .map(|n| n.1.to_lowercase())
-            .unwrap_or_default();
-        let foreign = BIMCRAFT_EXTENSIONS.contains(&extension.as_str())
-            // The BIMCraft of a computer reads these too.
-            || (cfg!(not(target_arch = "wasm32")) && ["ifc", "rvt"].contains(&extension.as_str()));
-        if !foreign {
-            return self.open(&name, &bytes, session);
-        }
-        self.converting = Some(name.clone());
-        self.message = None;
-        let ctx = ctx.clone();
-        self.inbox.convert(name, bytes, move || ctx.request_repaint());
-    }
-
     fn receive(&mut self, ctx: &egui::Context, session: &mut Session) {
         for file in ctx.input(|i| i.raw.dropped_files.clone()) {
-            let name = file.path().file_name().unwrap_or_default();
-            let name = name.to_string_lossy().into_owned();
-            #[cfg(target_arch = "wasm32")]
-            let read = async move { file.bytes_async().await };
             #[cfg(not(target_arch = "wasm32"))]
-            let read = async move { file.bytes() };
-            let ctx = ctx.clone();
-            self.inbox.load(name, read, move || ctx.request_repaint());
+            self.open_path(ctx, file.path().to_owned());
+            #[cfg(target_arch = "wasm32")]
+            {
+                let name = file.path().file_name().unwrap_or_default();
+                let name = name.to_string_lossy().into_owned();
+                let ctx = ctx.clone();
+                let read = async move { file.bytes_async().await };
+                self.inbox.load(name, read, move || ctx.request_repaint());
+            }
         }
         while let Some(event) = self.inbox.next() {
             match event {
-                Event::Opened(name, bytes) => self.take(ctx, name, bytes, session),
-                Event::Converted(name, glb) => {
-                    self.converting = None;
-                    let stem = name.rsplit_once('.').map_or(name.as_str(), |n| n.0);
-                    self.open(&format!("{stem}.glb"), &glb, session);
-                }
+                Event::Opened(file) => self.open(ctx, file, session),
+                Event::Model(model) => self.take(*model, session),
                 Event::Unreadable(name, why) => {
-                    self.converting = None;
                     self.updating = false;
                     self.message = Some((format!("{name} ne s'ouvre pas : {why}"), true));
                 }
@@ -323,14 +418,35 @@ impl App {
                         // It is where the work starts: there is nothing to undo before it.
                         if session.start_from(d).is_err() {
                             self.message = Some(("Le dernier projet n'a pas pu être rouvert".into(), true));
+                        } else if let Some(p) = self.recalled.take().filter(|p| p.is_file()) {
+                            session.link_to(p, None);
                         }
                     }
                 }
                 Event::Recalled(_) => {}
-                Event::Saved(name) => self.message = Some((format!("{name} est enregistré"), false)),
+                Event::Saved(name, path) => {
+                    self.message = Some((format!("{name} est enregistré"), false));
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if let Some(p) = path.filter(|_| name.to_lowercase().ends_with(".perspectiva")) {
+                        let model = session.link().map(|l| l.path.as_path());
+                        if let Err(e) = perspectiva_project::remember_link(&p, model) {
+                            tracing::warn!("the model of {name} is not remembered: {e}");
+                        }
+                    }
+                    #[cfg(target_arch = "wasm32")]
+                    drop(path);
+                }
                 Event::Failed(e) => self.message = Some((format!("L'enregistrement a échoué : {e}"), true)),
             }
         }
+        // Another thread takes what is saved in BIMCraft; here it is only said.
+        let renewed = session.link().map_or(0, |l| l.renewed);
+        if renewed > self.renewed
+            && let Some(l) = session.link()
+        {
+            self.message = Some((format!("{} a changé : le dessin est à jour", l.name()), false));
+        }
+        self.renewed = renewed;
     }
 
     fn top(&mut self, ui: &mut Ui, d: &mut Document, session: &Session) -> Option<Action> {
@@ -339,10 +455,16 @@ impl App {
             ui.label(RichText::new("PERSPECTIVA").strong());
             if ui
                 .button(RichText::new("Ouvrir…").strong())
-                .on_hover_text("Une maquette BIMCraft (.bimc) ou GLB, ou un projet PERSPECTIVA")
+                .on_hover_text(
+                    "Une maquette BIMCraft, SketchUp (.skp), SketchCraft, OBJ ou GLB, ou un projet PERSPECTIVA",
+                )
                 .clicked()
             {
                 action = Some(Action::Open);
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(path) = self.recent(ui) {
+                action = Some(Action::OpenPath(path));
             }
             ui.menu_button("Projet", |ui| {
                 for t in Template::ALL {
@@ -361,6 +483,17 @@ impl App {
                     action = Some(Action::Update);
                     ui.close();
                 }
+                if let Some(link) = session.link() {
+                    let mut follow = link.follow;
+                    if ui
+                        .checkbox(&mut follow, format!("Suivre {}", link.name()))
+                        .on_hover_text("Reprend la maquette à chaque enregistrement et garde les vues")
+                        .changed()
+                    {
+                        action = Some(Action::Follow(follow));
+                        ui.close();
+                    }
+                }
                 if ui.button("Enregistrer…").clicked() {
                     action = Some(Action::Save);
                     ui.close();
@@ -371,6 +504,20 @@ impl App {
                     if ui.button(f.extension().to_uppercase()).clicked() {
                         action = Some(Action::Export(f));
                         ui.close();
+                    }
+                }
+                if d.views.len() > 1 {
+                    ui.separator();
+                    ui.weak(format!("Les {} vues d'un coup", d.views.len()));
+                    for f in Format::ALL {
+                        let name = match f {
+                            Format::Pdf => "PDF, une page par vue".into(),
+                            f => format!("{} (archive .zip)", f.extension().to_uppercase()),
+                        };
+                        if ui.button(name).clicked() {
+                            action = Some(Action::ExportViews(f));
+                            ui.close();
+                        }
                     }
                 }
             });
@@ -409,7 +556,38 @@ impl App {
         action
     }
 
-    fn drawing(&mut self, ui: &mut Ui, d: &Document) {
+    /// The models opened lately in BIMCraft and SketchCraft. The one chosen, if any.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn recent(&mut self, ui: &mut Ui) -> Option<std::path::PathBuf> {
+        const FRESH: Duration = Duration::from_secs(3);
+        let mut chosen = None;
+        ui.menu_button("BIMCraft et SketchCraft", |ui| {
+            if self.recent.as_ref().is_none_or(|r| r.0.elapsed() > FRESH) {
+                self.recent = Some((web_time::Instant::now(), perspectiva_project::recent_models()));
+            }
+            let all = self.recent.as_ref().map_or(&[][..], |r| &r.1);
+            if all.is_empty() {
+                ui.weak("Aucune maquette récente");
+            }
+            for program in ["BIMCraft", "SketchCraft"] {
+                let mut own = all.iter().filter(|r| r.program == program).peekable();
+                if own.peek().is_some() {
+                    ui.weak(program);
+                }
+                for r in own {
+                    let name = r.path.file_name().unwrap_or_default().to_string_lossy();
+                    let button = ui.button(name).on_hover_text(r.path.display().to_string());
+                    if button.clicked() {
+                        chosen = Some(r.path.clone());
+                        ui.close();
+                    }
+                }
+            }
+        });
+        chosen
+    }
+
+    fn drawing(&mut self, ui: &mut Ui, d: &mut Document) {
         ui.horizontal(|ui| {
             match &self.built.drawing {
                 Ok(drawing) => ui.label(RichText::new(labels::kind(drawing.kind)).strong()),
@@ -429,15 +607,33 @@ impl App {
             {
                 self.paper.fit(true);
             }
+            if ui.ctx().content_rect().width() >= WIDE {
+                ui.toggle_value(&mut self.large, "Agrandir")
+                    .on_hover_text("Le dessin prend aussi la place du plan");
+            }
             if self.built.late {
                 ui.spinner();
             }
         });
-        match &self.built.drawing {
-            Ok(drawing) => self.paper.show(ui, drawing, |l| d.shows(l), |l| d.styles.of(l)),
+        let world = &self.built.world;
+        self.tools.bar(ui, d, world, &mut self.layer);
+        let drawing = match &self.built.drawing {
+            Ok(drawing) => drawing,
             Err(e) => {
                 ui.colored_label(ui.visuals().error_fg_color, e);
+                return;
             }
+        };
+        let shown = Drawn {
+            drawing,
+            document: d,
+            layer: self.layer,
+            touched: self.tools.touched,
+        };
+        if let Some(page) = self.paper.show(ui, &shown, self.tools.pans()) {
+            let from = d.clone();
+            let scene = || from.scene_of(world.clone());
+            self.tools.work(ui, &page, drawing, d, &mut self.layer, scene);
         }
     }
 
@@ -556,7 +752,8 @@ impl App {
     }
 
     fn model(&mut self, ui: &mut Ui, d: &mut Document) {
-        panels::model(ui, d, &self.built.world, &mut self.selected, &self.view);
+        let asked = panels::model(ui, d, &self.built.world, &mut self.selected, &self.view);
+        self.adjusting = asked.or(self.adjusting);
     }
 
     fn settings(&mut self, ui: &mut Ui, d: &mut Document) {
@@ -568,14 +765,32 @@ impl App {
             }
             steps.as_ref().map(|s| s.1.clone()).unwrap_or_default()
         };
-        panels::settings(ui, d, &mut self.view, built.room.is_some(), steps);
+        let chosen = panels::Chosen {
+            view: &mut self.view,
+            layer: &mut self.layer,
+            light: &mut self.light,
+        };
+        panels::settings(ui, d, chosen, built.room.is_some(), steps);
     }
 
-    fn status(&mut self, ui: &mut Ui, d: &Document) {
+    fn status(&mut self, ui: &mut Ui, d: &Document, session: &Session) {
         ui.horizontal_wrapped(|ui| {
-            if let Some(name) = &self.converting {
+            if let Some((name, _)) = &self.reading {
                 ui.spinner();
-                ui.label(format!("BIMCraft prépare {name}…"));
+                ui.label(format!("Lecture de {name}…"));
+                ui.separator();
+            }
+            if let Some(l) = session.link() {
+                match &l.problem {
+                    Some(e) => {
+                        let why = format!("{} ne se relit pas : {}", l.name(), labels::problem(e));
+                        ui.colored_label(ui.visuals().error_fg_color, why)
+                    }
+                    None if l.follow => ui
+                        .label(format!("Suit {}", l.name()))
+                        .on_hover_text("Enregistrez la maquette : le dessin se met à jour tout seul"),
+                    None => ui.weak(format!("Ne suit plus {}", l.name())),
+                };
                 ui.separator();
             }
             if let Some((text, problem)) = &self.message {
@@ -617,11 +832,7 @@ impl App {
             move || ctx.request_repaint()
         };
         let base = {
-            let name = session.document().name.trim();
-            let safe: String = name
-                .chars()
-                .map(|c| if r#"\/:*?"<>|"#.contains(c) { '-' } else { c })
-                .collect();
+            let safe = file_name(&session.document().name);
             if safe.is_empty() {
                 "perspective".to_owned()
             } else {
@@ -630,17 +841,37 @@ impl App {
         };
         let result = match action {
             Action::Undo => {
+                self.tools.rest();
                 session.undo();
                 Ok(())
             }
             Action::Redo => {
+                self.tools.rest();
                 session.redo();
                 Ok(())
             }
             Action::Replace(d) => {
                 self.show_whole(&d);
-                session.replace(*d, None)
+                session.replace(*d, None).map(|()| session.unlink())
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            Action::OpenPath(path) => {
+                self.updating = false;
+                self.open_path(ctx, path);
+                Ok(())
+            }
+            Action::Follow(follow) => {
+                session.follow_link(follow);
+                Ok(())
+            }
+            Action::Adjust(adjustment) => match &session.document().maquette {
+                Some(m) if self.reading.is_none() => m.glb().map(|glb| {
+                    let name = session.document().name.clone();
+                    self.reading = Some((name.clone(), Reading::Adjusted(adjustment)));
+                    self.inbox.adjust(name, glb, adjustment, wake);
+                }),
+                _ => Ok(()),
+            },
             Action::Open => {
                 self.updating = false;
                 self.inbox
@@ -660,6 +891,13 @@ impl App {
                 self.inbox
                     .save(&format!("{base}.{}", f.extension()), f.extension(), bytes, wake);
             }),
+            Action::ExportViews(f) => session
+                .document()
+                .export_views(f, 300.0)
+                .map(|(bytes, extension)| {
+                    let name = format!("{base} - vues {}.{extension}", f.extension());
+                    self.inbox.save(&name, extension, bytes, wake);
+                }),
         };
         self.message = result.err().map(|e| (labels::problem(&e), true));
     }
@@ -674,6 +912,9 @@ impl eframe::App for App {
         self.receive(&ctx, &mut session);
         let busy = ctx.input(|i| i.pointer.any_down());
         if self.built.revision != session.revision() {
+            if self.built.document.view != session.document().view {
+                self.tools.rest();
+            }
             // An AI may have opened it, or an undo brought it back.
             if self.built.update(&session, busy) {
                 self.space.frame(&self.built.world.volume);
@@ -701,7 +942,7 @@ impl eframe::App for App {
             action = self.top(ui, &mut d, &session).or(action.take());
             ui.add_space(4.0);
         });
-        Panel::bottom("status").show(ui, |ui| self.status(ui, &d));
+        Panel::bottom("status").show(ui, |ui| self.status(ui, &d, &session));
         if width >= WIDE {
             Panel::left("model")
                 .default_size(250.0)
@@ -709,10 +950,12 @@ impl eframe::App for App {
             Panel::right("settings")
                 .default_size(320.0)
                 .show(ui, |ui| self.settings(ui, &mut d));
-            Panel::left("space")
-                .default_size((width - 590.0) * 0.48)
-                .show(ui, |ui| self.site(ui, &mut d, frame));
-            egui::CentralPanel::default().show(ui, |ui| self.drawing(ui, &d));
+            if !self.large {
+                Panel::left("space")
+                    .default_size((width - 590.0) * 0.48)
+                    .show(ui, |ui| self.site(ui, &mut d, frame));
+            }
+            egui::CentralPanel::default().show(ui, |ui| self.drawing(ui, &mut d));
         } else {
             if width >= MEDIUM {
                 if self.pane == Pane::Settings {
@@ -723,7 +966,7 @@ impl eframe::App for App {
                     .show(ui, |ui| self.settings(ui, &mut d));
             }
             egui::CentralPanel::default().show(ui, |ui| match self.pane {
-                Pane::Drawing => self.drawing(ui, &d),
+                Pane::Drawing => self.drawing(ui, &mut d),
                 Pane::Plan => self.plan(ui, &mut d),
                 Pane::Space => self.space(ui, &mut d, frame),
                 Pane::Model => self.model(ui, &mut d),
@@ -731,6 +974,7 @@ impl eframe::App for App {
             });
         }
 
+        action = action.or(self.adjusting.take().map(Action::Adjust));
         if let Some(action) = action {
             self.apply(&ctx, &mut session, action);
         } else if d != *session.document() {
@@ -749,6 +993,12 @@ impl eframe::App for App {
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         let session = lock(&self.session);
+        let linked = session.link().map(|l| l.path.clone());
+        if linked != self.linked && self.recalled.is_none() {
+            let path = linked.as_deref().and_then(|p| p.to_str());
+            storage.set_string(LINK, path.unwrap_or_default().into());
+            self.linked = linked;
+        }
         if self.kept == session.revision() {
             return;
         }

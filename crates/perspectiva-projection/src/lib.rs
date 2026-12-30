@@ -3,7 +3,8 @@
 //! Camera space has x to the right, y up and z *along the sight*, so a point projects at
 //! `x' = f·x/z`, `y' = f·y/z`, in millimetres from the principal point. See `docs/PROJECTION.md`.
 
-use perspectiva_camera::{Basis, Camera, CameraError};
+pub use perspectiva_camera::Basis;
+use perspectiva_camera::{Camera, CameraError};
 use perspectiva_geometry::{
     ANGLE_TOLERANCE, DMat4, DVec2, DVec4, Line2, Point2, Point3, Ray3, Rect2, UprightBox, Vector3,
     clip_linear,
@@ -55,6 +56,17 @@ impl Projector {
             near: camera.near,
             window: camera.lens.window(),
         })
+    }
+
+    /// The view from a point through a square of 90°, whatever the direction: a light sees so.
+    pub fn square(eye: Point3, basis: Basis, near: f64) -> Self {
+        Self {
+            eye,
+            basis,
+            focal: 1.0,
+            near,
+            window: Rect2::centered(Point2::ZERO, Point2::splat(2.0)),
+        }
     }
 
     pub fn eye(&self) -> Point3 {

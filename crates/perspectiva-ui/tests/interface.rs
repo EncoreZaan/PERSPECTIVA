@@ -7,6 +7,7 @@ use egui_kittest::{
     Harness,
     kittest::{NodeT, Queryable},
 };
+use perspectiva_construction::{Layer, RetouchKind};
 use perspectiva_project::{Document, Maquette, SharedSession, Template, View, ViewRequest, lock, share};
 use perspectiva_ui::App;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -244,4 +245,187 @@ fn a_building_shows_its_storeys_in_3d() {
     h.get_by_label("Tout afficher").click();
     h.run_steps(3);
     assert_eq!(doors(&session), 0);
+}
+
+/// The drawing area, in the middle of a wide window.
+fn on_paper(h: &Harness<'static, App>, x: f32, y: f32) -> egui::Pos2 {
+    let r = h.get_by_label("Cadre").rect();
+    egui::pos2(r.left() + x, r.bottom() + 70.0 + y)
+}
+
+#[test]
+fn every_kind_of_line_is_set_on_its_own() {
+    let _alone = alone();
+    let (mut h, session) = open(Template::FurnishedRoom, [1440.0, 1000.0]);
+    h.get_by_label("À 45°").click();
+    h.run_steps(3);
+    h.get_by_label("Complet").click();
+    h.run_steps(4);
+    let d = || lock(&session).document().clone();
+    assert!(Layer::ALL.into_iter().all(|l| d().shows(l)));
+    look(&mut h, "layers-all");
+
+    // A whole group goes with its box, and one kind with its own.
+    h.get_by_label("Fuyantes").click();
+    h.run_steps(3);
+    assert!(!d().shows(Layer::VanishingLines) && !d().shows(Layer::Slopes));
+    assert!(d().shows(Layer::Horizon));
+    h.get_by_label("Fuyantes").click();
+    h.run_steps(3);
+    assert!(d().shows(Layer::ObjectVanishing));
+
+    h.get_by_label("Crayon noir").click();
+    h.run_steps(3);
+    look(&mut h, "layers-graphite");
+    assert_eq!(d().style(Layer::Horizon).color, [0, 0, 0]);
+    h.get_by_label("Simplifié").click();
+    h.run_steps(3);
+    assert!(!d().shows(Layer::GroundLine) && d().shows(Layer::PrimaryContours));
+}
+
+#[test]
+fn a_line_touched_on_the_drawing_is_chosen_and_hidden() {
+    let _alone = alone();
+    let (mut h, session) = open(Template::FurnishedRoom, [1440.0, 1000.0]);
+    // The horizon runs through the whole picture at the height of the eye, free of anything near its
+    // left end.
+    let d = lock(&session).document().clone();
+    let drawing = d.drawing().unwrap();
+    let horizon = drawing.layer(Layer::Horizon).next().unwrap();
+    let y = (drawing.window.max.y - horizon.a.y) / drawing.window.size().y;
+    let mut found = false;
+    for step in 0..60 {
+        let p = on_paper(&h, 60.0, step as f32 * 10.0);
+        stroke(&mut h, p, p);
+        if h.query_by_label("Masquer ces traits").is_some()
+            && h.query_all_by_label("Ligne d'horizon (LH)").count() > 0
+        {
+            found = true;
+            break;
+        }
+    }
+    assert!(found, "the horizon is met somewhere at {y:.2} of the height");
+    look(&mut h, "touched");
+    h.get_by_label("Masquer ces traits").click();
+    h.run_steps(3);
+    assert!(!lock(&session).document().shows(Layer::Horizon));
+}
+
+#[test]
+fn one_draws_writes_and_rubs_out_on_the_drawing() {
+    let _alone = alone();
+    let (mut h, session) = open(Template::FurnishedRoom, [1440.0, 1000.0]);
+    let d = || lock(&session).document().clone();
+    let before = d();
+
+    h.get_by_label("Crayon").click();
+    h.run_steps(2);
+    let (a, b) = (on_paper(&h, 120.0, 250.0), on_paper(&h, 320.0, 330.0));
+    stroke(&mut h, a, b);
+    assert_eq!(d().retouches.len(), 1);
+    let points = d().retouches[0].points.clone();
+    assert!(points.len() >= 2 && points[0][0] < points[points.len() - 1][0]);
+
+    h.get_by_label("Ligne").click();
+    h.run_steps(2);
+    let (a, b) = (on_paper(&h, 100.0, 420.0), on_paper(&h, 330.0, 424.0));
+    stroke(&mut h, a, b);
+    let line = d().retouches[1].points.clone();
+    assert_eq!(line.len(), 2);
+
+    h.get_by_label("Gomme").click();
+    h.run_steps(2);
+    let (a, b) = (on_paper(&h, 220.0, 380.0), on_paper(&h, 220.0, 460.0));
+    stroke(&mut h, a, b);
+    assert!(matches!(d().retouches[2].kind, RetouchKind::Eraser { .. }));
+    assert!(
+        d().drawing().unwrap().freehand.len() >= 3,
+        "the line is cut in two"
+    );
+
+    h.get_by_label("Texte").click();
+    h.run_steps(2);
+    let p = on_paper(&h, 160.0, 160.0);
+    stroke(&mut h, p, p);
+    h.event(egui::Event::Text("Bois clair".into()));
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(4);
+    assert_eq!(d().notes.len(), 1);
+    assert_eq!(d().notes[0].text, "Bois clair");
+
+    // Circles lie on what is under the pointer: here the floor.
+    h.get_by_label("Cercle").click();
+    h.run_steps(2);
+    let (a, b) = (on_paper(&h, 110.0, 485.0), on_paper(&h, 140.0, 485.0));
+    stroke(&mut h, a, b);
+    let c = d().circles.clone();
+    assert_eq!(c.len(), 1, "a circle on a face");
+    assert!(c[0].radius > 0.05);
+    look(&mut h, "retouched");
+
+    // Each was one step.
+    for _ in 0..5 {
+        h.get_by_label("Annuler").click();
+        h.run_steps(3);
+    }
+    assert_eq!(d(), before);
+}
+
+#[test]
+fn a_dimension_joins_two_corners() {
+    let _alone = alone();
+    let (mut h, session) = open(Template::SimpleRoom, [1440.0, 1000.0]);
+    h.get_by_label("Cote").click();
+    h.run_steps(2);
+    // Corners are met by looking for them, as a person does with the ring that shows.
+    let mut met = Vec::new();
+    for y in (0..70).map(|i| i as f32 * 9.0) {
+        for x in [-63.0, 155.0] {
+            if met.len() < 2 {
+                let p = on_paper(&h, x, y);
+                stroke(&mut h, p, p);
+                met.push(p);
+                if lock(&session).document().dimensions.is_empty() {
+                    met.truncate(1);
+                }
+            }
+        }
+    }
+    let d = lock(&session).document().clone();
+    assert_eq!(d.dimensions.len(), 1);
+    look(&mut h, "dimension");
+    let m = &d.dimensions[0];
+    let corner = |p: [f64; 3]| {
+        d.world().objects.iter().any(|o| {
+            let near = |q: &perspectiva_geometry::Point3| q.distance(p.into()) < 1e-6;
+            o.mesh.positions.iter().any(near)
+        })
+    };
+    assert!(corner(m.a) && corner(m.b), "{m:?}");
+    let length = perspectiva_geometry::Point3::from(m.a).distance(m.b.into());
+    assert!((length - 5.0).abs() < 1e-6, "the room is 5 m wide, not {length}");
+}
+
+#[test]
+fn shadows_are_lit_and_put_out() {
+    let _alone = alone();
+    let (mut h, session) = open(Template::FurnishedRoom, [1440.0, 1000.0]);
+    h.get_by_label("Lumière et ombres").click();
+    h.run_steps(8);
+    h.get_by_label("Dessiner les ombres").click();
+    h.run_steps(6);
+    let shaded = |s: &SharedSession| {
+        lock(s)
+            .document()
+            .drawing()
+            .unwrap()
+            .layer(Layer::CastShadow)
+            .count()
+    };
+    assert!(shaded(&session) > 20);
+    look(&mut h, "shadows");
+    h.get_by_label("Dessiner les ombres").click();
+    h.run_steps(4);
+    assert_eq!(shaded(&session), 0);
 }

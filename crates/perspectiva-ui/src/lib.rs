@@ -3,9 +3,11 @@
 
 mod app;
 mod labels;
+mod layers;
 mod panels;
 mod paper;
 mod plan;
 mod space;
+mod tools;
 
 pub use app::App;

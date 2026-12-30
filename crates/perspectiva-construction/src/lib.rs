@@ -6,35 +6,86 @@
 //! placed for looks. The result is plain data in millimetres on the picture plane, which the
 //! interface shows and the exporters write.
 
+mod annotate;
 mod build;
 mod layer;
+mod shadows;
+mod shapes;
+mod station;
+mod touch;
 mod viewport;
 
+pub use annotate::{Dimension, Note, Retouch, RetouchKind, natural_offset};
 pub use build::{ConstructionOptions, build};
-pub use layer::{Color, Layer, Level, LineStyle, Styles};
+pub use layer::{Color, Group, Layer, Level, LineStyle, Palette, Styles};
+pub use perspectiva_scene::Circle;
+pub use perspectiva_visibility::Light;
+pub use shadows::Lighting;
+pub use shapes::outline;
+pub use station::metres;
+pub use touch::{Touched, simplified};
 pub use viewport::observer_marks;
 
-use perspectiva_geometry::{Point2, Rect2};
+use perspectiva_geometry::{Point2, Point3, Rect2};
 use perspectiva_projection::{PerspectiveKind, VanishingPoint};
 
-/// A straight stroke, in picture millimetres (origin at the principal point, y up).
+/// Height of the names of points and lines, millimetres on paper.
+pub const TEXT_HEIGHT: f64 = 3.0;
+
+/// A straight stroke, in picture millimetres (origin at the principal point, y up). Strokes of a
+/// layer that follow each other end to end are one line: curves are drawn so.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Line {
     pub layer: Layer,
     pub a: Point2,
     pub b: Point2,
-    /// The scene object it is an edge of, if any.
+    /// The scene object it is an edge of, if any. For what was drawn by hand, its rank in the list it
+    /// was given in.
     pub object: Option<usize>,
 }
 
-/// A labelled point.
+/// Where a text is, from its point.
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Place {
+    /// Names a point, marked with a cross.
+    Above,
+    /// The same, for a second name at a place where there is one already.
+    Below,
+    /// Names the line that starts there.
+    Line,
+    /// Written over a line, centred on the point, at this angle in radians.
+    Along(f64),
+    /// Starts at the point.
+    Free,
+}
+
+/// A text at a point.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Mark {
     pub layer: Layer,
     pub at: Point2,
-    pub label: &'static str,
-    /// Whether to draw a cross: labels of lines have none.
-    pub cross: bool,
+    pub label: String,
+    pub place: Place,
+    /// Millimetres on paper.
+    pub height: f64,
+    /// For a dimension or a note, its rank in the list it was given in.
+    pub object: Option<usize>,
+}
+
+impl Mark {
+    /// Whether a cross marks the point.
+    pub fn cross(&self) -> bool {
+        matches!(self.place, Place::Above | Place::Below)
+    }
+}
+
+/// A stroke made by hand, with a style of its own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Freehand {
+    pub points: Vec<Point2>,
+    pub style: LineStyle,
+    /// Rank of the retouch it comes from: a stroke rubbed through is in several pieces.
+    pub rank: usize,
 }
 
 /// A finished drawing.
@@ -47,6 +98,10 @@ pub struct Drawing {
     pub vanishing: [VanishingPoint; 3],
     pub lines: Vec<Line>,
     pub marks: Vec<Mark>,
+    /// Strokes made by hand, over everything else.
+    pub freehand: Vec<Freehand>,
+    /// Corners seen in the picture, with their place in space: what a dimension can be taken from.
+    pub corners: Vec<(Point2, Point3)>,
     /// Distance from the eye to the plane whose measurements are true, metres.
     pub picture_plane: f64,
     /// Picture millimetres for a metre on that plane.
@@ -70,6 +125,10 @@ impl Drawing {
             .filter(|l| keep(l.layer))
             .flat_map(|l| [l.a, l.b]);
         let marks = self.marks.iter().filter(|m| keep(m.layer)).map(|m| m.at);
-        ends.chain(marks).fold(self.window, |r, p| r.including(p))
+        let hand = self.freehand.iter().filter(|_| keep(Layer::Retouch));
+        let hand = hand.flat_map(|f| f.points.iter().copied());
+        ends.chain(marks)
+            .chain(hand)
+            .fold(self.window, |r, p| r.including(p))
     }
 }

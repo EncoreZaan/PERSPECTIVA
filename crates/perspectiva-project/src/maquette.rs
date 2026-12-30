@@ -1,6 +1,6 @@
-use crate::{ProjectError, invalid};
+use crate::{ProjectError, invalid, within};
 use perspectiva_geometry::Point3;
-use perspectiva_import::read_glb;
+use perspectiva_import::{Adjustment, read_glb};
 use perspectiva_scene::{Object, Survey};
 use std::io::{Cursor, Read, Write};
 use std::sync::Arc;
@@ -70,7 +70,13 @@ fn entry(
 impl Maquette {
     /// Reads a model from the bytes of a `.glb` file.
     pub fn from_glb(bytes: &[u8]) -> Result<Self, ProjectError> {
-        let read = read_glb(bytes)?;
+        Self::adjusted(bytes, Adjustment::default())
+    }
+
+    /// The same, for a file whose unit or upright axis was wrong. The file is kept as it came.
+    pub fn adjusted(bytes: &[u8], adjustment: Adjustment) -> Result<Self, ProjectError> {
+        within("the scale of the model", adjustment.scale, 1e-6, 1e6)?;
+        let read = read_glb(bytes, adjustment)?;
         let far = read
             .objects
             .iter()
@@ -89,8 +95,22 @@ impl Maquette {
             survey: read.survey,
             triangles: read.triangles,
             archive: zip.finish()?.into_inner(),
-            print: print(bytes),
+            print: print(bytes) ^ adjustment.scale.to_bits() ^ u64::from(adjustment.quarters % 4),
         })))
+    }
+
+    /// The file it was read from.
+    pub fn glb(&self) -> Result<Vec<u8>, ProjectError> {
+        let mut archive = ZipArchive::new(Cursor::new(self.0.archive.as_slice()))?;
+        match entry(&mut archive, MODEL, MOST_MODEL)? {
+            Some(bytes) => Ok(bytes),
+            None => invalid("the model is not in its archive"),
+        }
+    }
+
+    /// Tells one model from another.
+    pub(crate) fn print(&self) -> u64 {
+        self.0.print
     }
 
     pub fn objects(&self) -> &[Object] {
@@ -106,6 +126,16 @@ impl Maquette {
     }
 }
 
+/// Files in one archive.
+pub(crate) fn bundle(files: &[(String, Vec<u8>)]) -> Result<Vec<u8>, ProjectError> {
+    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, bytes) in files {
+        zip.start_file(name.as_str(), options())?;
+        zip.write_all(bytes)?;
+    }
+    Ok(zip.finish()?.into_inner())
+}
+
 /// Writes a `.perspectiva` archive.
 pub(crate) fn pack(json: &str, maquette: Option<&Maquette>) -> Result<Vec<u8>, ProjectError> {
     let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
@@ -118,14 +148,13 @@ pub(crate) fn pack(json: &str, maquette: Option<&Maquette>) -> Result<Vec<u8>, P
     Ok(zip.finish()?.into_inner())
 }
 
-/// The project and the model of a `.perspectiva` archive.
-pub(crate) fn unpack(bytes: &[u8]) -> Result<(String, Option<Maquette>), ProjectError> {
+/// The project and the file of the model of a `.perspectiva` archive.
+pub(crate) fn unpack(bytes: &[u8]) -> Result<(String, Option<Vec<u8>>), ProjectError> {
     let mut archive = ZipArchive::new(Cursor::new(bytes))?;
     let Some(json) = entry(&mut archive, PROJECT, MOST_PROJECT)? else {
         return invalid("this archive is not a PERSPECTIVA project");
     };
     let json =
         String::from_utf8(json).map_err(|_| ProjectError::Invalid("the project is not text".into()))?;
-    let model = entry(&mut archive, MODEL, MOST_MODEL)?;
-    Ok((json, model.map(|m| Maquette::from_glb(&m)).transpose()?))
+    Ok((json, entry(&mut archive, MODEL, MOST_MODEL)?))
 }

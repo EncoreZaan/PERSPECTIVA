@@ -1,5 +1,6 @@
-use crate::{Document, ProjectError};
+use crate::{Document, Link, Maquette, ProjectError, Stamp};
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// Steps kept to undo.
@@ -13,6 +14,7 @@ pub struct Session {
     revision: u64,
     gesture: Option<u64>,
     watcher: Option<Box<dyn Fn() + Send + Sync>>,
+    link: Option<Link>,
 }
 
 /// A session driven from several places: the window and the MCP server, for instance.
@@ -37,6 +39,7 @@ impl Session {
             revision: 0,
             gesture: None,
             watcher: None,
+            link: None,
         }
     }
 
@@ -57,9 +60,71 @@ impl Session {
 
     fn changed(&mut self) {
         self.revision += 1;
+        self.tell();
+    }
+
+    fn tell(&self) {
         if let Some(w) = &self.watcher {
             w();
         }
+    }
+
+    /// The file the model comes from, if it is known.
+    pub fn link(&self) -> Option<&Link> {
+        self.link.as_ref()
+    }
+
+    /// Says which file the model of the document comes from. It is followed from then on: `seen` is
+    /// the state it was read in, none to read it again at once.
+    pub fn link_to(&mut self, path: PathBuf, seen: Option<Stamp>) {
+        let model = self.document.maquette.as_ref();
+        self.link = model.map(|m| Link::new(path, seen, m));
+        self.tell();
+    }
+
+    /// Says that the model now shown is another reading of the linked file.
+    pub fn keep_link(&mut self) {
+        if let (Some(l), Some(m)) = (&mut self.link, &self.document.maquette) {
+            l.prints.insert(m.print());
+        }
+    }
+
+    /// Leaves the file the model came from.
+    pub fn unlink(&mut self) {
+        self.link = None;
+        self.tell();
+    }
+
+    /// Takes the new states of the linked file as they come, or no more.
+    pub fn follow_link(&mut self, follow: bool) {
+        if let Some(l) = &mut self.link {
+            l.follow = follow;
+        }
+        self.tell();
+    }
+
+    /// Takes what was read of the linked file in the state `seen`.
+    pub fn renew(&mut self, seen: Option<Stamp>, read: Result<Maquette, ProjectError>) {
+        let print = read.as_ref().ok().map(Maquette::print);
+        let same = |s: &Self| s.document.maquette.as_ref().map(Maquette::print) == print;
+        let problem = match read {
+            Ok(m) if !same(self) => self
+                .edit(|d| {
+                    d.update_maquette(m);
+                    Ok(())
+                })
+                .err(),
+            Ok(_) => None,
+            Err(e) => Some(e),
+        };
+        if let Some(l) = &mut self.link {
+            l.seen = seen;
+            if problem.is_none() {
+                l.renewed += u32::from(print.is_some_and(|p| l.prints.insert(p)));
+            }
+            l.problem = problem;
+        }
+        self.tell();
     }
 
     /// Takes a document as the one the session starts from, with nothing to undo before it.

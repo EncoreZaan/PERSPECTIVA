@@ -1,4 +1,5 @@
 use crate::{ImportError, MAX_TRIANGLES, category_of};
+use gltf::material::AlphaMode;
 use gltf::mesh::Mode;
 use perspectiva_geometry::{DAffine3, DMat4, LENGTH_TOLERANCE, LengthUnit, Point3, UpAxis, source_to_world};
 use perspectiva_scene::{Category, Mesh, Object};
@@ -14,7 +15,7 @@ struct Reader<'a> {
     triangles: usize,
 }
 
-pub fn read(bytes: &[u8]) -> Result<Vec<Object>, ImportError> {
+pub fn read(bytes: &[u8], adjustment: DAffine3) -> Result<Vec<Object>, ImportError> {
     let file = gltf::Gltf::from_slice(bytes)?;
     let compressed = [
         "KHR_draco_mesh_compression",
@@ -41,8 +42,8 @@ pub fn read(bytes: &[u8]) -> Result<Vec<Object>, ImportError> {
         .default_scene()
         .or_else(|| file.scenes().next())
         .ok_or(ImportError::Empty)?;
-    // glTF is always in metres, Y up.
-    let world = source_to_world(UpAxis::Y, LengthUnit::Metre);
+    // glTF is always in metres, Y up; what was put right by hand comes after.
+    let world = adjustment * source_to_world(UpAxis::Y, LengthUnit::Metre);
     for node in scene.nodes() {
         reader.node(&node, world, None, 0)?;
     }
@@ -82,7 +83,7 @@ impl Reader<'_> {
         let category = category.or_else(|| known(category_of(label))).or(parent);
 
         if let Some(mesh) = node.mesh() {
-            let mesh = self.mesh(&mesh, place)?;
+            let (mesh, opaque) = self.mesh(&mesh, place)?;
             if !mesh.triangles.is_empty() {
                 // BIMCraft names nodes by number: its category says more.
                 let numbered = label.chars().all(|c| c.is_ascii_digit());
@@ -95,8 +96,10 @@ impl Reader<'_> {
                 while !self.names.insert(id.clone()) {
                     id = format!("{id}-{}", self.objects.len());
                 }
-                self.objects
-                    .push(Object::new(id, name, category.unwrap_or_default(), mesh));
+                self.objects.push(Object {
+                    opaque: opaque.map(Into::into),
+                    ..Object::new(id, name, category.unwrap_or_default(), mesh)
+                });
             }
         }
         for child in node.children() {
@@ -105,8 +108,11 @@ impl Reader<'_> {
         Ok(())
     }
 
-    fn mesh(&mut self, mesh: &gltf::Mesh, place: DAffine3) -> Result<Mesh, ImportError> {
+    /// The mesh and, when some of it is glass, the rest of it.
+    fn mesh(&mut self, mesh: &gltf::Mesh, place: DAffine3) -> Result<(Mesh, Option<Mesh>), ImportError> {
         let mut out = Mesh::default();
+        let mut opaque = Vec::new();
+        let mut glass = false;
         // A mirrored object is seen from its front all the same.
         let mirrored = place.matrix3.determinant() < 0.0;
         for p in mesh.primitives() {
@@ -131,6 +137,7 @@ impl Reader<'_> {
             if indices.iter().any(|i| *i >= count) {
                 return Err(ImportError::Damaged("a triangle has no such corner"));
             }
+            let from = out.triangles.len();
             let mut add = |[a, b, c]: [u32; 3]| {
                 let t = if mirrored { [a, c, b] } else { [a, b, c] };
                 out.triangles.push(t.map(|i| i + first));
@@ -149,6 +156,13 @@ impl Reader<'_> {
                     });
                 }),
             }
+            let m = p.material();
+            if m.alpha_mode() == AlphaMode::Blend && m.pbr_metallic_roughness().base_color_factor()[3] < 0.75
+            {
+                glass = true;
+            } else {
+                opaque.extend(out.triangles.iter().skip(from));
+            }
         }
         self.triangles += out.triangles.len();
         if self.triangles > MAX_TRIANGLES {
@@ -158,6 +172,9 @@ impl Reader<'_> {
             return Err(ImportError::Damaged("a point is nowhere"));
         }
         // glTF repeats a vertex for every face it belongs to; edges need them to be one.
-        Ok(out.welded(LENGTH_TOLERANCE * 10.0))
+        let weld = |m: &Mesh| m.welded(LENGTH_TOLERANCE * 10.0);
+        let whole = weld(&out);
+        out.triangles = opaque;
+        Ok((whole, glass.then(|| weld(&out))))
     }
 }

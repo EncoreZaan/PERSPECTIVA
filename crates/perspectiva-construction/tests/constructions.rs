@@ -1,0 +1,502 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+//! Each construction against what it claims, worked out another way.
+use perspectiva_camera::*;
+use perspectiva_construction::*;
+use perspectiva_geometry::{Line2, Point2, Point3, UprightBox, Vector3};
+use perspectiva_projection::Projector;
+use perspectiva_scene::{Category, Mesh, Object, Scene, shapes};
+use std::collections::HashSet;
+
+const VOLUME: UprightBox = UprightBox {
+    origin: Point3::ZERO,
+    yaw: 0.0,
+    size: Vector3::new(5.0, 4.0, 2.5),
+};
+
+fn object(id: &str, category: Category, mesh: Mesh) -> Object {
+    Object::new(id, id, category, mesh)
+}
+
+fn room() -> Scene {
+    let mut objects = vec![
+        object("floor", Category::Floor, shapes::floor(&VOLUME)),
+        object("ceiling", Category::Ceiling, shapes::ceiling(&VOLUME)),
+    ];
+    for k in 0..4 {
+        let mesh = shapes::wall(&shapes::WallFrame::new(&VOLUME, k), &[]);
+        objects.push(object(&format!("wall{k}"), Category::Wall, mesh));
+    }
+    let table = shapes::standing(Point3::new(2.6, 2.2, 0.0), Vector3::new(1.4, 0.8, 0.75), 0.0);
+    objects.push(object("table", Category::Furniture, shapes::block(&table)));
+    Scene {
+        objects,
+        interior: true,
+        ..Scene::empty(VOLUME)
+    }
+}
+
+fn oblique(volume: &UprightBox, side: Side, angle: f64) -> Camera {
+    let preset = ViewPreset::Oblique { quarter: 0, angle };
+    compose(volume, side, preset, 1.6, Lens::with_field_of_view(50.0, 1.414))
+}
+
+fn frontal() -> Camera {
+    let preset = ViewPreset::Frontal {
+        quarter: 1,
+        placement: Placement::Cutaway,
+    };
+    compose(
+        &VOLUME,
+        Side::Interior,
+        preset,
+        1.6,
+        Lens::with_field_of_view(50.0, 1.414),
+    )
+}
+
+fn draw(scene: &Scene, camera: &Camera, options: ConstructionOptions) -> Drawing {
+    let options = ConstructionOptions { grid: 0.5, ..options };
+    build(scene, camera, options).unwrap()
+}
+
+fn point(d: &Drawing, label: &str) -> Point2 {
+    d.mark(label).unwrap_or_else(|| panic!("no {label}")).at
+}
+
+fn through(l: &Line) -> Line2 {
+    Line2::through(l.a, l.b).unwrap()
+}
+
+#[test]
+fn the_folded_eye_sees_both_points_at_a_right_angle() {
+    for angle in [0.4, 0.785, 1.2] {
+        let c = oblique(&VOLUME, Side::Interior, angle);
+        let d = draw(&room(), &c, Default::default());
+        let eye = d.marks.iter().find(|m| m.layer == Layer::Station).unwrap().at;
+        let (u, v) = (point(&d, "PF1") - eye, point(&d, "PF2") - eye);
+        assert!(u.dot(v).abs() < 1e-8 * u.length() * v.length());
+        // The sight itself is seen from there at the angle it makes with the walls.
+        let straight = Point2::Y;
+        let turned = u.angle_to(straight).abs().min(v.angle_to(straight).abs());
+        let expected = angle.min(std::f64::consts::FRAC_PI_2 - angle);
+        assert!((turned - expected).abs() < 1e-9, "{turned} {expected}");
+        // Thales: every point of the arc is as far from the middle of the two points.
+        let (a, b) = (point(&d, "PF1"), point(&d, "PF2"));
+        let (middle, radius) = ((a + b) / 2.0, (b - a).length() / 2.0);
+        let on = |p: Point2| ((p - middle).length() - radius).abs() < 1e-9;
+        assert!(d.layer(Layer::Station).filter(|l| on(l.a) && on(l.b)).count() >= 90);
+    }
+}
+
+#[test]
+fn measuring_points_carry_true_lengths_into_depth() {
+    let c = oblique(&VOLUME, Side::Interior, 0.6);
+    let d = draw(&room(), &c, Default::default());
+    let eye = d.marks.iter().find(|m| m.layer == Layer::Station).unwrap().at;
+    for (m, pf) in [("M1", "PF1"), ("M2", "PF2")] {
+        let (m, pf) = (point(&d, m), point(&d, pf));
+        assert!(((m - pf).length() - (eye - pf).length()).abs() < 1e-8);
+    }
+    // Two metres along the ground line, joined to M, cut the edge at two metres of its corner.
+    let p = Projector::new(&c).unwrap();
+    let corner = p.project(VOLUME.corner(3)).unwrap();
+    let on_edge = p.project(VOLUME.corner(3) - Vector3::X * 2.0).unwrap();
+    let ground = d.layer(Layer::GroundLine).next().unwrap();
+    assert!((corner.y - ground.a.y).abs() < 1e-9);
+    let found = ["M1", "M2"].into_iter().any(|m| {
+        [-1.0, 1.0].into_iter().any(|side| {
+            let mark = corner + Point2::X * side * 2.0 * d.scale;
+            Line2::through(mark, point(&d, m)).unwrap().distance(on_edge) < 1e-8
+        })
+    });
+    assert!(found);
+}
+
+#[test]
+fn sight_lines_cross_the_picture_plane_above_what_they_show() {
+    let c = oblique(&VOLUME, Side::Interior, 0.6);
+    let d = draw(&room(), &c, Default::default());
+    let eye = d
+        .marks
+        .iter()
+        .find(|m| m.layer == Layer::PlanView && m.label == "O")
+        .unwrap()
+        .at;
+    let trace = d.marks.iter().find(|m| m.label == "T").unwrap().at.y;
+    let p = Projector::new(&c).unwrap();
+    let image = p.project(VOLUME.corner(7)).unwrap();
+    // The plan of that corner, found from the similar triangles of the plan alone.
+    let k = d.scale;
+    let q = VOLUME.corner(7) - c.eye;
+    let (s, co) = c.heading.sin_cos();
+    let plan = eye + Point2::new(s * q.x - co * q.y, co * q.x + s * q.y) * k;
+    let ray = Line2::through(eye, plan).unwrap();
+    let x = ray.point.x + ray.direction.x * (trace - ray.point.y) / ray.direction.y;
+    assert!((x - image.x).abs() < 1e-9);
+    assert!(
+        d.layer(Layer::SightLines)
+            .any(|l| (l.a - eye).length() < 1e-9 && through(l).distance(plan) < 1e-9)
+    );
+    assert!(
+        d.layer(Layer::SightLines)
+            .any(|l| (l.a.x - image.x).abs() < 1e-9 && (l.b.x - image.x).abs() < 1e-9)
+    );
+}
+
+#[test]
+fn a_circle_goes_through_the_images_of_its_points() {
+    let circle = Circle {
+        center: Point3::new(1.0, 2.6, 0.0),
+        normal: Vector3::Z,
+        radius: 0.6,
+    };
+    let c = frontal();
+    let d = draw(
+        &room(),
+        &c,
+        ConstructionOptions {
+            circles: &[circle],
+            ..Default::default()
+        },
+    );
+    let p = Projector::new(&c).unwrap();
+    let drawn: Vec<&Line> = d.layer(Layer::Circles).collect();
+    assert!(drawn.len() > 40);
+    // Back from the picture to the floor, along the ray by the eye.
+    for l in drawn {
+        for q in [l.a, l.b] {
+            let b = p.basis();
+            let ray = b.forward * p.focal() + b.right * q.x + b.up * q.y;
+            let hit = p.eye() - ray * (p.eye().z / ray.z);
+            assert!(((hit - circle.center).length() - 0.6).abs() < 1e-6);
+        }
+    }
+    // It touches the middles of its square.
+    let guides = d.layer(Layer::CircleGuides).count();
+    assert!(guides >= 10 + 16, "{guides}");
+}
+
+/// A gable roof over the volume, its ridge along x.
+fn roof(rise: f64) -> Mesh {
+    let mut m = Mesh::default();
+    let (z, r) = (2.5, 2.5 + rise);
+    let p = Point3::new;
+    m.add_quad([p(0., 0., z), p(5., 0., z), p(5., 2., r), p(0., 2., r)]);
+    m.add_quad([p(5., 4., z), p(0., 4., z), p(0., 2., r), p(5., 2., r)]);
+    m
+}
+
+#[test]
+fn slopes_vanish_above_and_below_the_horizon() {
+    let mut scene = Scene::empty(VOLUME);
+    scene
+        .objects
+        .push(object("body", Category::Wall, shapes::block(&VOLUME)));
+    scene.objects.push(object("roof", Category::Roof, roof(1.5)));
+    let c = oblique(&VOLUME, Side::Exterior, 0.6);
+    let d = draw(&scene, &c, Default::default());
+    let p = Projector::new(&c).unwrap();
+    let horizon = p.horizon().unwrap().point.y;
+    // The image of a point a hundred kilometres up the slope is as good as its vanishing point.
+    let slope = Vector3::new(0.0, 2.0, 1.5).normalize();
+    let ahead = if slope.dot(p.basis().forward) > 0.0 {
+        slope
+    } else {
+        -slope
+    };
+    let far = p.project(p.eye() + ahead * 1e5 + Vector3::X * 2.0).unwrap();
+    let marks: Vec<&Mark> = d.marks.iter().filter(|m| m.layer == Layer::Slopes).collect();
+    assert!(
+        marks.iter().any(|m| (m.at - far).length() < 0.05),
+        "{marks:?} {far}"
+    );
+    for m in marks {
+        assert_eq!(m.label.starts_with("PFA"), m.at.y > horizon, "{m:?}");
+    }
+    assert!(d.layer(Layer::Slopes).count() > 4);
+}
+
+#[test]
+fn stairs_have_the_vanishing_point_of_their_flight() {
+    let mut scene = Scene::empty(VOLUME);
+    let mut mesh = Mesh::default();
+    let (going, rise) = (0.28, 0.17);
+    for i in 0..10 {
+        let k = f64::from(i);
+        mesh.append(&shapes::block(&UprightBox {
+            origin: Point3::new(0.5, 0.2 + k * going, k * rise),
+            yaw: 0.0,
+            size: Vector3::new(1.0, going, rise),
+        }));
+    }
+    scene.objects.push(object("stairs", Category::Stairs, mesh));
+    let c = oblique(&VOLUME, Side::Exterior, 0.6);
+    let d = draw(&scene, &c, Default::default());
+    let p = Projector::new(&c).unwrap();
+    let way = Vector3::new(0.0, going, rise).normalize();
+    let ahead = if way.dot(p.basis().forward) > 0.0 {
+        way
+    } else {
+        -way
+    };
+    let far = p.project(p.eye() + ahead * 1e5).unwrap();
+    let marks: Vec<_> = d.marks.iter().filter(|m| m.layer == Layer::Slopes).collect();
+    assert!(
+        marks.iter().any(|m| (m.at - far).length() < 0.01),
+        "{marks:?} {far}"
+    );
+}
+
+#[test]
+fn dimensions_tell_lengths_in_space() {
+    let c = frontal();
+    let own = |a: Point3, b: Point3, text: Option<&str>| {
+        let p = Projector::new(&c).unwrap();
+        Dimension {
+            view: String::new(),
+            a: a.to_array(),
+            b: b.to_array(),
+            offset: natural_offset(a, b, &p).to_array(),
+            text: text.map(String::from),
+        }
+    };
+    let dimensions = [
+        own(Point3::new(0.0, 4.0, 0.0), Point3::new(5.0, 4.0, 0.0), None),
+        own(Point3::new(1.0, 1.0, 0.0), Point3::new(1.3, 1.4, 0.0), None),
+        own(
+            Point3::new(0.0, 4.0, 0.0),
+            Point3::new(0.0, 4.0, 2.5),
+            Some("HSP"),
+        ),
+    ];
+    let d = draw(
+        &room(),
+        &c,
+        ConstructionOptions {
+            dimensions: &dimensions,
+            ..Default::default()
+        },
+    );
+    let texts: Vec<&str> = d
+        .marks
+        .iter()
+        .filter(|m| m.layer == Layer::Dimensions)
+        .map(|m| m.label.as_str())
+        .collect();
+    assert_eq!(texts, ["5,00 m", "0,50 m", "HSP"]);
+}
+
+#[test]
+fn hatching_lies_in_the_dark_and_outlines_between_dark_and_light() {
+    let scene = room();
+    let c = frontal();
+    let p = Projector::new(&c).unwrap();
+    let lamp = Point3::new(1.0, 1.2, 2.2);
+    let d = draw(
+        &scene,
+        &c,
+        ConstructionOptions {
+            lighting: Some(Lighting {
+                light: Light::Lamp(lamp),
+                hatch: 0.35,
+            }),
+            ..Default::default()
+        },
+    );
+    // Back from the picture to the floor, and from there to the lamp: does the table stand between?
+    let table = [Point3::new(1.9, 1.8, 0.0), Point3::new(3.3, 2.6, 0.75)];
+    let on_floor = |q: Point2| {
+        let b = p.basis();
+        let ray = b.forward * p.focal() + b.right * q.x + b.up * q.y;
+        p.eye() - ray * (p.eye().z / ray.z)
+    };
+    let dark = |q: Point3, grown: f64| {
+        let (lo, hi) = (table[0] - grown, table[1] + grown);
+        let d = lamp - q;
+        // Slabs of the box, against the segment to the lamp.
+        let (mut t0, mut t1) = (0.0f64, 1.0f64);
+        for i in 0..3 {
+            let (u, v) = ((lo[i] - q[i]) / d[i], (hi[i] - q[i]) / d[i]);
+            (t0, t1) = (t0.max(u.min(v)), t1.min(u.max(v)));
+        }
+        t0 < t1
+    };
+    let floor = scene.objects.iter().position(|o| o.id == "floor").unwrap();
+    let on = |layer| d.layer(layer).filter(move |l| l.object == Some(floor));
+    let mut seen = 0;
+    for l in on(Layer::CastShadow) {
+        for t in [0.02, 0.5, 0.98] {
+            seen += 1;
+            assert!(
+                dark(on_floor(l.a.lerp(l.b, t)), 1e-5),
+                "{:?}",
+                on_floor(l.a.lerp(l.b, t))
+            );
+        }
+    }
+    assert!(seen > 30, "{seen}");
+    let mut edges = 0;
+    for l in on(Layer::ShadowOutlines) {
+        let q = on_floor(l.a.lerp(l.b, 0.5));
+        edges += 1;
+        assert!(dark(q, 2e-3) && !dark(q, -2e-3), "{q}");
+    }
+    assert!(edges >= 2, "{edges}");
+}
+
+#[test]
+fn rubbing_out_takes_what_is_near_the_stroke_and_nothing_else() {
+    let c = oblique(&VOLUME, Side::Interior, 0.6);
+    let whole = draw(&room(), &c, Default::default());
+    let stroke = vec![[-9.0, -4.0], [2.0, 3.0], [6.0, -5.0]];
+    let distance = |q: Point2| {
+        let points: Vec<Point2> = stroke.iter().map(|p| Point2::from_array(*p)).collect();
+        points
+            .windows(2)
+            .map(|w| {
+                let d = w[1] - w[0];
+                let t = ((q - w[0]).dot(d) / d.length_squared()).clamp(0.0, 1.0);
+                (q - w[0] - d * t).length()
+            })
+            .fold(f64::INFINITY, f64::min)
+    };
+    for construction_only in [false, true] {
+        let mut d = whole.clone();
+        d.retouch(&[Retouch {
+            view: String::new(),
+            points: stroke.clone(),
+            kind: RetouchKind::Eraser {
+                radius: 0.8,
+                construction_only,
+            },
+        }]);
+        let kept = |l: &Line| construction_only && !l.layer.group().is_construction();
+        for l in d.lines.iter().filter(|l| !kept(l)) {
+            for t in [0.001, 0.25, 0.5, 0.75, 0.999] {
+                assert!(distance(l.a.lerp(l.b, t)) > 0.8 - 1e-6);
+            }
+        }
+        // What is left and what is gone make up the whole.
+        let mut gone = 0.0;
+        for l in whole.lines.iter().filter(|l| !kept(l)) {
+            let n = 400;
+            let inside = (0..n)
+                .filter(|i| distance(l.a.lerp(l.b, (f64::from(*i) + 0.5) / f64::from(n))) < 0.8)
+                .count();
+            gone += (l.b - l.a).length() * inside as f64 / f64::from(n);
+        }
+        let length = |d: &Drawing| -> f64 { d.lines.iter().map(|l| (l.b - l.a).length()).sum() };
+        let lost = length(&whole) - length(&d);
+        assert!(gone > 10.0 && (lost - gone).abs() < 0.01 * gone, "{lost} {gone}");
+    }
+}
+
+#[test]
+fn every_layer_has_one_name_one_group_and_a_style() {
+    let mut names = HashSet::new();
+    for l in Layer::ALL {
+        assert!(names.insert(l.key()));
+        assert_eq!(serde_json::to_string(&l).unwrap(), format!("\"{}\"", l.key()));
+        assert_eq!(
+            Group::ALL.iter().filter(|g| g.layers().any(|m| m == l)).count(),
+            1
+        );
+        for palette in [Palette::Colour, Palette::Graphite] {
+            let s = l.default_style(palette);
+            assert!(s.width > 0.0 && (0.1..=1.0).contains(&s.opacity), "{l:?}");
+        }
+    }
+    // Every construction of a corner of a room at 45° is there.
+    let c = oblique(&VOLUME, Side::Interior, 0.785);
+    let d = draw(&room(), &c, Default::default());
+    for g in [Group::References, Group::Vanishing, Group::Measures, Group::Plan] {
+        for l in g.layers().filter(|l| *l != Layer::Slopes) {
+            let there = d.layer(l).count() + d.marks.iter().filter(|m| m.layer == l).count();
+            assert!(there > 0, "{l:?}");
+        }
+    }
+}
+
+#[test]
+fn what_the_pointer_meets_is_what_is_nearest() {
+    let c = oblique(&VOLUME, Side::Interior, 0.6);
+    let notes = [Note {
+        view: String::new(),
+        at: [3.0, 3.0],
+        text: "Mur".into(),
+        height: 3.0,
+        leader: Some([-3.0, 1.0]),
+    }];
+    let options = ConstructionOptions {
+        notes: &notes,
+        ..Default::default()
+    };
+    let d = draw(&room(), &c, options);
+    let all = |_: Layer| true;
+    let distance = |p: Point2, l: &Line| {
+        // By sampling, where the code under test projects on the line.
+        (0..=2000)
+            .map(|i| l.a.lerp(l.b, f64::from(i) / 2000.0).distance(p))
+            .fold(f64::INFINITY, f64::min)
+    };
+    let mut met = 0;
+    for i in 0..40 {
+        let p = Point2::new(f64::from(i % 8) * 4.1 - 14.0, f64::from(i / 8) * 4.3 - 9.0);
+        let only = |l: Layer| l == Layer::PrimaryContours;
+        let least = d
+            .layer(Layer::PrimaryContours)
+            .map(|l| distance(p, l))
+            .fold(f64::INFINITY, f64::min);
+        let touched = d.touched(p, 1.0, only);
+        if (least - 1.0).abs() > 0.02 {
+            assert_eq!(touched.is_some(), least < 1.0, "{p} {least}");
+        }
+        met += usize::from(touched.is_some());
+    }
+    assert!(met > 3, "{met}");
+    // What is written goes before the rest, and is told by its rank.
+    let on_leader = Point2::new(0.0, 2.0);
+    let t = d.touched(on_leader, 0.5, all).unwrap();
+    assert_eq!((t.layer, t.object), (Layer::Notes, Some(0)));
+    assert_ne!(
+        d.touched(on_leader, 0.5, |l| l != Layer::Notes).map(|t| t.layer),
+        Some(Layer::Notes)
+    );
+}
+
+#[test]
+fn lines_are_aimed_at_vanishing_points() {
+    let c = oblique(&VOLUME, Side::Interior, 0.6);
+    let d = draw(&room(), &c, Default::default());
+    let v = d.mark("PF2").unwrap().at;
+    let from = Point2::new(-6.0, -5.0);
+    let nearly = Point2::from_angle(0.03).rotate(v - from).normalize() * 9.0 + from;
+    let (to, name) = d.aimed(from, nearly, 0.07);
+    assert_eq!(name.as_deref(), Some("PF2"));
+    let on = Line2::through(from, v).unwrap();
+    assert!((to - on.point).perp_dot(on.direction).abs() < 1e-9 * v.length());
+    assert!((to.distance(from) - 9.0).abs() < 0.01);
+    // Level and upright lines need no point; elsewhere the hand is left free.
+    assert_eq!(d.aimed(from, from + Point2::new(0.1, 6.0), 0.05).0.x, from.x);
+    let free = from + Point2::new(3.0, -3.0);
+    assert_eq!(d.aimed(from, free, 0.02), (free, None));
+}
+
+#[test]
+fn a_simplified_stroke_stays_on_its_points() {
+    let wave: Vec<Point2> = (0..400)
+        .map(|i| f64::from(i) * 0.05)
+        .map(|x| Point2::new(x, (x * 1.3).sin() * 2.0))
+        .collect();
+    let few = simplified(&wave, 0.02);
+    assert!(few.len() < 80 && few.len() > 10, "{}", few.len());
+    assert_eq!((few[0], few[few.len() - 1]), (wave[0], wave[399]));
+    for p in &wave {
+        let near = few
+            .windows(2)
+            .any(|w| (0..=100).any(|i| w[0].lerp(w[1], f64::from(i) / 100.0).distance(*p) < 0.025));
+        assert!(near, "{p}");
+    }
+    assert!(simplified(&[], 1.0).is_empty());
+    assert_eq!(simplified(&wave[..1], 1.0).len(), 1);
+}

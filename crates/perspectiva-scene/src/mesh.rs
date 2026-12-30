@@ -77,18 +77,34 @@ impl Mesh {
     /// Merges vertices less than about `tolerance` apart, which formats that repeat the vertices
     /// of every face need before their edges can be found.
     pub fn welded(&self, tolerance: f64) -> Self {
-        let mut index = HashMap::new();
+        /// How near the side of its cell a point is looked for in the next one too: computed twice,
+        /// the same corner may fall on either side.
+        const EDGE: f64 = 0.01;
+        let mut index: HashMap<_, u32> = HashMap::new();
         let mut out = Self::default();
         let map: Vec<u32> = self
             .positions
             .iter()
             .map(|p| {
-                *index
-                    .entry((*p / tolerance).round().as_i64vec3())
-                    .or_insert_with(|| {
-                        out.positions.push(*p);
-                        out.positions.len() as u32 - 1
-                    })
+                let q = *p / tolerance;
+                let cell = q.round();
+                let off = q - cell;
+                let next = Point3::select(
+                    off.abs().cmpgt(Point3::splat(0.5 - EDGE)),
+                    off.signum(),
+                    Point3::ZERO,
+                );
+                let known = (0..8).find_map(|i| {
+                    let pick = |bit: usize, v: f64| if i >> bit & 1 == 1 { v } else { 0.0 };
+                    let step = Point3::new(pick(0, next.x), pick(1, next.y), pick(2, next.z));
+                    index.get(&(cell + step).as_i64vec3()).copied()
+                });
+                known.unwrap_or_else(|| {
+                    out.positions.push(*p);
+                    let i = out.positions.len() as u32 - 1;
+                    index.insert(cell.as_i64vec3(), i);
+                    i
+                })
             })
             .collect();
         out.triangles = self
@@ -104,6 +120,72 @@ impl Mesh {
             .filter(|[a, b, c]| a != b && b != c && c != a)
             .collect();
         out
+    }
+
+    /// Winds every triangle like its neighbours, and those of a closed body so that their front is
+    /// outside. Programs where faces are drawn one by one leave them turned either way.
+    pub fn outward(&mut self) {
+        let mut sides: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
+        for (i, t) in self.triangles.iter().enumerate() {
+            for k in 0..3 {
+                let (a, b) = (t[k], t[(k + 1) % 3]);
+                sides.entry((a.min(b), a.max(b))).or_default().push(i);
+            }
+        }
+        let volume = |t: [u32; 3], from: Point3| {
+            let [a, b, c] = self.corners(t)?;
+            Some((a - from).dot((b - from).cross(c - from)))
+        };
+        let mut turned: Vec<Option<bool>> = vec![None; self.triangles.len()];
+        for start in 0..self.triangles.len() {
+            if turned[start].is_some() {
+                continue;
+            }
+            turned[start] = Some(false);
+            let (mut body, mut next) = (vec![start], 0);
+            let mut closed = true;
+            while let Some(&i) = body.get(next) {
+                next += 1;
+                let (t, own) = (self.triangles[i], turned[i] == Some(true));
+                for k in 0..3 {
+                    let (a, b) = (t[k], t[(k + 1) % 3]);
+                    let around = sides.get(&(a.min(b), a.max(b))).map_or(&[][..], Vec::as_slice);
+                    // Where more than two meet, nothing says which goes with which.
+                    let [u, v] = around else {
+                        closed = false;
+                        continue;
+                    };
+                    let j = if *u == i { *v } else { *u };
+                    let n = self.triangles[j];
+                    let alike = (0..3).any(|k| (n[k], n[(k + 1) % 3]) == (a, b));
+                    if turned[j].is_none() {
+                        turned[j] = Some(alike != own);
+                        body.push(j);
+                    }
+                }
+            }
+            let from = self.corners(self.triangles[start]).map_or(Point3::ZERO, |c| c[0]);
+            let sum = |of: &dyn Fn(usize, bool) -> f64| -> f64 {
+                body.iter().map(|&i| of(i, turned[i] == Some(true))).sum()
+            };
+            let inside_out = if closed {
+                sum(&|i, back| volume(self.triangles[i], from).unwrap_or(0.0) * if back { -1.0 } else { 1.0 })
+                    < 0.0
+            } else {
+                // A sheet has no outside: the side most of it was drawn on is kept.
+                sum(&|_, back| if back { -1.0 } else { 1.0 }) < 0.0
+            };
+            if inside_out {
+                for &i in &body {
+                    turned[i] = turned[i].map(|t| !t);
+                }
+            }
+        }
+        for (t, back) in self.triangles.iter_mut().zip(turned) {
+            if back == Some(true) {
+                t.swap(1, 2);
+            }
+        }
     }
 
     /// The edges that can show: those between coplanar triangles are left out. Order is that of

@@ -98,6 +98,24 @@ pub fn category_of(name: &str) -> Category {
         .map_or(Category::Unclassified, |(_, c)| *c)
 }
 
+/// A word [`category_of`] reads back as this category.
+pub fn word_for(category: Category) -> Option<&'static str> {
+    WORDS.iter().find(|(_, c)| *c == category).map(|(w, _)| *w)
+}
+
+/// Whether a material or an object of this name is seen through.
+pub fn is_glass(name: &str) -> bool {
+    let name = name.to_lowercase();
+    ["glass", "glazing", "verre", "vitre", "vitrage"]
+        .iter()
+        .any(|word| {
+            name.match_indices(word).any(|(i, _)| {
+                let before = name.get(..i).and_then(|b| b.chars().next_back());
+                before.is_none_or(|c| !c.is_alphanumeric())
+            })
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,5 +136,14 @@ mod tests {
         ] {
             assert_eq!(category_of(name), category, "{name}");
         }
+        for c in Category::ALL {
+            assert_eq!(word_for(c).map_or(Category::Unclassified, category_of), c);
+        }
+    }
+
+    #[test]
+    fn glass_is_told_by_its_name() {
+        assert!(is_glass("Clear_Glass") && is_glass("Vitrage double") && is_glass("Verre 4 mm"));
+        assert!(!is_glass("Fiberglass") && !is_glass("Mur vert"));
     }
 }

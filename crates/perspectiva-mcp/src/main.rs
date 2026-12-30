@@ -2,7 +2,7 @@
 
 use perspectiva_mcp::clients::{CLIENTS, Link};
 use perspectiva_mcp::{serve_http, serve_stdio};
-use perspectiva_project::{Document, Template, share};
+use perspectiva_project::{Document, Template, follow, share};
 use std::error::Error;
 
 const HELP: &str = "PERSPECTIVA MCP server
@@ -51,7 +51,11 @@ fn config(args: &[String]) -> Result<(), Box<dyn Error>> {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let session = || share(Document::new(Template::SimpleRoom));
+    let session = || {
+        let session = share(Document::new(Template::SimpleRoom));
+        follow(&session);
+        session
+    };
     match args.first().map(String::as_str) {
         None => serve_stdio(session()).await,
         Some("--http") => {

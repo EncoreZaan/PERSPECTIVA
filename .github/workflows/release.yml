@@ -1,0 +1,72 @@
+name: Version
+
+# `git tag v0.2.0 && git push origin v0.2.0` makes the installer and publishes it.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    name: Programme d'installation Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      ABOUT: "0.9.3"
+      ABOUT_SHA256: 9e2942533ef1c592c4a70bdb384cae1550a3f5fc9ae40379b6662e3d2f16fe02
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Le numéro est celui du programme
+        if: github.ref_type == 'tag'
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+      - run: rustup toolchain install
+      # The C library goes inside: a new computer has not got it. No folder of this machine is written.
+      - name: Réglages de compilation
+        run: echo "RUSTFLAGS=-C target-feature=+crt-static --remap-path-prefix=$(cygpath -w ~/.cargo)=cargo --remap-path-prefix=$(cygpath -w ~/.rustup)=rustup --remap-path-prefix=$(cygpath -w "$PWD")=perspectiva" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --release --locked -p perspectiva-desktop -p perspectiva-mcp -p perspectiva-setup
+      - name: Licences des composants
+        run: |
+          name="cargo-about-$ABOUT-x86_64-pc-windows-msvc"
+          curl -sSfL -o about.tar.gz "https://github.com/EmbarkStudios/cargo-about/releases/download/$ABOUT/$name.tar.gz"
+          echo "$ABOUT_SHA256  about.tar.gz" | sha256sum -c -
+          tar -xzf about.tar.gz
+          "./$name/cargo-about.exe" generate --locked --offline --workspace -m Cargo.toml -c apps/perspectiva-setup/about.toml -o licences.txt apps/perspectiva-setup/about.hbs
+          grep -q "^- egui " licences.txt
+      - name: Assembler
+        run: |
+          mkdir sortie
+          files="target/release/perspectiva-desktop.exe target/release/perspectiva-mcp.exe licences.txt"
+          target/release/perspectiva-setup.exe --pack sortie/PERSPECTIVA-installation.exe $files
+          7z a -bso0 sortie/PERSPECTIVA-sans-installation.zip $(printf './%s ' $files)
+          (cd sortie && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+      - name: Installer, essayer, retirer
+        env:
+          MSYS_NO_PATHCONV: "1"
+        run: |
+          there="$(cygpath -u "$LOCALAPPDATA")/Programs/PERSPECTIVA"
+          sortie/PERSPECTIVA-installation.exe /S
+          cmp "$there/perspectiva-desktop.exe" target/release/perspectiva-desktop.exe
+          "$there/perspectiva-mcp.exe" config claude-code
+          "$there/desinstaller.exe" /uninstall /S
+          test ! -e "$there"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perspectiva-windows
+          path: sortie
+      - name: Publier
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" sortie/* --verify-tag --latest --title "PERSPECTIVA ${GITHUB_REF_NAME#v}" --notes-file "docs/versions/${GITHUB_REF_NAME#v}.md"

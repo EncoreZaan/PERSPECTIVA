@@ -25,7 +25,7 @@ impl Document {
         let drawing = self.drawing()?;
         let projector = Projector::new(&self.camera())?;
         let sheet = Sheet::lay_out(&drawing, &self.sheet_options(150.0))?;
-        let volume = self.model.volume_box();
+        let volume = self.subject(&self.world()).0;
         let k = sheet.scale;
         let on_paper = |p: Point2| (p - drawing.window.min) * k;
         let place = |p: Point2| {
@@ -115,7 +115,7 @@ impl Document {
             );
         }
         if !points.is_empty() {
-            let names: Vec<&str> = points.iter().map(|m| m.label).collect();
+            let names: Vec<&str> = points.iter().map(|m| m.label.as_str()).collect();
             step(
                 "Fuyantes",
                 format!(
@@ -137,6 +137,40 @@ impl Document {
                     "Placer {}. Toute diagonale à 45° du sol y conduit : elle coupe les fuyantes aux profondeurs égales aux largeurs reportées. En déduire le quadrillage de {:.2} m.",
                     distance.join(" ; "),
                     self.grid
+                ),
+            );
+        }
+        let named = |layer: Layer| -> Vec<String> {
+            let marks = drawing.marks.iter().filter(|m| m.layer == layer && m.cross());
+            marks.map(|m| format!("{} : {}", m.label, place(m.at))).collect()
+        };
+        let measuring = named(Layer::Measuring);
+        if !measuring.is_empty() {
+            step(
+                "Points de mesure",
+                format!(
+                    "Placer {}. Une longueur reportée sur LT depuis l'arête en vraie grandeur, puis jointe à son point de mesure, coupe la fuyante à sa profondeur exacte.",
+                    measuring.join(" ; ")
+                ),
+            );
+        }
+        let slopes = named(Layer::Slopes);
+        if !slopes.is_empty() {
+            step(
+                "Plans inclinés",
+                format!(
+                    "Placer {}. Les lignes de pente y conduisent : PFA pour celles qui montent en s'éloignant, PFT pour celles qui descendent. Chacun est à l'aplomb du point de fuite de la même direction prise à l'horizontale.",
+                    slopes.join(" ; ")
+                ),
+            );
+        }
+        let light = named(Layer::LightRays);
+        if !light.is_empty() {
+            step(
+                "Ombres",
+                format!(
+                    "Placer {}. L'ombre d'un point est à la rencontre du rayon qui passe par S et de la trace au sol qui passe par S'.",
+                    light.join(" ; ")
                 ),
             );
         }

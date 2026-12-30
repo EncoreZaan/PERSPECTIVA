@@ -1,12 +1,16 @@
-use crate::maquette::{pack, unpack};
-use crate::{Maquette, Model, ProjectError, Template, invalid, within};
+use crate::maquette::{bundle, pack, unpack};
+use crate::{LightSetup, Maquette, Model, ProjectError, Template, invalid, within};
 use perspectiva_camera::{
     Camera, DEFAULT_EYE_HEIGHT, DEFAULT_FIELD_OF_VIEW, EYE_HEIGHT_RANGE, Lens, MIN_NEAR, Placement, Side,
     ViewPreset, compose, frame,
 };
-use perspectiva_construction::{ConstructionOptions, Drawing, Layer, Level, Styles, build};
-use perspectiva_export::{Fit, Format, Paper, SheetOptions, export};
+use perspectiva_construction::{
+    Circle, ConstructionOptions, Dimension, Drawing, Layer, Level, LineStyle, Note, Palette, Retouch,
+    RetouchKind, Styles, Touched, build, natural_offset,
+};
+use perspectiva_export::{Fit, Format, Paper, SheetOptions, export, export_pages};
 use perspectiva_geometry::{Point2, Point3, UprightBox, Vector3, trig};
+use perspectiva_import::Adjustment;
 use perspectiva_projection::{PerspectiveKind, Projector, VanishingPoint};
 use perspectiva_scene::{Category, Room, Scene};
 use schemars::JsonSchema;
@@ -14,10 +18,30 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Version of the project format.
-pub const SCHEMA: u32 = 2;
+pub const SCHEMA: u32 = 3;
 
 /// Most views a project keeps.
 const MAX_VIEWS: usize = 500;
+/// Most dimensions, notes, circles or strokes a project keeps, and points in all its strokes.
+const MAX_ANNOTATIONS: usize = 20_000;
+const MAX_POINTS: usize = 2_000_000;
+
+fn full() -> f32 {
+    1.0
+}
+
+/// A circle drawn on the model: a round table, an arch, a rug.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PlacedCircle {
+    /// The view it is drawn in; empty for all.
+    #[serde(default)]
+    pub view: String,
+    /// Metres in space.
+    pub center: [f64; 3],
+    /// Any vector square to its plane: `[0, 0, 1]` for a circle lying flat.
+    pub normal: [f64; 3],
+    pub radius: f64,
+}
 
 /// The observer, in the units people use: metres, degrees and picture millimetres.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -96,6 +120,15 @@ impl Observer {
         let (s, c) = trig::sin_cos(self.heading.to_radians());
         self.eye() + Point2::new(c, s) * reach
     }
+}
+
+/// Something added by hand, by its place in the list of its kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Annotation {
+    Circle(usize),
+    Dimension(usize),
+    Note(usize),
+    Retouch(usize),
 }
 
 /// How a view is turned to the walls.
@@ -188,6 +221,9 @@ pub struct Document {
     /// Whether the project has such a model, for a file read without it to be refused.
     #[serde(default)]
     pub imported: bool,
+    /// What puts right the unit or the upright axis of that model.
+    #[serde(default)]
+    pub adjustment: Adjustment,
     /// The view being drawn.
     pub observer: Observer,
     /// Every view, the one being drawn included.
@@ -207,6 +243,24 @@ pub struct Document {
     pub layers: BTreeMap<Layer, bool>,
     #[serde(default)]
     pub styles: Styles,
+    /// Colours of the lines whose style was not changed.
+    #[serde(default)]
+    pub palette: Palette,
+    /// Strength of all construction lines together, over the opacity of each layer: from 0 to 1.
+    #[serde(default = "full")]
+    pub strength: f32,
+    /// The light shadows are drawn for; none without it.
+    #[serde(default)]
+    pub light: Option<LightSetup>,
+    #[serde(default)]
+    pub circles: Vec<PlacedCircle>,
+    #[serde(default)]
+    pub dimensions: Vec<Dimension>,
+    #[serde(default)]
+    pub notes: Vec<Note>,
+    /// Strokes and rubbings-out made by hand, in order.
+    #[serde(default)]
+    pub retouches: Vec<Retouch>,
     pub sheet: SheetSetup,
 }
 
@@ -216,7 +270,7 @@ pub struct VanishingReport {
     /// Direction of the volume it belongs to: `width` (x), `depth` (y) or `height` (z).
     pub direction: &'static str,
     /// PF1, PF2 or PF3; none when the images of these lines are parallel.
-    pub label: Option<&'static str>,
+    pub label: Option<String>,
     /// Picture millimetres from the principal point, on a picture 36 mm wide; y up.
     pub position: Option<[f64; 2]>,
     pub in_frame: bool,
@@ -241,6 +295,20 @@ pub struct Report {
     pub lines: BTreeMap<Layer, usize>,
 }
 
+/// `name` without what files cannot be named with.
+pub fn file_name(name: &str) -> String {
+    let plain = |c: char| {
+        if r#"\/:*?"<>|"#.contains(c) || c.is_control() {
+            '-'
+        } else {
+            c
+        }
+    };
+    let name: String = name.chars().map(plain).collect();
+    // Windows drops the points names end with.
+    name.trim().trim_end_matches('.').to_owned()
+}
+
 impl Document {
     pub fn new(template: Template) -> Self {
         let name = match template {
@@ -254,6 +322,7 @@ impl Document {
             model: Model::template(template),
             maquette: None,
             imported: false,
+            adjustment: Adjustment::default(),
             views: Vec::new(),
             view: String::new(),
             observer: Observer {
@@ -277,6 +346,13 @@ impl Document {
             level: Level::default(),
             layers: BTreeMap::new(),
             styles: Styles::default(),
+            palette: Palette::default(),
+            strength: full(),
+            light: None,
+            circles: Vec::new(),
+            dimensions: Vec::new(),
+            notes: Vec::new(),
+            retouches: Vec::new(),
             sheet: SheetSetup {
                 paper: Paper::default(),
                 margin: 10.0,
@@ -330,6 +406,29 @@ impl Document {
         self.imported = true;
     }
 
+    /// Puts right the unit or the upright axis of the imported model, and shows it anew: views made
+    /// for another size look at nothing.
+    pub fn adjust_maquette(&mut self, adjustment: Adjustment) -> Result<(), ProjectError> {
+        let Some(m) = &self.maquette else {
+            return invalid("there is no imported model to put right");
+        };
+        let maquette = Maquette::adjusted(&m.glb()?, adjustment)?;
+        self.take_adjusted(maquette, adjustment);
+        Ok(())
+    }
+
+    /// The same with the model already read again, which may be done elsewhere: it takes a while.
+    pub fn take_adjusted(&mut self, maquette: Maquette, adjustment: Adjustment) {
+        let new = Self::from_maquette(&self.name, maquette);
+        self.maquette = new.maquette;
+        (self.imported, self.adjustment) = (true, adjustment);
+        (self.observer, self.views, self.view) = (new.observer, new.views, new.view);
+        self.circles.clear();
+        self.dimensions.clear();
+        self.notes.clear();
+        self.retouches.clear();
+    }
+
     /// Writes the observer into the view it belongs to; the first time, makes that view.
     pub fn keep_view(&mut self) {
         match self.views.iter_mut().find(|v| v.id == self.view) {
@@ -361,6 +460,106 @@ impl Document {
         id
     }
 
+    /// Adds a view like the one drawn, with what was written and drawn on it, and draws it.
+    pub fn duplicate_view(&mut self, name: Option<String>) -> String {
+        fn again<T: Clone>(all: &mut Vec<T>, from: &str, to: &str, view: impl Fn(&mut T) -> &mut String) {
+            let mut copies = all.clone();
+            copies.retain_mut(|c| view(c) == from);
+            for c in &mut copies {
+                to.clone_into(view(c));
+            }
+            all.extend(copies);
+        }
+        let from = self.view.clone();
+        let id = self.add_view(name);
+        again(&mut self.circles, &from, &id, |c| &mut c.view);
+        again(&mut self.dimensions, &from, &id, |c| &mut c.view);
+        again(&mut self.notes, &from, &id, |c| &mut c.view);
+        again(&mut self.retouches, &from, &id, |c| &mut c.view);
+        id
+    }
+
+    /// Measures from one point of space to another on the view drawn. The line of the dimension is
+    /// put where it is clear of what it measures, unless `offset` says where.
+    pub fn add_dimension(
+        &mut self,
+        a: [f64; 3],
+        b: [f64; 3],
+        offset: Option<[f64; 3]>,
+        text: Option<String>,
+    ) -> Result<(), ProjectError> {
+        let offset = match offset {
+            Some(o) => o,
+            None => {
+                let p = Projector::new(&self.camera())?;
+                natural_offset(Point3::from_array(a), Point3::from_array(b), &p).to_array()
+            }
+        };
+        self.dimensions.push(Dimension {
+            view: self.view.clone(),
+            a,
+            b,
+            offset,
+            text,
+        });
+        Ok(())
+    }
+
+    /// Whether something made on `view` is part of the view drawn.
+    pub fn is_on(&self, view: &str) -> bool {
+        view.is_empty() || view == self.view
+    }
+
+    /// What was added by hand that `touched` is part of.
+    pub fn annotation(&self, touched: Touched) -> Option<Annotation> {
+        let rank = touched.object?;
+        fn nth<'a>(d: &Document, views: impl Iterator<Item = &'a String>, rank: usize) -> Option<usize> {
+            let here = views.enumerate().filter(|(_, v)| d.is_on(v));
+            here.map(|(i, _)| i).nth(rank)
+        }
+        match touched.layer {
+            Layer::Circles => nth(self, self.circles.iter().map(|c| &c.view), rank).map(Annotation::Circle),
+            Layer::Dimensions => {
+                nth(self, self.dimensions.iter().map(|c| &c.view), rank).map(Annotation::Dimension)
+            }
+            Layer::Notes => nth(self, self.notes.iter().map(|c| &c.view), rank).map(Annotation::Note),
+            Layer::Retouch => {
+                nth(self, self.retouches.iter().map(|c| &c.view), rank).map(Annotation::Retouch)
+            }
+            _ => None,
+        }
+    }
+
+    /// Takes away one thing added by hand. Whether it was there.
+    pub fn remove_annotation(&mut self, which: Annotation) -> bool {
+        fn take<T>(all: &mut Vec<T>, i: usize) -> bool {
+            let there = i < all.len();
+            if there {
+                all.remove(i);
+            }
+            there
+        }
+        match which {
+            Annotation::Circle(i) => take(&mut self.circles, i),
+            Annotation::Dimension(i) => take(&mut self.dimensions, i),
+            Annotation::Note(i) => take(&mut self.notes, i),
+            Annotation::Retouch(i) => take(&mut self.retouches, i),
+        }
+    }
+
+    /// Takes away what was drawn and written by hand on the view drawn. How many things went.
+    pub fn clear_annotations(&mut self) -> usize {
+        let count = |d: &Self| d.circles.len() + d.dimensions.len() + d.notes.len() + d.retouches.len();
+        let before = count(self);
+        let view = self.view.clone();
+        let keep = |v: &str| !v.is_empty() && v != view;
+        self.circles.retain(|c| keep(&c.view));
+        self.dimensions.retain(|c| keep(&c.view));
+        self.notes.retain(|c| keep(&c.view));
+        self.retouches.retain(|c| keep(&c.view));
+        before - count(self)
+    }
+
     /// Draws another of the views.
     pub fn open_view(&mut self, id: &str) -> Result<(), ProjectError> {
         self.keep_view();
@@ -381,6 +580,10 @@ impl Document {
             return invalid("a project keeps at least one view");
         }
         self.views.remove(i);
+        self.circles.retain(|c| c.view != id);
+        self.dimensions.retain(|c| c.view != id);
+        self.notes.retain(|c| c.view != id);
+        self.retouches.retain(|c| c.view != id);
         if self.view == id
             && let Some(v) = self.views.get(i.min(self.views.len() - 1))
         {
@@ -573,10 +776,74 @@ impl Document {
         }
         Self::check_observer(&self.observer)?;
         within("the grid spacing", self.grid, 0.01, 100.0)?;
-        for s in self.styles.0.values() {
-            within("a line width", f64::from(s.width), 0.0, 10.0)?;
-            for v in s.dash.into_iter().flatten() {
-                within("a dash", f64::from(v), 0.05, 100.0)?;
+        self.styles.0.values().try_for_each(Self::check_style)?;
+        within(
+            "the strength of the construction",
+            f64::from(self.strength),
+            0.0,
+            1.0,
+        )?;
+        if let Some(l) = &self.light {
+            l.check()?;
+        }
+        self.check_annotations()
+    }
+
+    fn check_style(s: &LineStyle) -> Result<(), ProjectError> {
+        within("a line width", f64::from(s.width), 0.0, 10.0)?;
+        within("an opacity", f64::from(s.opacity), 0.0, 1.0)?;
+        s.dash
+            .into_iter()
+            .flatten()
+            .try_for_each(|v| within("a dash", f64::from(v), 0.05, 100.0))
+    }
+
+    fn check_annotations(&self) -> Result<(), ProjectError> {
+        const FAR: f64 = 60_000.0;
+        let space = |p: &[f64; 3]| {
+            p.iter()
+                .try_for_each(|v| within("a point in space", *v, -FAR, FAR))
+        };
+        let picture = |p: &[f64; 2]| {
+            p.iter()
+                .try_for_each(|v| within("a point of the picture", *v, -1e5, 1e5))
+        };
+        let points: usize = self.retouches.iter().map(|r| r.points.len()).sum();
+        let counts = [
+            self.circles.len(),
+            self.dimensions.len(),
+            self.notes.len(),
+            self.retouches.len(),
+        ];
+        if counts.into_iter().any(|c| c > MAX_ANNOTATIONS) || points > MAX_POINTS {
+            return invalid("there is too much written and drawn by hand in this project");
+        }
+        for c in &self.circles {
+            space(&c.center)?;
+            space(&c.normal)?;
+            within("the radius of a circle", c.radius, 0.001, 1000.0)?;
+            if Vector3::from_array(c.normal).try_normalize().is_none() {
+                return invalid("the normal of a circle has no direction");
+            }
+        }
+        for d in &self.dimensions {
+            for p in [&d.a, &d.b, &d.offset] {
+                space(p)?;
+            }
+            if Point3::from_array(d.a).distance(Point3::from_array(d.b)) < 1e-4 {
+                return invalid("a dimension needs two different points");
+            }
+        }
+        for n in &self.notes {
+            picture(&n.at)?;
+            n.leader.iter().try_for_each(picture)?;
+            within("the height of a text", n.height, 0.5, 100.0)?;
+        }
+        for r in &self.retouches {
+            r.points.iter().try_for_each(picture)?;
+            match &r.kind {
+                RetouchKind::Stroke(s) => Self::check_style(s)?,
+                RetouchKind::Eraser { radius, .. } => within("the size of the eraser", *radius, 0.01, 100.0)?,
             }
         }
         Ok(())
@@ -813,16 +1080,77 @@ impl Document {
     }
 
     pub fn drawing(&self) -> Result<Drawing, ProjectError> {
-        self.drawing_of(&self.scene())
+        self.drawing_of(self.world())
     }
 
-    /// [`Document::drawing`], from what [`Document::scene`] gave.
-    pub fn drawing_of(&self, scene: &Scene) -> Result<Drawing, ProjectError> {
-        Ok(build(
-            scene,
-            &self.camera(),
-            ConstructionOptions { grid: self.grid },
-        )?)
+    /// [`Document::drawing`], from what [`Document::world`] gave.
+    pub fn drawing_of(&self, world: Scene) -> Result<Drawing, ProjectError> {
+        let mut drawing = self.plain_drawing_of(world)?;
+        self.retouch(&mut drawing);
+        Ok(drawing)
+    }
+
+    /// Adds the strokes and the rubbings-out of the view drawn to its plain drawing.
+    pub fn retouch(&self, drawing: &mut Drawing) {
+        let here = self.retouches.iter().filter(|r| self.is_on(&r.view));
+        drawing.retouch(&here.cloned().collect::<Vec<_>>());
+    }
+
+    /// Whether both have the same plain drawing: only colours, layers, sheet, names or retouches
+    /// differ.
+    pub fn draws_like(&self, other: &Self) -> bool {
+        self.observer == other.observer
+            && self.view == other.view
+            && self.grid == other.grid
+            && self.light == other.light
+            && self.hidden == other.hidden
+            && self.circles == other.circles
+            && self.dimensions == other.dimensions
+            && self.notes == other.notes
+            && self.model == other.model
+            && self.maquette == other.maquette
+    }
+
+    /// The drawing before anything was drawn or rubbed out by hand.
+    pub fn plain_drawing_of(&self, world: Scene) -> Result<Drawing, ProjectError> {
+        // Light is stopped by the whole building, and not only by what the view leaves of it.
+        let whole = self.light.is_some().then(|| world.clone());
+        let scene = self.scene_of(world);
+        let opened = self.light.as_ref().and_then(|l| l.opened(&scene));
+        fn here<T: Clone>(d: &Document, all: &[T], view: impl Fn(&T) -> &str) -> Vec<T> {
+            all.iter().filter(|t| d.is_on(view(t))).cloned().collect()
+        }
+        let circles: Vec<Circle> = here(self, &self.circles, |c| &c.view)
+            .iter()
+            .map(|c| Circle {
+                center: Point3::from_array(c.center),
+                normal: Vector3::from_array(c.normal).normalize_or(Vector3::Z),
+                radius: c.radius,
+            })
+            .collect();
+        let options = ConstructionOptions {
+            grid: self.grid,
+            lighting: self.light.as_ref().map(LightSetup::lighting),
+            casters: opened.as_ref().or(whole.as_ref()),
+            ground: self.ground(&scene),
+            circles: &circles,
+            dimensions: &here(self, &self.dimensions, |c| &c.view),
+            notes: &here(self, &self.notes, |c| &c.view),
+            retouches: &[],
+        };
+        Ok(build(&scene, &self.camera(), options)?)
+    }
+
+    /// Height of the ground shadows fall on around a building that has none of its own.
+    fn ground(&self, scene: &Scene) -> Option<f64> {
+        let mut site = scene.visible().filter(|(_, o)| o.category == Category::Site);
+        if scene.interior || site.next().is_some() {
+            return None;
+        }
+        Some(match &self.maquette {
+            Some(_) => self.observer.floor,
+            None => scene.volume.floor_z(),
+        })
     }
 
     pub fn shows(&self, layer: Layer) -> bool {
@@ -832,19 +1160,71 @@ impl Document {
             .unwrap_or_else(|| layer.is_in(self.level))
     }
 
+    /// How a layer is drawn, the strength of the construction included.
+    pub fn style(&self, layer: Layer) -> LineStyle {
+        let mut style = self.styles.of(layer, self.palette);
+        if layer.group().is_construction() {
+            style.opacity *= self.strength;
+        }
+        style
+    }
+
     pub fn sheet_options(&self, dpi: f64) -> SheetOptions {
         SheetOptions {
             paper: self.sheet.paper,
             margin: self.sheet.margin,
             fit: self.sheet.fit,
-            layers: Layer::ALL.into_iter().filter(|l| self.shows(*l)).collect(),
-            styles: self.styles.clone(),
+            layers: Layer::ALL
+                .into_iter()
+                .filter(|l| self.shows(*l))
+                .map(|l| (l, self.style(l)))
+                .collect(),
             dpi,
         }
     }
 
     pub fn export(&self, format: Format, dpi: f64) -> Result<Vec<u8>, ProjectError> {
         Ok(export(&self.drawing()?, &self.sheet_options(dpi), format)?)
+    }
+
+    /// Every view of the project in one file, and its extension: a PDF with a page for each, or an
+    /// archive of files named after the views.
+    pub fn export_views(&self, format: Format, dpi: f64) -> Result<(Vec<u8>, &'static str), ProjectError> {
+        let world = self.world();
+        let mut d = self.clone();
+        let mut drawn = Vec::new();
+        for v in &self.views {
+            d.open_view(&v.id)?;
+            drawn.push((d.drawing_of(world.clone())?, d.sheet_options(dpi)));
+        }
+        if format == Format::Pdf {
+            return Ok((export_pages(&drawn)?, "pdf"));
+        }
+        let files: Result<Vec<(String, Vec<u8>)>, ProjectError> = (1..)
+            .zip(self.views.iter().zip(&drawn))
+            .map(|(i, (v, (drawing, options)))| {
+                let name = format!("{i:02} {}.{}", file_name(&v.name), format.extension());
+                Ok((name, export(drawing, options, format)?))
+            })
+            .collect();
+        Ok((bundle(&files?)?, "zip"))
+    }
+
+    /// Shows only one layer of construction with the drawing itself.
+    pub fn show_only(&mut self, layer: Layer) {
+        for l in Layer::ALL.into_iter().filter(|l| l.group().is_construction()) {
+            self.layers.insert(l, l == layer);
+        }
+        self.layers.insert(layer, true);
+    }
+
+    /// Shows or hides a layer, whatever the level says.
+    pub fn show_layer(&mut self, layer: Layer, shown: bool) {
+        if shown == layer.is_in(self.level) {
+            self.layers.remove(&layer);
+        } else {
+            self.layers.insert(layer, shown);
+        }
     }
 
     pub fn report(&self) -> Result<Report, ProjectError> {
@@ -854,7 +1234,7 @@ impl Document {
             let marks = d.marks.iter().filter(|m| m.layer == Layer::VanishingPoints);
             marks
                 .min_by(|a, b| a.at.distance(p).total_cmp(&b.at.distance(p)))
-                .map(|m| m.label)
+                .map(|m| m.label.clone())
         };
         let vanishing_points = ["width", "depth", "height"]
             .into_iter()
@@ -912,7 +1292,14 @@ impl Document {
                 .map_err(|_| ProjectError::Invalid("this is not a PERSPECTIVA project".into()))?;
             return Self::from_json(text);
         }
-        let (json, maquette) = unpack(bytes)?;
+        #[derive(Deserialize)]
+        struct Header {
+            #[serde(default)]
+            adjustment: Adjustment,
+        }
+        let (json, glb) = unpack(bytes)?;
+        let Header { adjustment } = serde_json::from_str(&json)?;
+        let maquette = glb.map(|b| Maquette::adjusted(&b, adjustment)).transpose()?;
         Self::read(&json, maquette)
     }
 
@@ -920,12 +1307,12 @@ impl Document {
         Ok(serde_json::to_string_pretty(self)?)
     }
 
-    /// Reads and checks a project.
     /// Reads a project written by [`Document::to_json`], around the model it was made with.
     pub fn from_json_with(text: &str, maquette: Option<Maquette>) -> Result<Self, ProjectError> {
         Self::read(text, maquette)
     }
 
+    /// Reads and checks a project.
     pub fn from_json(text: &str) -> Result<Self, ProjectError> {
         Self::read(text, None)
     }
@@ -946,7 +1333,8 @@ impl Document {
             return invalid("the project's format version is missing");
         }
         let mut d: Self = serde_json::from_str(text)?;
-        // Format 1 had a single view, kept in `observer` alone.
+        // Format 1 had a single view, kept in `observer` alone; format 2 had no light, no
+        // annotations and no opacities, whose absence means none and full.
         d.schema = SCHEMA;
         d.maquette = maquette;
         d.keep_view();

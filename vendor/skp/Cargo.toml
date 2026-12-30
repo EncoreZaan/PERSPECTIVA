@@ -1,0 +1,21 @@
+[package]
+name = "sketcraft-skp"
+description = "SketchUp (.skp) reader in pure Rust, from SketCraft (a port of OpenSKP)"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version.workspace = true
+publish = false
+
+[lib]
+name = "sketcraft_skp"
+
+[dependencies]
+serde.workspace = true
+glam = { workspace = true, features = ["serde"] }
+earcutr.workspace = true
+miniz_oxide = "0.8"
+crc32fast = "1"
+
+[dev-dependencies]
+serde_json.workspace = true

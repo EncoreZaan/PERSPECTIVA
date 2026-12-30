@@ -1,30 +1,41 @@
-use perspectiva_import::ImportError;
-use std::path::{Path, PathBuf};
+use crate::{Event, File};
+use perspectiva_project::{Adjustment, Maquette, ProjectError, folder, read_model as read};
+use std::path::PathBuf;
 
-pub async fn convert(name: &str, project: Vec<u8>) -> Result<Vec<u8>, String> {
-    let extension = Path::new(name)
-        .extension()
-        .map(|e| e.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
-    perspectiva_import::convert(&project, &extension).map_err(|e| match e {
-        ImportError::NoBimcraft => {
-            "BIMCraft n'est pas installé sur cet ordinateur, et lui seul sait lire ses projets. Exportez plutôt la maquette en .glb depuis BIMCraft".into()
+pub async fn read_model(file: File, adjustment: Adjustment) -> Result<Maquette, ProjectError> {
+    match &file.path {
+        Some(p) => read(p, adjustment),
+        None => Err(ProjectError::Missing(file.name)),
+    }
+}
+
+pub fn load(path: PathBuf) -> Event {
+    let name = path.file_name().unwrap_or_default();
+    let mut file = File {
+        name: name.to_string_lossy().into_owned(),
+        path: None,
+        bytes: Vec::new(),
+    };
+    if !file.is_model() {
+        match std::fs::read(&path) {
+            Ok(bytes) => file.bytes = bytes,
+            Err(e) => return Event::Unreadable(file.name, e.to_string()),
         }
-        ImportError::Bimcraft(said) => format!("BIMCraft répond : {said}"),
-        e => e.to_string(),
-    })
+    }
+    file.path = Some(path);
+    Event::Opened(file)
+}
+
+pub async fn chosen(file: rfd::FileHandle) -> Event {
+    load(file.path().to_owned())
+}
+
+pub fn path_of(file: &rfd::FileHandle) -> Option<PathBuf> {
+    Some(file.path().to_owned())
 }
 
 fn place() -> Option<PathBuf> {
-    let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
-    let folder = if cfg!(windows) {
-        var("APPDATA")?
-    } else if cfg!(target_os = "macos") {
-        var("HOME")?.join("Library/Application Support")
-    } else {
-        var("XDG_DATA_HOME").or_else(|| Some(var("HOME")?.join(".local/share")))?
-    };
-    Some(folder.join("perspectiva").join("last.perspectiva"))
+    Some(folder()?.join("last.perspectiva"))
 }
 
 pub async fn recall() -> Option<Vec<u8>> {

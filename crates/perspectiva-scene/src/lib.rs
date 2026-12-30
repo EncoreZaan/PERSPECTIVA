@@ -1,17 +1,19 @@
 //! The normalised scene every source of models is converted to: geometry plus, when known, what
 //! each object is. World coordinates: Z up, metres.
 
+mod features;
 mod mesh;
 mod plan;
 mod section;
 pub mod shapes;
 mod survey;
 
+pub use features::{Circle, Features, Flight, Slope};
 pub use mesh::{Mesh, TopoEdge};
 pub use plan::{PLAN_CUT, Plan};
 pub use survey::{Room, Survey};
 
-use perspectiva_geometry::{DAffine3, Plane3, Point3, Ray3, UprightBox, triangle_normal};
+use perspectiva_geometry::{DAffine3, Plane3, Point3, Ray3, UprightBox, Vector3, triangle_normal};
 use std::sync::Arc;
 
 /// What an object is. `Unclassified` is what purely geometric formats give.
@@ -88,11 +90,16 @@ pub struct Object {
     pub edges: Arc<[TopoEdge]>,
     /// Lowest and highest corners.
     pub bounds: [Point3; 2],
+    /// Its circles, slopes and steps, found once too, on the whole object.
+    pub features: Arc<Features>,
+    /// What of it stops light, when some of it is glass.
+    pub opaque: Option<Arc<Mesh>>,
 }
 
 impl Object {
     pub fn new(id: impl Into<String>, name: impl Into<String>, category: Category, mesh: Mesh) -> Self {
-        let edges = mesh.edges().into();
+        let edges: Arc<[TopoEdge]> = mesh.edges().into();
+        let features = Features::of(&mesh, &edges).into();
         let bounds = mesh.bounds();
         Self {
             id: id.into(),
@@ -102,6 +109,8 @@ impl Object {
             mesh: Arc::new(mesh),
             edges,
             bounds,
+            features,
+            opaque: None,
         }
     }
 }
@@ -131,9 +140,9 @@ impl Scene {
         self.objects.iter().enumerate().filter(|(_, o)| o.visible)
     }
 
-    /// The nearest visible object whose front a ray meets. Backs are looked through, as the 3D view
-    /// does not draw them.
-    pub fn pick(&self, ray: &Ray3) -> Option<&Object> {
+    /// The nearest visible object whose front a ray meets, where it does, and which way the face there
+    /// is turned. Backs are looked through, as the 3D view does not draw them.
+    pub fn hit(&self, ray: &Ray3) -> Option<(&Object, Point3, Vector3)> {
         let hit = |[a, b, c]: [Point3; 3]| {
             let normal = triangle_normal([a, b, c])?;
             if normal.dot(ray.direction) >= 0.0 {
@@ -144,7 +153,7 @@ impl Scene {
             let inside = [(a, b), (b, c), (c, a)]
                 .iter()
                 .all(|(u, v)| (*v - *u).cross(p - *u).dot(normal) >= 0.0);
-            inside.then_some(t)
+            inside.then_some((t, normal))
         };
         let reached = |o: &Object| {
             let [lo, hi] = o.bounds;
@@ -156,9 +165,21 @@ impl Scene {
         };
         self.visible()
             .filter(|(_, o)| reached(o))
-            .filter_map(|(_, o)| Some((o, o.mesh.faces().filter_map(hit).min_by(f64::total_cmp)?)))
+            .filter_map(|(_, o)| {
+                let (t, n) = o
+                    .mesh
+                    .faces()
+                    .filter_map(hit)
+                    .min_by(|x, y| x.0.total_cmp(&y.0))?;
+                Some((o, t, n))
+            })
             .min_by(|x, y| x.1.total_cmp(&y.1))
-            .map(|(o, _)| o)
+            .map(|(o, t, n)| (o, ray.at(t), n.normalize_or(Vector3::Z)))
+    }
+
+    /// [`Scene::hit`], for who only wants the object.
+    pub fn pick(&self, ray: &Ray3) -> Option<&Object> {
+        self.hit(ray).map(|h| h.0)
     }
 
     /// Lowest and highest corners of all objects, hidden ones included.
@@ -174,14 +195,18 @@ impl Scene {
     pub fn moved(&self, yaw: f64, by: Point3) -> Self {
         let m = DAffine3::from_translation(by) * DAffine3::from_rotation_z(yaw);
         let mut out = self.clone();
-        for o in &mut out.objects {
-            let mut mesh = Mesh::clone(&o.mesh);
+        let place = |mesh: &Mesh| {
+            let mut mesh = mesh.clone();
             for p in &mut mesh.positions {
                 *p = m.transform_point3(*p);
             }
+            mesh
+        };
+        for o in &mut out.objects {
             *o = Object {
                 visible: o.visible,
-                ..Object::new(&*o.id, &*o.name, o.category, mesh)
+                opaque: o.opaque.as_ref().map(|m| place(m).into()),
+                ..Object::new(&*o.id, &*o.name, o.category, place(&o.mesh))
             };
         }
         for p in out.section.iter_mut().flat_map(|(_, s)| s) {

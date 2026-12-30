@@ -101,10 +101,20 @@ impl Object {
             })
             .collect();
         let bounds = mesh.bounds();
+        let opaque = self.opaque.as_ref().map(|m| {
+            let whole = Self {
+                mesh: m.clone(),
+                edges: Vec::new().into(),
+                opaque: None,
+                ..self.clone()
+            };
+            whole.cut(planes).0.mesh
+        });
         let object = Self {
             mesh: mesh.into(),
             edges,
             bounds,
+            opaque,
             ..self.clone()
         };
         (object, lines)

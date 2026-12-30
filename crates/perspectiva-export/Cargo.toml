@@ -12,9 +12,11 @@ workspace = true
 [dependencies]
 perspectiva-geometry.workspace = true
 perspectiva-construction.workspace = true
+epaint_default_fonts.workspace = true
 pdf-writer.workspace = true
 schemars.workspace = true
 serde.workspace = true
+skrifa.workspace = true
 thiserror.workspace = true
 tiny-skia.workspace = true
 

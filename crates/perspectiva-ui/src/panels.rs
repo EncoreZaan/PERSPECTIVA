@@ -1,13 +1,14 @@
-use crate::labels;
+use crate::{labels, layers};
 use egui::{CollapsingHeader, ComboBox, DragValue, RichText, ScrollArea, Slider, Ui};
-use perspectiva_construction::{Layer, Level};
+use perspectiva_construction::Layer;
 use perspectiva_export::{Fit, Paper};
 use perspectiva_project::{
-    Document, Item, Opening, OpeningKind, Orientation, Shape, Step, View, ViewRequest, Volume,
+    Adjustment, Document, Item, LightSetup, Opening, OpeningKind, Orientation, Shape, Step, View,
+    ViewRequest, Volume,
 };
 use perspectiva_scene::{Category, Scene};
 
-fn metres(value: &mut f64, range: std::ops::RangeInclusive<f64>) -> DragValue<'_> {
+pub fn metres(value: &mut f64, range: std::ops::RangeInclusive<f64>) -> DragValue<'_> {
     DragValue::new(value)
         .range(range)
         .speed(0.02)
@@ -43,21 +44,34 @@ fn section(ui: &mut Ui, title: &str, open: bool, add: impl FnOnce(&mut Ui)) {
         .show(ui, add);
 }
 
+/// What the panels remember between two frames.
+pub struct Chosen<'a> {
+    pub view: &'a mut ViewRequest,
+    /// The kind of line being set.
+    pub layer: &'a mut Option<Layer>,
+    /// The light put out, to light it again as it was.
+    pub light: &'a mut Option<LightSetup>,
+}
+
 /// Everything about the view and its drawing. `room` tells whether a room is drawn, rather than a
 /// building from outside.
 pub fn settings(
     ui: &mut Ui,
     d: &mut Document,
-    view: &mut ViewRequest,
+    chosen: Chosen<'_>,
     room: bool,
     steps: impl FnOnce() -> Vec<Step>,
 ) {
+    let Chosen { view, layer, light } = chosen;
     ScrollArea::vertical()
         .id_salt("settings")
         .auto_shrink(false)
         .show(ui, |ui| {
             section(ui, "Vue", true, |ui| compose(ui, d, view, room));
-            section(ui, "Construction", true, |ui| construction(ui, d));
+            section(ui, "Traits de construction", true, |ui| {
+                layers::show(ui, d, layer)
+            });
+            section(ui, "Lumière et ombres", false, |ui| layers::light(ui, d, light));
             section(ui, "Réglages fins", false, |ui| observer(ui, d));
             section(ui, "Feuille", false, |ui| sheet(ui, d));
             section(ui, "Tracer à la main", false, |ui| {
@@ -232,48 +246,6 @@ fn observer(ui: &mut Ui, d: &mut Document) {
     });
 }
 
-fn construction(ui: &mut Ui, d: &mut Document) {
-    ui.horizontal_wrapped(|ui| {
-        for l in [Level::Simplified, Level::Intermediate, Level::Complete] {
-            if ui.selectable_label(d.level == l, labels::level(l)).clicked() {
-                d.level = l;
-                d.layers.clear();
-            }
-        }
-    });
-    ui.horizontal(|ui| {
-        ui.label("Maille du quadrillage");
-        ui.add(metres(&mut d.grid, 0.1..=10.0));
-    });
-    for l in Layer::ALL.into_iter().rev() {
-        ui.horizontal(|ui| {
-            let mut style = d.styles.of(l);
-            ui.color_edit_button_srgb(&mut style.color);
-            ui.add(
-                DragValue::new(&mut style.width)
-                    .range(0.05..=2.0)
-                    .speed(0.01)
-                    .max_decimals(2)
-                    .suffix(" mm"),
-            )
-            .on_hover_text("Épaisseur du trait");
-            if style == l.default_style() {
-                d.styles.0.remove(&l);
-            } else {
-                d.styles.0.insert(l, style);
-            }
-            let mut on = d.shows(l);
-            if ui.checkbox(&mut on, labels::layer(l)).changed() {
-                if on == l.is_in(d.level) {
-                    d.layers.remove(&l);
-                } else {
-                    d.layers.insert(l, on);
-                }
-            }
-        });
-    }
-}
-
 fn sheet(ui: &mut Ui, d: &mut Document) {
     let s = &mut d.sheet;
     table(ui, "sheet", |ui| {
@@ -329,7 +301,8 @@ pub fn model(
     world: &Scene,
     selected: &mut Option<String>,
     view: &ViewRequest,
-) {
+) -> Option<Adjustment> {
+    let mut adjustment = None;
     ScrollArea::vertical()
         .id_salt("model")
         .auto_shrink(false)
@@ -337,6 +310,9 @@ pub fn model(
             section(ui, "Vues", true, |ui| views(ui, d));
             if d.maquette.is_some() {
                 section(ui, "Afficher", true, |ui| parts(ui, d, world, selected));
+                section(ui, "Taille de la maquette", false, |ui| {
+                    adjustment = size(ui, d, world)
+                });
                 return;
             }
             section(ui, "Volume", true, |ui| volume(ui, d, view));
@@ -345,6 +321,40 @@ pub fn model(
                 section(ui, "Portes et fenêtres", false, |ui| openings(ui, d));
             }
         });
+    adjustment
+}
+
+/// Puts right a model whose file had the wrong unit or lay on its side. What to change, if asked.
+fn size(ui: &mut Ui, d: &Document, world: &Scene) -> Option<Adjustment> {
+    let now = d.adjustment;
+    let mut next = now;
+    if let Some([low, high]) = world.bounds() {
+        let [x, y, z] = (high - low).to_array().map(perspectiva_construction::metres);
+        ui.label(format!("{x} × {y}, haute de {z}"));
+    }
+    ui.label("Une unité du fichier vaut");
+    ui.horizontal_wrapped(|ui| {
+        for (name, scale) in [
+            ("1 m", 1.0),
+            ("1 cm", 0.01),
+            ("1 mm", 0.001),
+            ("1 pouce", 0.0254),
+            ("1 pied", 0.3048),
+        ] {
+            if ui.selectable_label(now.scale == scale, name).clicked() {
+                next.scale = scale;
+            }
+        }
+    });
+    if ui
+        .button("Redresser d'un quart de tour")
+        .on_hover_text("Pour une maquette couchée sur le côté")
+        .clicked()
+    {
+        next.quarters = (next.quarters + 1) % 4;
+    }
+    ui.weak("Les vues sont alors refaites.");
+    (next != now).then_some(next)
 }
 
 fn views(ui: &mut Ui, d: &mut Document) {
@@ -365,7 +375,7 @@ fn views(ui: &mut Ui, d: &mut Document) {
                 .iter()
                 .find(|v| v.id == d.view)
                 .map(|v| format!("{} (copie)", v.name));
-            d.add_view(name);
+            d.duplicate_view(name);
         }
         remove = ui
             .add_enabled(d.views.len() > 1, egui::Button::new("Supprimer la vue"))

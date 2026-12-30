@@ -2,6 +2,7 @@
 //! lines at the same places.
 
 mod dxf;
+mod font;
 mod pdf;
 mod png;
 mod sheet;
@@ -59,8 +60,15 @@ pub fn export(drawing: &Drawing, options: &SheetOptions, format: Format) -> Resu
     let sheet = Sheet::lay_out(drawing, options)?;
     match format {
         Format::Svg => Ok(svg::write(&sheet).into_bytes()),
-        Format::Pdf => Ok(pdf::write(&sheet)),
+        Format::Pdf => Ok(pdf::write(&[sheet])),
         Format::Dxf => Ok(dxf::write(&sheet).into_bytes()),
         Format::Png => png::write(&sheet, options.dpi),
     }
+}
+
+/// Several drawings as the pages of one PDF.
+pub fn export_pages(drawings: &[(Drawing, SheetOptions)]) -> Result<Vec<u8>, ExportError> {
+    let sheets: Result<Vec<Sheet>, ExportError> =
+        drawings.iter().map(|(d, o)| Sheet::lay_out(d, o)).collect();
+    Ok(pdf::write(&sheets?))
 }
