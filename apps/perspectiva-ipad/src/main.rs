@@ -1,6 +1,15 @@
 //! PERSPECTIVA on an iPad: the same interface and engine as on a computer, on its own processor and
 //! graphics, with the files of the Files app. See `docs/IPAD.md`.
 
+#[cfg(target_os = "ios")]
+use winit::{
+    application::ApplicationHandler,
+    event::{DeviceEvent, DeviceId, StartCause, WindowEvent},
+    event_loop::{ActiveEventLoop, EventLoop},
+    keyboard::{Key, NamedKey},
+    window::WindowId,
+};
+
 /// Reads a BIMCraft, IFC or Revit file away from the interface. The engine goes down deep models by
 /// recursion, further than a thread usually has room for.
 #[cfg(all(target_os = "ios", feature = "engine"))]
@@ -31,6 +40,60 @@ fn graphics() -> eframe::WgpuConfiguration {
     }
 }
 
+/// Gives the application what the iPad sends, with the keys of its keyboard on the screen named as those
+/// of a computer: « Entrée » comes as the character of a new line, which egui drops.
+#[cfg(target_os = "ios")]
+struct Keys<'a>(eframe::EframeWinitApplication<'a>);
+
+#[cfg(target_os = "ios")]
+impl ApplicationHandler<eframe::UserEvent> for Keys<'_> {
+    fn window_event(&mut self, l: &ActiveEventLoop, id: WindowId, mut event: WindowEvent) {
+        if let WindowEvent::KeyboardInput { event: key, .. } = &mut event {
+            let name = match &key.logical_key {
+                Key::Character(c) if matches!(c.as_str(), "\n" | "\r") => Some(NamedKey::Enter),
+                Key::Character(c) if c == "\t" => Some(NamedKey::Tab),
+                _ => None,
+            };
+            if let Some(name) = name {
+                key.logical_key = Key::Named(name);
+            }
+        }
+        self.0.window_event(l, id, event);
+    }
+
+    fn resumed(&mut self, l: &ActiveEventLoop) {
+        self.0.resumed(l);
+    }
+
+    fn new_events(&mut self, l: &ActiveEventLoop, cause: StartCause) {
+        self.0.new_events(l, cause);
+    }
+
+    fn user_event(&mut self, l: &ActiveEventLoop, event: eframe::UserEvent) {
+        self.0.user_event(l, event);
+    }
+
+    fn device_event(&mut self, l: &ActiveEventLoop, id: DeviceId, event: DeviceEvent) {
+        self.0.device_event(l, id, event);
+    }
+
+    fn about_to_wait(&mut self, l: &ActiveEventLoop) {
+        self.0.about_to_wait(l);
+    }
+
+    fn suspended(&mut self, l: &ActiveEventLoop) {
+        self.0.suspended(l);
+    }
+
+    fn exiting(&mut self, l: &ActiveEventLoop) {
+        self.0.exiting(l);
+    }
+
+    fn memory_warning(&mut self, l: &ActiveEventLoop) {
+        self.0.memory_warning(l);
+    }
+}
+
 #[cfg(target_os = "ios")]
 fn main() -> eframe::Result {
     use perspectiva_project::{Document, Template, folder, share};
@@ -50,11 +113,15 @@ fn main() -> eframe::Result {
         wgpu_options: graphics(),
         ..Default::default()
     };
-    eframe::run_native(
+    let events = EventLoop::<eframe::UserEvent>::with_user_event().build()?;
+    let app = eframe::create_native(
         "perspectiva",
         options,
         Box::new(|cc| Ok(Box::new(perspectiva_ui::App::new(cc, session)))),
-    )
+        &events,
+    );
+    events.run_app(&mut Keys(app))?;
+    Ok(())
 }
 
 #[cfg(not(target_os = "ios"))]

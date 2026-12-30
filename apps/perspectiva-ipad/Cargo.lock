@@ -2922,6 +2922,7 @@ dependencies = [
  "perspectiva-project",
  "perspectiva-ui",
  "tracing-subscriber",
+ "winit",
 ]
 
 [[package]]
