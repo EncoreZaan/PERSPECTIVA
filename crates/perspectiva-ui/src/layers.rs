@@ -14,7 +14,7 @@ pub fn show(ui: &mut Ui, d: &mut Document, selected: &mut Option<Layer>) {
             let about = match l {
                 Level::Simplified => "Le dessin, l'horizon et les points de fuite",
                 Level::Intermediate => "Avec les fuyantes, la ligne de terre et le quadrillage du sol",
-                Level::Complete => "Absolument tous les traits",
+                Level::Complete => "Absolument tous les traits ; le plan se choisit à part",
             };
             if ui
                 .selectable_label(on, labels::level(l))
@@ -26,6 +26,14 @@ pub fn show(ui: &mut Ui, d: &mut Document, selected: &mut Option<Layer>) {
             }
         }
     });
+    let mut plan = d.plan;
+    if ui
+        .checkbox(&mut plan, RichText::new("Plan de construction sur le dessin").strong())
+        .on_hover_text("Le plan posé au-dessus, avec l'observateur et les rayons qui descendent dans le dessin. Il se voit ici et part avec chaque vue exportée")
+        .changed()
+    {
+        d.show_plan(plan);
+    }
     ui.horizontal_wrapped(|ui| {
         for p in [Palette::Colour, Palette::Graphite] {
             ui.selectable_value(&mut d.palette, p, labels::palette(p))

@@ -57,7 +57,7 @@ send_to_sheet draws views on that model's sheets, send_camera places cameras in 
 survey_model lists storeys and rooms; frame_room or place_camera (where one stands, then what one looks at, as \
 the camera of a building modeller) add views, orient_view turns them square or at 45° to the walls. \
 With a room made here: new_project, set_volume, add_openings, add_objects, compose_view, render_drawing to look at the \
-result, set_construction, export_drawing. \
+result, set_construction, export_drawing. construction_stages and export_construction_boards tell how each object is drawn. \
 Every kind of construction line is a layer with its own style: set_construction shows them by level, by group or \
 one by one, set_line_style sets colour, width, dashes and opacity. cut_view cuts the building open; set_light draws shadows; add_dimensions, \
 add_notes, add_circles, draw_stroke and erase work over the drawing. Every change can be undone. When the window of the application is \
@@ -167,10 +167,11 @@ fn set<T>(target: &mut T, value: Option<T>) {
 
 fn picture(d: &Document, dpi: f64) -> Result<ContentBlock, Failure> {
     let png = d.export(Format::Png, dpi)?;
-    Ok(ContentBlock::image(
-        base64::prelude::BASE64_STANDARD.encode(png),
-        Format::Png.mime(),
-    ))
+    Ok(image_of(&png))
+}
+
+fn image_of(png: &[u8]) -> ContentBlock {
+    ContentBlock::image(base64::prelude::BASE64_STANDARD.encode(png), Format::Png.mime())
 }
 
 impl Server {
@@ -289,6 +290,7 @@ fn construction(d: &Document) -> Value {
         .collect();
     json!({
         "level": d.level,
+        "plan": d.plan,
         "palette": d.palette,
         "strength": d.strength,
         "only_objects": d.constructed,
@@ -1141,7 +1143,7 @@ impl Server {
 
     #[tool(annotations(destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
     /// Choose which construction lines show and how strongly: a level (simplified, intermediate,
-    /// complete, which is absolutely every line), whole groups, single layers, one layer alone, the
+    /// complete, which is absolutely every line), whether the plan is laid over the drawing, whole groups, single layers, one layer alone, the
     /// palette, the strength of all construction together and the grid spacing. Without any field, tells
     /// the current settings of every layer.
     async fn set_construction(&self, Parameters(p): Parameters<SetConstruction>) -> Outcome {
@@ -1153,6 +1155,9 @@ impl Server {
                 }
                 if let Some(l) = p.only {
                     d.show_only(l);
+                }
+                if let Some(plan) = p.plan {
+                    d.show_plan(plan);
                 }
                 for (g, shown) in p.groups {
                     for l in g.layers() {
@@ -1497,6 +1502,64 @@ impl Server {
     async fn hand_drawing_guide(&self) -> Outcome {
         let steps = || Ok(json!({ "steps": self.document().steps()? }));
         answer(steps())
+    }
+
+    #[tool(annotations(read_only_hint = true, open_world_hint = false))]
+    /// How the view is constructed from the plan and the observer: each stage in order, then each
+    /// object (its place on the floor, its height and box, its edges) with the lengths it is set up
+    /// from. In French, for students. render_construction_board shows the same as pictures.
+    async fn construction_stages(&self) -> Outcome {
+        let stages = || {
+            let d = self.document();
+            let making = d.making(d.world())?;
+            let told = making.stages.list.iter().zip(&making.steps).enumerate();
+            let told = told.map(|(i, (stage, step))| {
+                let object = stage.object.and_then(|o| making.scene.objects.get(o));
+                json!({
+                    "stage": i + 1,
+                    "title": step.title,
+                    "text": step.text,
+                    "object": object.map(|o| &o.id),
+                    "lines": stage.lines.len(),
+                })
+            });
+            Ok(json!({ "stages": told.collect::<Vec<_>>() }))
+        };
+        answer(stages())
+    }
+
+    #[tool(annotations(read_only_hint = true, open_world_hint = false))]
+    /// See one of the construction boards of the view: 1 is the whole construction, 2 the observer in
+    /// plan and from the side then the first stages, four pictures a board. Says how many there are.
+    async fn render_construction_board(&self, Parameters(p): Parameters<Board>) -> Outcome {
+        let dpi = p.dpi.unwrap_or(110.0);
+        if !(20.0..=300.0).contains(&dpi) {
+            return answer(fail("dpi must be between 20 and 300"));
+        }
+        let page = p.board.unwrap_or(1);
+        let Some(rank) = page.checked_sub(1) else {
+            return answer(fail("boards are numbered from 1"));
+        };
+        Ok(match self.document().board_picture(rank, dpi) {
+            Ok((png, count)) => CallToolResult::success(vec![
+                image_of(&png),
+                ContentBlock::text(json!({ "board": page, "boards": count }).to_string()),
+            ]),
+            Err(e) => CallToolResult::error(vec![ContentBlock::text(Failure::from(e).0)]),
+        })
+    }
+
+    #[tool(annotations(destructive_hint = true, open_world_hint = false))]
+    /// Write the construction boards to a PDF: the whole construction, the observer in plan and from
+    /// the side, then every stage and every object in order, for the view drawn or for all the views.
+    async fn export_construction_boards(&self, Parameters(p): Parameters<ExportBoards>) -> Outcome {
+        let write = || {
+            let path = checked_path(&p.path, &[".pdf"])?;
+            let bytes = self.document().export_boards(p.all_views)?;
+            write_file(&path, &bytes, p.overwrite)?;
+            Ok(json!({ "written": path, "bytes": bytes.len() }))
+        };
+        answer(write())
     }
 
     #[tool(annotations(read_only_hint = true, open_world_hint = false))]

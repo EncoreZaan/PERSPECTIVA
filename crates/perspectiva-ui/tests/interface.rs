@@ -264,7 +264,8 @@ fn every_kind_of_line_is_set_on_its_own() {
     h.get_by_label("Complet").click();
     h.run_steps(4);
     let d = || lock(&session).document().clone();
-    assert!(Layer::ALL.into_iter().all(|l| d().shows(l)));
+    // Every one but the plan, which is chosen apart.
+    assert!(Layer::ALL.into_iter().all(|l| d().shows(l) != l.is_of_plan()));
     look(&mut h, "layers-all");
 
     // A whole group goes with its box, and one kind with its own.
@@ -554,4 +555,74 @@ fn a_building_is_cut_open_along_a_line_of_the_plan() {
     h.get_by_label("Annuler").click();
     h.run_steps(3);
     assert_eq!(d().sections.len(), 2);
+}
+
+#[test]
+fn a_drawing_is_made_again_stage_by_stage() {
+    let _alone = alone();
+    let (mut h, session) = open(Template::FurnishedRoom, [1440.0, 900.0]);
+    h.get_by_label("À 45°").click();
+    h.run_steps(4);
+    let before = lock(&session).document().clone();
+    h.get_by_label("Pas à pas").click();
+    h.run_steps(3);
+    assert!(h.query_by_label("1. L'œil et l'horizon").is_some());
+    // Tools that change the drawing are put away meanwhile.
+    assert!(h.query_by_label("Crayon").is_none());
+    let count = before.making(before.world()).unwrap().steps.len();
+    for (i, step) in before
+        .making(before.world())
+        .unwrap()
+        .steps
+        .iter()
+        .enumerate()
+        .skip(1)
+    {
+        h.get_by_label("Suivante").click();
+        h.run_steps(3);
+        assert!(
+            h.query_by_label(&format!("{}. {}", i + 1, step.title)).is_some(),
+            "{i}"
+        );
+        if i == 1 || i == count / 2 || i == count - 1 {
+            // Long enough for its lines to be there.
+            for _ in 0..12 {
+                h.run_steps(15);
+            }
+            look(&mut h, &format!("desktop-stage-{}", i + 1));
+        }
+    }
+    h.key_press(egui::Key::ArrowLeft);
+    h.run_steps(3);
+    let title = &before.making(before.world()).unwrap().steps[count - 2].title;
+    assert!(h.query_by_label(&format!("{}. {title}", count - 1)).is_some());
+    h.get_by_label("Pas à pas").click();
+    h.run_steps(3);
+    assert!(h.query_by_label("Crayon").is_some());
+    assert_eq!(*lock(&session).document(), before);
+}
+
+#[test]
+fn the_plan_is_put_on_the_drawing_or_not() {
+    let _alone = alone();
+    let (mut h, session) = open(Template::FurnishedRoom, [1440.0, 900.0]);
+    for view in ["À 45°", "3 points"] {
+        h.get_by_label(view).click();
+        h.run_steps(4);
+        assert!(!is_on(&h, "Plan de construction sur le dessin"));
+        h.get_by_label("Plan de construction sur le dessin").click();
+        h.run_steps(4);
+        assert!(lock(&session).document().shows(Layer::PlanView));
+        look(
+            &mut h,
+            if view == "3 points" {
+                "desktop-plan-3pt"
+            } else {
+                "desktop-plan-2pt"
+            },
+        );
+        h.get_by_label("Plan de construction sur le dessin").click();
+        h.run_steps(4);
+        assert!(!lock(&session).document().shows(Layer::PlanView));
+    }
 }

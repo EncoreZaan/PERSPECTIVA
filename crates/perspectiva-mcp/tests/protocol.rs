@@ -105,7 +105,7 @@ fn every_tool_is_described() {
         .as_array()
         .unwrap()
         .clone();
-    assert!(tools.len() >= 61, "{}", tools.len());
+    assert!(tools.len() >= 64, "{}", tools.len());
     for t in &tools {
         assert!(t["description"].as_str().unwrap().len() > 20, "{}", t["name"]);
         assert_eq!(t["inputSchema"]["type"], "object", "{}", t["name"]);
@@ -215,6 +215,20 @@ fn files_are_written_where_asked_and_never_over_others() {
             json!({ "path": file(&format!("a.{f}")), "format": f, "dpi": 72 }),
         );
     }
+    let stages = c.call("construction_stages", json!({}))["stages"].clone();
+    assert!(stages.as_array().unwrap().iter().all(|s| s["title"].is_string()));
+    c.call(
+        "export_construction_boards",
+        json!({ "path": file("boards.pdf") }),
+    );
+    let pdf = std::fs::read(folder.join("boards.pdf")).unwrap();
+    assert!(pdf.starts_with(b"%PDF-"));
+    let board = c.raw("render_construction_board", json!({ "board": 2, "dpi": 40 }));
+    assert_eq!(board["content"][0]["mimeType"], "image/png");
+    assert!(
+        c.refusal("render_construction_board", json!({ "board": 99 }))
+            .contains("numbered from 1")
+    );
     let again = json!({ "path": file("a.svg"), "format": "svg" });
     assert!(c.refusal("export_drawing", again).contains("exists already"));
     assert!(
@@ -421,7 +435,7 @@ fn an_ai_can_light_measure_write_and_retouch() {
 
     let all = c.call(
         "set_construction",
-        json!({ "level": "complete", "strength": 0.4, "palette": "graphite" }),
+        json!({ "level": "complete", "plan": true, "strength": 0.4, "palette": "graphite" }),
     );
     let layers = all["layers"].as_object().unwrap();
     assert_eq!(layers.len(), 38);

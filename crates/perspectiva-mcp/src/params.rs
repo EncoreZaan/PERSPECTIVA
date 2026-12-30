@@ -359,6 +359,9 @@ pub struct Direction {
 #[derive(Deserialize, JsonSchema)]
 pub struct SetConstruction {
     pub level: Option<Level>,
+    /// Lay the construction plan over the drawing, with the eye and the sight lines that come down from
+    /// it, on the screen and in exports; or take it away. No level does it.
+    pub plan: Option<bool>,
     /// Whole groups of layers turned on or off.
     #[serde(default)]
     pub groups: BTreeMap<Group, bool>,
@@ -541,6 +544,26 @@ pub struct ExportDrawing {
     pub format: Format,
     /// Resolution of a PNG (300 by default).
     pub dpi: Option<f64>,
+    /// Replace the file if there is one. False by default.
+    #[serde(default)]
+    pub overwrite: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct Board {
+    /// Which one, from 1 (the default).
+    pub board: Option<usize>,
+    /// 110 by default.
+    pub dpi: Option<f64>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct ExportBoards {
+    /// Absolute path ending in .pdf.
+    pub path: String,
+    /// Those of every view, and not only of the one drawn. False by default.
+    #[serde(default)]
+    pub all_views: bool,
     /// Replace the file if there is one. False by default.
     #[serde(default)]
     pub overwrite: bool,

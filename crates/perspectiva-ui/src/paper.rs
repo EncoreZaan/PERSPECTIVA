@@ -54,6 +54,8 @@ pub struct Shown<'a> {
     pub layer: Option<Layer>,
     /// The line or text chosen on the drawing.
     pub touched: Option<Touched>,
+    /// What to show when the construction is to be seen too, if not that of the drawing.
+    pub whole: Option<Rect2>,
 }
 
 /// The drawing as it was shown, for the tools to work on.
@@ -82,6 +84,7 @@ impl PaperView {
             document: d,
             layer: chosen,
             touched,
+            whole,
         } = *shown;
         let (response, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
         let view = response.rect;
@@ -90,9 +93,9 @@ impl PaperView {
             return None;
         }
         let whole = if self.all {
-            drawing.extent(|l| d.shows(l))
+            whole.unwrap_or_else(|| drawing.extent(|l| d.shows(l)))
         } else {
-            drawing.window
+            drawing.framed(|l| d.shows(l))
         };
         let (mut centre, mut k) = self
             .placed

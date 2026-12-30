@@ -56,6 +56,18 @@ fn main() -> Result<(), Box<dyn Error>> {
             let cut = start.elapsed();
             let drawing = d.drawing()?;
             let total = start.elapsed();
+            let start_boards = Instant::now();
+            let boards = d.export_boards(false)?;
+            println!(
+                "  {suffix}: boards of {} kB in {:.2?}",
+                boards.len() / 1000,
+                start_boards.elapsed()
+            );
+            std::fs::write(folder.join(format!("{name}-{suffix}-boards.pdf")), boards)?;
+            for page in 0..4 {
+                let (png, _) = d.board_picture(page, 110.0)?;
+                std::fs::write(folder.join(format!("{name}-{suffix}-board-{page}.png")), png)?;
+            }
             let mut lit = d.clone();
             lit.light = Some(lit.default_light());
             let start = Instant::now();

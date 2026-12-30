@@ -1,6 +1,7 @@
 //! The document of PERSPECTIVA and every operation on it. The interface and the MCP server are two
 //! ways of driving this crate, so both always give the same drawing.
 
+mod boards;
 mod cameras;
 mod document;
 #[cfg(not(target_arch = "wasm32"))]
@@ -18,6 +19,7 @@ mod model;
 mod section;
 mod session;
 
+pub use boards::{Making, category_name, object_name};
 pub use cameras::Reading;
 pub use document::{
     Annotation, Document, Observer, Orientation, PlacedCircle, Report, SCHEMA, SavedView, SheetSetup,

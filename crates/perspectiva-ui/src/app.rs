@@ -2,6 +2,7 @@ use crate::paper::{PaperView, Shown as Drawn};
 use crate::plan::{Change, PlanView, Tool};
 use crate::space::{Click, Shown, SpaceView};
 use crate::tools::Tools;
+use crate::walk::Walk;
 use crate::{labels, panels};
 use egui::{Key, KeyboardShortcut, Modifiers, Panel, RichText, Ui};
 use perspectiva_construction::{Drawing, Layer};
@@ -159,6 +160,8 @@ enum Action {
     Export(Format),
     /// All the views in one file.
     ExportViews(Format),
+    /// How the view is made, or every view, told on paper.
+    ExportBoards(bool),
     /// Reads the model again with another unit or upright axis.
     Adjust(Adjustment),
     Follow(bool),
@@ -216,6 +219,8 @@ pub struct App {
     space: SpaceView,
     paper: PaperView,
     tools: Tools,
+    /// The drawing told stage by stage.
+    walk: Walk,
     /// The kind of line being set.
     layer: Option<Layer>,
     /// The light put out, to light it again as it was.
@@ -319,6 +324,7 @@ impl App {
             space,
             paper: PaperView::default(),
             tools: Tools::default(),
+            walk: Walk::default(),
             layer: None,
             light: None,
             plan: PlanView::default(),
@@ -659,9 +665,21 @@ impl App {
                         ui.close();
                     }
                 }
+                if ui
+                    .button("Planches de construction (PDF)")
+                    .on_hover_text("Comment cette vue est faite : le plan, l'observateur, puis chaque étape et chaque objet")
+                    .clicked()
+                {
+                    action = Some(Action::ExportBoards(false));
+                    ui.close();
+                }
                 if d.views.len() > 1 {
                     ui.separator();
                     ui.weak(format!("Les {} vues d'un coup", d.views.len()));
+                    if ui.button("Planches de construction de chaque vue (PDF)").clicked() {
+                        action = Some(Action::ExportBoards(true));
+                        ui.close();
+                    }
                     for f in Format::ALL {
                         let name = match f {
                             Format::Pdf => "PDF, une page par vue".into(),
@@ -841,11 +859,34 @@ impl App {
                 ui.toggle_value(&mut self.large, "Agrandir")
                     .on_hover_text("Le dessin prend aussi la place du plan");
             }
+            let mut told = self.walk.on;
+            if ui
+                .toggle_value(&mut told, "Pas à pas")
+                .on_hover_text("Refait le dessin sous vos yeux, étape par étape et objet par objet")
+                .clicked()
+            {
+                self.tools.rest();
+                if told {
+                    self.walk.start();
+                } else {
+                    self.walk.on = false;
+                    self.paper.fit(false);
+                }
+            }
             if self.built.late {
                 ui.spinner();
             }
         });
         let world = &self.built.world;
+        if self.walk.on {
+            let revision = self.built.revision;
+            if self.walk.is_old(revision) && !self.built.late {
+                let d = &self.built.document;
+                self.walk.renew(revision, d, d.making(world.clone()));
+            }
+            self.walk.show(ui, &mut self.paper);
+            return;
+        }
         self.tools.bar(ui, d, world, &mut self.layer);
         let drawing = match &self.built.drawing {
             Ok(drawing) => drawing,
@@ -859,6 +900,7 @@ impl App {
             document: d,
             layer: self.layer,
             touched: self.tools.touched,
+            whole: None,
         };
         if let Some(page) = self.paper.show(ui, &shown, self.tools.pans()) {
             let from = d.clone();
@@ -1341,6 +1383,10 @@ impl App {
                 self.inbox
                     .save(&format!("{base}.{}", f.extension()), f.extension(), bytes, wake);
             }),
+            Action::ExportBoards(every) => session.document().export_boards(every).map(|bytes| {
+                let name = format!("{base} - construction.pdf");
+                self.inbox.save(&name, "pdf", bytes, wake);
+            }),
             Action::ExportViews(f) => session
                 .document()
                 .export_views(f, 300.0)
@@ -1364,6 +1410,9 @@ impl eframe::App for App {
         if self.built.revision != session.revision() {
             if self.built.document.view != session.document().view {
                 self.tools.rest();
+            }
+            if self.built.document.plan != session.document().plan {
+                self.paper.fit(false);
             }
             // An AI may have opened it, or an undo brought it back.
             if self.built.update(&session, busy) {

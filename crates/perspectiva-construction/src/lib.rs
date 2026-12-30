@@ -11,8 +11,10 @@ mod build;
 mod layer;
 mod names;
 mod objects;
+mod setup;
 mod shadows;
 mod shapes;
+mod stages;
 mod station;
 mod touch;
 mod viewport;
@@ -20,10 +22,13 @@ mod viewport;
 pub use annotate::{Dimension, Note, Retouch, RetouchKind, natural_offset};
 pub use build::{ConstructionOptions, build};
 pub use layer::{Color, Group, Layer, Level, LineStyle, Palette, Styles};
+pub use objects::Setting;
 pub use perspectiva_scene::Circle;
 pub use perspectiva_visibility::Light;
+pub use setup::{Named, setup_plan, setup_profile};
 pub use shadows::Lighting;
 pub use shapes::outline;
+pub use stages::{MOST_OBJECTS, Part, Stage, Stages};
 pub use station::metres;
 pub use touch::{Touched, simplified};
 pub use viewport::observer_marks;
@@ -108,6 +113,10 @@ pub struct Drawing {
     pub picture_plane: f64,
     /// Picture millimetres for a metre on that plane.
     pub scale: f64,
+    /// Foot of the upright on that plane, from which objects are measured.
+    pub true_corner: Option<Point3>,
+    /// The objects set up one by one, by rank in the scene, in the order one would.
+    pub constructed: Vec<usize>,
 }
 
 impl Drawing {
@@ -117,6 +126,11 @@ impl Drawing {
 
     pub fn mark(&self, label: &str) -> Option<&Mark> {
         self.marks.iter().find(|m| m.label == label)
+    }
+
+    /// The frame, and the plan over it if there is one among the layers shown.
+    pub fn framed(&self, shown: impl Fn(Layer) -> bool) -> Rect2 {
+        self.extent(|l| l == Layer::PlanView && shown(l))
     }
 
     /// The smallest rectangle holding the frame and the lines and marks on the layers kept.

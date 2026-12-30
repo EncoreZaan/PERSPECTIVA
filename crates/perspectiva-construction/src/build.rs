@@ -69,7 +69,7 @@ pub fn build(scene: &Scene, camera: &Camera, options: ConstructionOptions) -> Re
     b.grids(volume, scene.interior, options.grid);
     b.diagonals(volume);
     let (picture_plane, corner) = b.ground_line(volume, scene.interior);
-    b.objects(scene, &sight, &edges, corner, options.only);
+    let constructed = b.objects(scene, &sight, &edges, corner, options.only);
     b.axes(volume);
     b.principal_lines();
     b.face_diagonals(volume, scene.interior);
@@ -103,9 +103,29 @@ pub fn build(scene: &Scene, camera: &Camera, options: ConstructionOptions) -> Re
         corners: corners(projector, scene, &edges),
         picture_plane,
         scale: projector.focal() / picture_plane,
+        true_corner: corner,
+        constructed,
     };
     drawing.retouch(options.retouches);
     Ok(drawing)
+}
+
+/// The construction of one object by itself, with the lines it shares with others.
+pub(crate) fn alone(
+    scene: &Scene,
+    camera: &Camera,
+    rank: usize,
+    corner: Option<Point3>,
+) -> Result<(Vec<Line>, Vec<Mark>), CameraError> {
+    let projector = &Projector::new(camera)?;
+    let mut b = Builder {
+        projector,
+        window: projector.window(),
+        lines: Vec::new(),
+        marks: Vec::new(),
+    };
+    b.object_alone(scene, rank, corner);
+    Ok((b.lines, b.marks))
 }
 
 /// The ends of the edges seen, once each. Where a straight edge is only cut in two by the way its faces

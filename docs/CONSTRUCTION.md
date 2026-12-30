@@ -20,7 +20,7 @@ Chaque calque s'affiche ou non, avec sa couleur, son épaisseur, son opacité et
 | ● Cercles et diagonales | diagonales et milieux, cercles en perspective |
 | Cotes, textes et retouches | cotes, textes, retouches |
 
-Le niveau (simplifié, intermédiaire, complet) choisit d'un coup ce qui se voit ; un calque réglé à la main garde son réglage. « Complet » montre tout ; les ombres demandent en plus une lumière.
+Le niveau (simplifié, intermédiaire, complet) choisit d'un coup ce qui se voit ; un calque réglé à la main garde son réglage. « Complet » montre tout, sauf le plan, qui se choisit à part ; les ombres demandent en plus une lumière.
 
 ## L'œil rabattu
 
@@ -34,7 +34,11 @@ Les points de distance sont le même procédé pour les diagonales à 45°.
 
 ## Plan au-dessus et rayons visuels
 
-Le plan est posé au-dessus du dessin à l'échelle `f / distance du tableau`. Chaque rayon visuel coupe alors la trace du tableau exactement à la verticale du point qu'il montre : il suffit de descendre. Les parallèles aux murs menées de l'œil coupent la trace au-dessus des points de fuite. Cette construction n'existe que pour un regard horizontal.
+Le plan est posé au-dessus du dessin à l'échelle `f / distance du tableau`. Chaque rayon visuel coupe alors la trace du tableau exactement à la verticale du point qu'il montre : il suffit de descendre. Les parallèles aux murs menées de l'œil coupent la trace au-dessus des points de fuite.
+
+Quand le regard est penché, le tableau l'est aussi : sa trace est prise là où il coupe la hauteur de l'œil, c'est-à-dire sur l'horizon. On descend donc de la trace jusqu'à LH, puis on mène à PF3, où fuient les verticales : l'angle est sur cette ligne.
+
+**« Plan de construction sur le dessin »** : oui ou non, quel que soit le niveau, pour toutes les vues (`plan` dans le projet). Avec lui, la feuille montre le cadre et le plan entier au-dessus ; le reste de la construction s'arrête au cadre, comme sans lui.
 
 ## Construction des objets
 
@@ -51,6 +55,15 @@ Deux arêtes sur une même droite n'en donnent qu'une. Les murs, sols, plafonds 
 Les essais refont cette construction sur le papier seul, avec des intersections de droites, et retombent sur la projection de l'objet.
 
 « Construire cet objet seul » laisse la construction d'un seul objet.
+
+## Étapes et planches
+
+Le dessin terminé est repris dans l'ordre où on le ferait à la main (`Stages`) : l'œil et l'horizon, le plan et les rayons, les points de fuite, la ligne de terre et les hauteurs vraies, les points de mesure, la pièce ou le volume, les quadrillages, puis chaque objet en trois étapes (sa place au sol, sa hauteur et sa boîte, ses arêtes), les pentes, les cercles, les ombres et la mise au net. Chaque trait du dessin est dans une étape, et aucune étape n'en a d'autres : un essai le vérifie. Les textes donnent les vraies longueurs à porter. Au-delà de 60 objets, les plus petits sont dessinés ensemble.
+
+- **À l'écran**, « Pas à pas » trace les étapes l'une après l'autre ; flèches du clavier ou « Lecture ».
+- **Sur papier**, « Planches de construction (PDF) », pour une vue ou pour toutes : toute la construction sur une page, puis le plan et la vue de côté avec l'observateur, le tableau et les rayons, puis les étapes par quatre.
+
+Sur le plan et la vue de côté (`setup_plan`, `setup_profile`), les endroits où les rayons coupent le tableau, mesurés à la règle, redonnent le dessin : c'est ce que vérifient les essais, à un, deux et trois points de fuite.
 
 ## Plans inclinés
 

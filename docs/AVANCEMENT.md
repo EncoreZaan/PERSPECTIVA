@@ -28,7 +28,7 @@ PERSPECTIVA transforme une maquette d'architecture en dessin de perspective exac
 | Caméras | placées sur le plan comme dans Revit, de face, à 45° ou libres, hauteur d'œil réglable, vues multiples |
 | Par-dessus le dessin | cotes, textes, crayon, ligne, cercle, gomme |
 | Sorties | PDF, SVG, DXF, PNG à l'échelle, une vue ou toutes |
-| IA | 61 outils MCP, seuls ou dans la fenêtre ouverte (port 7979) |
+| IA | 64 outils MCP, seuls ou dans la fenêtre ouverte (port 7979) |
 | Diffusion | web hors ligne, installateur Windows, vérifications automatiques à chaque `push` |
 | 0.3.0 : BIMCraft et SketchCraft | extensions officielles dans les deux, projet ouvert suivi en direct, caméras devenues vues, dessin posé sur une feuille |
 | 0.4.0 : à la demande | PERSPECTIVA s'ouvre quand un bouton de BIMCraft ou SketchCraft le demande ; feuilles gardées à jour. Deux cases à cocher |
@@ -42,6 +42,8 @@ PERSPECTIVA transforme une maquette d'architecture en dessin de perspective exac
 | Verre de SketchUp | reconnu par la transparence ou le nom de sa matière ([IMPORT_PIPELINE](IMPORT_PIPELINE.md)) | deux fichiers écrits par le moteur de SketchUp, 2017 et 2021 ; 117 fichiers d'essai sur 137 lus, une villa de 1 006 objets |
 | Montrer sur un iPad | l'ordinateur donne la page et le projet sur le Wi-Fi, avec un code ; l'iPad suit en direct ([IPAD](IPAD.md)) | par l'adresse du Wi-Fi, avec WebKit, le moteur de Safari, réglé comme un iPad Pro : affichage, changement reçu, vues gardées une fois touché, retour, coupure. **Pas sur un vrai iPad** |
 | Construction de chaque objet | mise en place mesurée, empreinte au sol, hauteurs reportées, boîte, diagonales, fuyantes de toutes les arêtes ; tous les objets ou un seul ([CONSTRUCTION](CONSTRUCTION.md)) | la construction refaite à la règle dans les essais ; images de la pièce modèle, d'une maison et d'une villa de 1 006 objets, 28 000 traits en 40 ms |
+| Plan sur le dessin | case « Plan de construction sur le dessin », oui ou non, pour toutes les vues, à l'écran et à l'export ; même quand le regard est penché ([CONSTRUCTION](CONSTRUCTION.md)) | rayons refaits à la règle dans les essais, à 2 et 3 points de fuite ; regardé dans la fenêtre et sur la feuille |
+| Construction pas à pas | bouton « Pas à pas » : chaque étape et chaque objet se tracent dans l'ordre, avec les longueurs à porter. « Exporter », « Planches de construction (PDF) », d'une vue ou de toutes | tous les traits du dessin retrouvés dans les étapes ; planches regardées pour la pièce modèle, une maison et une villa de 1 006 objets (49 pages, 0,2 s) ; dans la fenêtre, avec une image par moments clés |
 | Coupes libres | bouton « Couper » du plan, ou « Coupes » dans les réglages : le long d'une ligne ou à une hauteur ; murs coupés pleins ([GEOMETRY](GEOMETRY.md)) | 60 coupes au hasard contre un autre calcul ; dans la fenêtre, sur une maison |
 | Mac et Linux | l'application se fabrique sur GitHub avec celle de Windows, à chaque étiquette `v…` | ouverte sur un Mac et un Linux de GitHub, fenêtre photographiée. **Pas encore publiée** ; sur Mac elle n'est pas signée : au premier lancement, macOS la refuse, il faut l'autoriser dans Réglages, Confidentialité et sécurité, « Ouvrir quand même » |
 | Textes inclinés | tracés en lettres dans SketchCraft | deux cotes inclinées dans SketchCraft, regardées |
@@ -62,8 +64,7 @@ Rien n'est bloquant. Dans l'ordre d'utilité :
 4. **Relier les IA voulues** au MCP : `perspectiva-mcp config` donne le réglage de chacune, rien n'est écrit tout seul.
 5. Signer le programme d'installation (certificat payant) pour supprimer l'avertissement de Windows.
 6. Proposer les extensions aux catalogues de BIMCraft et SketchCraft : à décider, rien n'a été envoyé.
-7. **Planches de construction** (demandé le 30 décembre 2026, en cours) : pour chaque vue, le plan avec l'observateur et les rayons, puis chaque étape et chaque objet dans l'ordre ; à l'écran et en PDF.
-8. Pédagogie : construction pas à pas animée, exercices, points de vue proposés.
+7. Pédagogie : exercices, points de vue proposés (en cours).
 
 ## Limites connues
 

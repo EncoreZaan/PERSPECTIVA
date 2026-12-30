@@ -41,6 +41,8 @@ Le nombre de points de fuite affiché est **compté** dans la projection, pas d�
 | --- | --- |
 | Simplifié | contours, coupe, LH, PF |
 | Intermédiaire | + fuyantes, ligne de terre, quadrillage du sol |
-| Complet | tous les traits : + points de distance et de mesure, œil rabattu, plan et rayons visuels, plans inclinés, cercles, hauteurs, axes, arêtes cachées… |
+| Complet | tous les traits : + points de distance et de mesure, œil rabattu, plans inclinés, cercles, hauteurs, axes, arêtes cachées… |
+
+Le plan de construction, avec l'observateur et ses rayons, se met sur le dessin ou non par une case à part. « Pas à pas » refait le dessin étape par étape à l'écran ; les planches de construction le font sur papier.
 
 Les 38 calques se règlent ensuite un par un ou par groupe : visibilité, opacité, couleur, épaisseur, tirets. Liste et méthode : [CONSTRUCTION](CONSTRUCTION.md).

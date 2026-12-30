@@ -5,7 +5,8 @@ use perspectiva_export::{Fit, Paper};
 use perspectiva_import::ImportError;
 use perspectiva_project::{BIMCRAFT_EXTENSIONS, OpeningKind, ProjectError, READ_EXTENSIONS, Shape, Template};
 use perspectiva_projection::PerspectiveKind;
-use perspectiva_scene::{Category, Object};
+
+pub use perspectiva_project::{category_name as category, object_name as object};
 
 pub const WALLS: [&str; 4] = ["Est", "Nord", "Ouest", "Sud"];
 
@@ -125,32 +126,6 @@ pub fn floor(floors: &[f64], z: f64) -> String {
         0 => format!("Rez-de-chaussée ({height})"),
         n if n > 0 => format!("Étage {n} ({height})"),
         n => format!("Sous-sol {} ({height})", -n),
-    }
-}
-
-pub fn category(c: Category) -> &'static str {
-    match c {
-        Category::Wall => "Murs",
-        Category::Floor => "Sols",
-        Category::Ceiling => "Plafonds",
-        Category::Roof => "Toitures",
-        Category::Column => "Poteaux et poutres",
-        Category::Stairs => "Escaliers et garde-corps",
-        Category::Site => "Terrain",
-        Category::Door => "Portes",
-        Category::Window => "Fenêtres",
-        Category::Furniture => "Mobilier",
-        Category::Fixture => "Équipements",
-        Category::Unclassified => "Objets",
-    }
-}
-
-/// Its name, or what it is when it is only numbered.
-pub fn object(o: &Object) -> String {
-    if o.name.chars().all(|c| c.is_ascii_digit()) {
-        format!("{} {}", category(o.category), o.name)
-    } else {
-        o.name.clone()
     }
 }
 

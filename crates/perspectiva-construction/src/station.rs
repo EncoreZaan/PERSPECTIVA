@@ -165,21 +165,24 @@ impl Builder<'_> {
     }
 
     /// The plan above the picture, at the scale that puts the picture plane as far from the eye as the
-    /// picture is: sight lines then cross its trace straight above what they show. Only with a level
-    /// sight, when the picture plane is upright.
+    /// picture is: sight lines then cross its trace straight above what they show. A picture that leans
+    /// is traced where it cuts the height of the eye, which is the horizon: sight lines are brought
+    /// down to it, and from there to what they show along the uprights, which run to PF3.
     pub fn plan(&mut self, scene: &Scene, edges: &[DrawnEdge], distance: f64) {
         let p = self.projector;
-        if p.basis().forward.z.abs() > 1e-12 {
-            return;
-        }
-        let (f, volume) = (p.focal(), &scene.volume);
-        let k = f / distance;
+        let tilted = p.basis().forward.z.abs() > 1e-12;
+        let forward = p.basis().forward.truncate();
+        let (f, k) = (p.focal() / forward.length(), p.focal() / distance);
+        let (forward, right) = (forward.normalize_or(Point2::Y), p.basis().right.truncate());
+        let volume = &scene.volume;
         let flat = |q: Point3| {
-            let c = p.to_camera(q);
-            Point2::new(c.x, c.z) * k
+            let q = (q - p.eye()).truncate();
+            Point2::new(q.dot(right), q.dot(forward)) * k
         };
+        let level = p.horizon().map_or(0.0, |h| h.point.y);
+        let top = self.window.max.y.max(if tilted { level } else { f64::MIN });
         let lowest = (0..4).map(|i| flat(volume.corner(i)).y).fold(0.0, f64::min);
-        let eye = Point2::new(0.0, self.window.max.y + self.window.size().y * 0.2 - lowest);
+        let eye = Point2::new(0.0, top + self.window.size().y * 0.2 - lowest);
         let trace = eye.y + f;
         let at = |q: Point3| eye + flat(q);
 
@@ -213,23 +216,37 @@ impl Builder<'_> {
         let mut known = HashSet::new();
         let uprights = edges.iter().filter(|e| e.visible && e.crease).filter_map(|e| {
             let d = e.b - e.a;
-            (d.truncate().length() < 1e-3 * d.length()).then_some(if d.z > 0.0 { e.b } else { e.a })
+            let upright = d.truncate().length() < 1e-3 * d.length();
+            upright.then_some(if d.z > 0.0 { [e.b, e.a] } else { [e.a, e.b] })
         });
-        let corners = volume.edges_along(2).into_iter().map(|e| e[1]);
-        for top in corners.chain(uprights).collect::<Vec<_>>() {
-            let Some(image) = p.project(top) else { continue };
-            let inside = image.x >= self.window.min.x && image.x <= self.window.max.x;
-            if !inside || !known.insert((top.truncate() * 1e3).round().as_i64vec2()) {
+        let corners = volume.edges_along(2).into_iter().map(|e| [e[1], e[0]]);
+        for ends in corners.chain(uprights).collect::<Vec<_>>() {
+            let window = self.window;
+            let mut images = ends.into_iter().filter_map(|q| p.project(q));
+            let seen = if tilted {
+                images.find(|i| window.contains(*i))
+            } else {
+                images
+                    .next()
+                    .filter(|i| i.x >= window.min.x && i.x <= window.max.x)
+            };
+            let Some(image) = seen else { continue };
+            if !known.insert((ends[0].truncate() * 1e3).round().as_i64vec2()) {
                 continue;
             }
-            let (foot, crossing) = (at(top), Point2::new(image.x, trace));
+            let foot = at(ends[0]);
+            let ray = foot - eye;
+            let crossing = Point2::new(if tilted { ray.x * f / ray.y } else { image.x }, trace);
             let far = if foot.y > trace { foot } else { crossing };
             self.line(Layer::SightLines, [eye, far], None);
-            self.line(
-                Layer::SightLines,
-                [crossing, Point2::new(image.x, image.y.min(self.window.max.y))],
-                None,
-            );
+            if tilted {
+                let below = crossing.with_y(level);
+                self.line(Layer::SightLines, [crossing, below], None);
+                self.line(Layer::SightLines, [below, image], None);
+            } else {
+                let down = Point2::new(image.x, image.y.min(window.max.y));
+                self.line(Layer::SightLines, [crossing, down], None);
+            }
         }
         // Parallels to the walls from the eye lead to the vanishing points.
         for v in self.level_points(volume) {

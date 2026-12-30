@@ -61,6 +61,81 @@ struct Known {
     own: Places,
 }
 
+impl Known {
+    fn new() -> Self {
+        Self {
+            places: Places::new(5e-4),
+            segments: HashSet::new(),
+            vanishing: Places::new(1e-2),
+            angles: Places::new(1e-4),
+            lines: HashSet::new(),
+            own: Places::new(1e-2),
+        }
+    }
+}
+
+/// What one reads off to set an object up, metres.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Setting {
+    /// Distances of the corners of its box from the true upright, along the two walls.
+    pub lengths: [Vec<f64>; 2],
+    /// Over the floor, from the lowest.
+    pub heights: Vec<f64>,
+    /// Width, depth and height of its box.
+    pub size: [f64; 3],
+    /// Whether it stands at an angle to the walls.
+    pub turned: bool,
+}
+
+impl Setting {
+    /// `corner` is the foot of the true upright.
+    pub fn of(scene: &Scene, rank: usize, corner: Point3) -> Option<Self> {
+        let object = scene.objects.get(rank)?;
+        let volume = &scene.volume;
+        let b = object.enclosing(volume.yaw);
+        let sorted = |mut all: Vec<f64>| {
+            all.sort_by(f64::total_cmp);
+            all.dedup_by(|a, b| (*a - *b).abs() < 5e-3);
+            all
+        };
+        let [x, y, _] = volume.axes();
+        let lengths = [x, y].map(|d| sorted((0..4).map(|i| (b.corner(i) - corner).dot(d).abs()).collect()));
+        Some(Self {
+            lengths,
+            heights: sorted(
+                heights(object, corner.z)
+                    .into_iter()
+                    .map(|z| z - corner.z)
+                    .collect(),
+            ),
+            size: b.size.to_array(),
+            turned: b.yaw != volume.yaw,
+        })
+    }
+}
+
+/// The levels of an object worth bringing to it, those with the longest edges first.
+fn heights(object: &Object, floor: f64) -> Vec<f64> {
+    let mut found: BTreeMap<i64, (f64, f64)> = BTreeMap::new();
+    for e in object.edges.iter().filter(|e| e.is_crease()) {
+        let d = e.b - e.a;
+        if d.z.abs() < 1e-3 * d.length() {
+            let at = found.entry((e.a.z * 1e3).round() as i64).or_insert((e.a.z, 0.0));
+            at.1 += d.length();
+        }
+    }
+    for z in object.bounds.map(|b| b.z) {
+        found.insert((z * 1e3).round() as i64, (z, f64::INFINITY));
+    }
+    let mut found: Vec<(f64, f64)> = found
+        .into_values()
+        .filter(|h| h.1 >= SHORT && (h.0 - floor).abs() > 1e-3)
+        .collect();
+    found.sort_by(|a, b| b.1.total_cmp(&a.1));
+    found.truncate(MOST_HEIGHTS);
+    found.into_iter().map(|h| h.0).collect()
+}
+
 /// An object of the picture, with the box around it.
 struct Placed<'a> {
     rank: usize,
@@ -69,7 +144,8 @@ struct Placed<'a> {
 }
 
 impl Builder<'_> {
-    /// `corner` is the foot of the upright where heights read true.
+    /// `corner` is the foot of the upright where heights read true. Gives back the objects set up, in the
+    /// order one would.
     pub(crate) fn objects(
         &mut self,
         scene: &Scene,
@@ -77,7 +153,7 @@ impl Builder<'_> {
         edges: &[DrawnEdge],
         corner: Option<Point3>,
         only: Option<&BTreeSet<usize>>,
-    ) {
+    ) -> Vec<usize> {
         let mut seen = vec![false; scene.objects.len()];
         for e in edges.iter().filter(|e| e.visible) {
             if let Some(s) = seen.get_mut(e.object) {
@@ -85,14 +161,8 @@ impl Builder<'_> {
             }
         }
         let volume = &scene.volume;
-        let mut known = Known {
-            places: Places::new(5e-4),
-            segments: HashSet::new(),
-            vanishing: Places::new(1e-2),
-            angles: Places::new(1e-4),
-            lines: HashSet::new(),
-            own: Places::new(1e-2),
-        };
+        let mut known = Known::new();
+        let mut done = Vec::new();
         for (rank, object) in scene.visible() {
             // What stands in the room is part of it even with something in front.
             let middle = (object.bounds[0] + object.bounds[1]) / 2.0;
@@ -102,26 +172,62 @@ impl Builder<'_> {
             if !shown || object.category == Category::Site || only.is_some_and(|o| !o.contains(&rank)) {
                 continue;
             }
-            let placed = Placed {
-                rank,
-                object,
-                enclosing: object.enclosing(volume.yaw),
-            };
-            self.carry_edges(&placed, volume, &mut known);
-            let c = object.category;
-            // Walls and floors are what the rest is measured from.
-            if !matches!(
-                c,
-                Category::Wall | Category::Floor | Category::Ceiling | Category::Roof
-            ) {
-                self.set_up(&placed, volume, &mut known);
-                self.footprint(&placed, volume, &mut known);
-                if let Some(corner) = corner {
-                    self.measure(&placed, volume, corner, &mut known);
-                    self.raise(&placed, volume, corner, &mut known);
-                }
+            if self.set_up_object(scene, rank, corner, &mut known) {
+                done.push(rank);
             }
         }
+        // Doors and windows first, then from the largest to the smallest: the order one works in.
+        let first = |i: usize| scene.objects.get(i).is_some_and(|o| o.category.is_side());
+        let size = |i: usize| {
+            let o = scene.objects.get(i);
+            o.map_or(0.0, |o| (o.bounds[1] - o.bounds[0]).length())
+        };
+        done.sort_by(|a, b| {
+            let kinds = first(*b).cmp(&first(*a));
+            kinds.then(size(*b).total_cmp(&size(*a)))
+        });
+        done
+    }
+
+    /// Everything that sets one object up. Whether it is more than edges carried on: walls and floors
+    /// are what the rest is measured from.
+    fn set_up_object(
+        &mut self,
+        scene: &Scene,
+        rank: usize,
+        corner: Option<Point3>,
+        known: &mut Known,
+    ) -> bool {
+        let Some(object) = scene.objects.get(rank) else {
+            return false;
+        };
+        let volume = &scene.volume;
+        let placed = Placed {
+            rank,
+            object,
+            enclosing: object.enclosing(volume.yaw),
+        };
+        let fixed = matches!(
+            object.category,
+            Category::Wall | Category::Floor | Category::Ceiling | Category::Roof
+        );
+        if !fixed {
+            if let Some(corner) = corner {
+                self.measure(&placed, volume, corner, known);
+            }
+            self.footprint(&placed, volume, known);
+            if let Some(corner) = corner {
+                self.raise(&placed, volume, corner, known);
+            }
+            self.set_up(&placed, volume, known);
+        }
+        self.carry_edges(&placed, volume, known);
+        !fixed
+    }
+
+    /// The construction of one object, whatever others share of it.
+    pub(crate) fn object_alone(&mut self, scene: &Scene, rank: usize, corner: Option<Point3>) {
+        self.set_up_object(scene, rank, corner, &mut Known::new());
     }
 
     /// A segment, once whatever number of objects have it.
@@ -300,27 +406,7 @@ impl Builder<'_> {
     /// The heights of the object, marked on the upright of the picture plane and brought to it along the
     /// walls: two lines that run to the same points as the walls do.
     fn raise(&mut self, p: &Placed, volume: &UprightBox, corner: Point3, known: &mut Known) {
-        let mut heights: BTreeMap<i64, (f64, f64)> = BTreeMap::new();
-        for e in p.object.edges.iter().filter(|e| e.is_crease()) {
-            let d = e.b - e.a;
-            if d.z.abs() < 1e-3 * d.length() {
-                let at = heights
-                    .entry((e.a.z * 1e3).round() as i64)
-                    .or_insert((e.a.z, 0.0));
-                at.1 += d.length();
-            }
-        }
-        let [low, high] = [p.object.bounds[0].z, p.object.bounds[1].z];
-        for z in [low, high] {
-            heights.insert((z * 1e3).round() as i64, (z, f64::INFINITY));
-        }
-        let mut heights: Vec<(f64, f64)> = heights
-            .into_values()
-            .filter(|h| h.1 >= SHORT && (h.0 - corner.z).abs() > 1e-3)
-            .collect();
-        heights.sort_by(|a, b| b.1.total_cmp(&a.1));
-        heights.truncate(MOST_HEIGHTS);
-
+        let heights = heights(p.object, corner.z);
         let [x, y, _] = volume.axes();
         let from_walls = |q: &Point3| (*q - corner).dot(x).abs() + (*q - corner).dot(y).abs();
         let feet = [0, 1, 2, 3].map(|i| p.enclosing.corner(i).with_z(corner.z));
@@ -331,11 +417,11 @@ impl Builder<'_> {
             return;
         };
         let turning = corner + y * (foot - corner).dot(y);
-        let top = heights.iter().map(|h| h.0).fold(corner.z, f64::max);
+        let top = heights.iter().copied().fold(corner.z, f64::max);
         for q in [corner, turning, foot] {
             self.once(known, Layer::ObjectHeights, q, q.with_z(top), p.rank);
         }
-        for (z, _) in heights {
+        for z in heights {
             let [a, b, c] = [corner, turning, foot].map(|q| q.with_z(z));
             self.once(known, Layer::ObjectHeights, a, b, p.rank);
             self.once(known, Layer::ObjectHeights, b, c, p.rank);

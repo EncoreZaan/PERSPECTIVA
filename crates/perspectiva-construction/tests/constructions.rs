@@ -149,6 +149,50 @@ fn sight_lines_cross_the_picture_plane_above_what_they_show() {
     );
 }
 
+/// Looking down, the plan gives a place on the horizon, and the corner is between it and PF3.
+#[test]
+fn sight_lines_of_a_picture_that_leans_come_down_by_the_horizon() {
+    for pitch in [-0.3, 0.2] {
+        let mut c = oblique(&VOLUME, Side::Interior, 0.6);
+        c.pitch = pitch;
+        let d = draw(&room(), &c, Default::default());
+        let p = Projector::new(&c).unwrap();
+        let eye = d
+            .marks
+            .iter()
+            .find(|m| m.layer == Layer::PlanView && m.label == "O");
+        let eye = eye.unwrap().at;
+        let trace = d.marks.iter().find(|m| m.label == "T").unwrap().at.y;
+        let horizon = p.horizon().unwrap().point.y;
+        let pf3 = p.vanishing_point(Vector3::Z).unwrap().finite().unwrap();
+        let near = |a: Point2, b: Point2| a.distance(b) < 1e-6;
+        let mut drawn = 0;
+        // Those of the table, then the far one of the room.
+        for (x, y) in [(1.9, 1.8), (3.3, 1.8), (3.3, 2.6), (1.9, 2.6), (5.0, 4.0)] {
+            let foot = Point3::new(x, y, 0.0);
+            let q = foot.truncate() - c.eye.truncate();
+            let (s, co) = c.heading.sin_cos();
+            let plan = eye + Point2::new(s * q.x - co * q.y, co * q.x + s * q.y) * d.scale;
+            let ray = Line2::through(eye, plan).unwrap();
+            let x = ray.point.x + ray.direction.x * (trace - ray.point.y) / ray.direction.y;
+            let below = Point2::new(x, horizon);
+            let upright = Line2::through(below, pf3).unwrap();
+            for z in [0.0, 0.75] {
+                let image = p.project(foot.with_z(z)).unwrap();
+                assert!(upright.distance(image) < 1e-6);
+            }
+            let mut rays = d.layer(Layer::SightLines);
+            if rays.any(|l| near(l.a, Point2::new(x, trace)) && near(l.b, below)) {
+                let mut rays = d.layer(Layer::SightLines);
+                assert!(rays.any(|l| near(l.a, below) && upright.distance(l.b) < 1e-6));
+                drawn += 1;
+            }
+        }
+        // Looking up, the table is out of the picture.
+        assert!(drawn >= if pitch < 0.0 { 4 } else { 1 }, "{drawn}");
+    }
+}
+
 #[test]
 fn a_circle_goes_through_the_images_of_its_points() {
     let circle = Circle {

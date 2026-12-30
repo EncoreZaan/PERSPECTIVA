@@ -148,6 +148,7 @@
   "hidden": [],
   "grid": 0.5,
   "level": "intermediate",
+  "plan": false,
   "layers": {
     "object_diagonals": true,
     "object_vanishing": true,

@@ -38,7 +38,8 @@ impl Paper {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Fit {
-    /// The picture's frame; construction beyond it is cut.
+    /// The picture's frame, and the plan over it if it is shown; other construction beyond the frame
+    /// is cut.
     #[default]
     Frame,
     /// The frame and every construction line, out to the vanishing points.
@@ -105,6 +106,8 @@ pub struct Sheet {
     pub layers: Vec<(Layer, LineStyle)>,
     /// Strokes made by hand, each with its style.
     pub freehand: Vec<(Vec<Point2>, LineStyle)>,
+    /// Frames of the other pictures of the same sheet.
+    pub others: Vec<Rect2>,
 }
 
 /// Strokes that follow each other end to end, made into one line: it is dashed and joined as one.
@@ -122,7 +125,7 @@ fn chained(strokes: impl Iterator<Item = [Point2; 2]>) -> Vec<Vec<Point2>> {
 /// What of the drawing goes on the sheet.
 fn shown_of(drawing: &Drawing, options: &SheetOptions) -> Rect2 {
     match options.fit {
-        Fit::Frame => drawing.window,
+        Fit::Frame => drawing.framed(|l| options.layers.contains_key(&l)),
         Fit::Construction => drawing.extent(|l| options.layers.contains_key(&l)),
     }
 }
@@ -147,24 +150,40 @@ impl Sheet {
         let source = shown_of(drawing, options);
         let scale = (room.size() / source.size()).min_element();
         let place = |p: Point2| room.center() + (p - source.center()) * scale;
-        let shown = Rect2 {
-            min: place(source.min),
-            max: place(source.max),
-        }
-        .grown(1e-9);
+        let placed = |r: &Rect2| Rect2 {
+            min: place(r.min),
+            max: place(r.max),
+        };
+        let (whole, within) = (placed(&source).grown(1e-9), placed(&drawing.window).grown(1e-9));
+        // Beside the frame, a framed drawing has the plan and nothing else.
+        let area = |l: Layer| {
+            if options.fit == Fit::Frame && !l.is_of_plan() {
+                within
+            } else {
+                whole
+            }
+        };
 
         let mut strokes = Vec::with_capacity(drawing.lines.len());
         // From the bottom layer to the top one; within a layer, in the drawing's order.
         for layer in Layer::ALL.into_iter().filter(|l| keep(*l)) {
+            let shown = area(layer);
             for l in drawing.layer(layer) {
-                if let Some([a, b]) = shown.clip_segment([place(l.a), place(l.b)]) {
+                let ends = [place(l.a), place(l.b)];
+                // Out of the frame, the horizon is still where the sight lines of the plan turn.
+                let apart = || whole.clip_segment(ends).filter(|_| layer == Layer::Horizon);
+                if let Some([a, b]) = shown.clip_segment(ends).or_else(apart) {
                     strokes.push(Stroke { layer, a, b });
                 }
             }
         }
         let mut texts = Vec::new();
         for m in drawing.marks.iter().filter(|m| keep(m.layer)) {
+            let mut shown = area(m.layer);
             let mut at = place(m.at);
+            if m.layer == Layer::Horizon && !(shown.min.y..=shown.max.y).contains(&at.y) {
+                shown = whole;
+            }
             if !shown.contains(at) {
                 // The label of a level line that is cut follows the line to the edge.
                 let crosses = at.y >= shown.min.y && at.y <= shown.max.y;
@@ -225,17 +244,14 @@ impl Sheet {
             let strokes = f
                 .points
                 .windows(2)
-                .filter_map(|w| shown.clip_segment([place(w[0]), place(w[1])]));
+                .filter_map(|w| area(Layer::Retouch).clip_segment([place(w[0]), place(w[1])]));
             let style = LineStyle {
                 opacity: f.style.opacity * over.opacity,
                 ..f.style
             };
             freehand.extend(chained(strokes).into_iter().map(|p| (p, style)));
         }
-        let frame = Rect2 {
-            min: place(drawing.window.min),
-            max: place(drawing.window.max),
-        };
+        let frame = placed(&drawing.window);
         let layers = options.layers.iter().map(|(l, s)| (*l, *s)).collect();
         Ok(Self {
             size,
@@ -245,6 +261,7 @@ impl Sheet {
             texts,
             layers,
             freehand,
+            others: Vec::new(),
         })
     }
 
@@ -258,10 +275,15 @@ impl Sheet {
         self.texts.iter().filter(move |t| t.layer == layer)
     }
 
-    /// The four sides of the frame.
-    pub(crate) fn frame_sides(&self) -> [[Point2; 2]; 4] {
-        let r = &self.frame;
-        let c = [r.min, r.min.with_x(r.max.x), r.max, r.max.with_x(r.min.x)];
-        std::array::from_fn(|i| [c[i], c[(i + 1) % 4]])
+    /// The four sides of each frame.
+    pub(crate) fn frame_sides(&self) -> Vec<[Point2; 2]> {
+        let sides = |r: &Rect2| -> [[Point2; 2]; 4] {
+            let c = [r.min, r.min.with_x(r.max.x), r.max, r.max.with_x(r.min.x)];
+            std::array::from_fn(|i| [c[i], c[(i + 1) % 4]])
+        };
+        std::iter::once(&self.frame)
+            .chain(&self.others)
+            .flat_map(sides)
+            .collect()
     }
 }

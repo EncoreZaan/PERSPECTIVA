@@ -1,6 +1,7 @@
 //! Writes a [`Drawing`] to files. All formats are written from one [`Sheet`], so they hold the same
 //! lines at the same places.
 
+mod board;
 mod dxf;
 mod font;
 mod pdf;
@@ -8,6 +9,7 @@ mod png;
 mod sheet;
 mod svg;
 
+pub use board::{Panel, boards};
 pub use sheet::{Fit, Paper, Sheet, SheetOptions, Stroke, Text};
 
 use perspectiva_construction::Drawing;
@@ -64,6 +66,16 @@ pub fn export(drawing: &Drawing, options: &SheetOptions, format: Format) -> Resu
         Format::Dxf => Ok(dxf::write(&sheet).into_bytes()),
         Format::Png => png::write(&sheet, options.dpi),
     }
+}
+
+/// Sheets laid out as boards, as the pages of one PDF.
+pub fn export_sheets(sheets: &[Sheet]) -> Vec<u8> {
+    pdf::write(sheets)
+}
+
+/// One of them as a picture.
+pub fn picture_of(sheet: &Sheet, dpi: f64) -> Result<Vec<u8>, ExportError> {
+    png::write(sheet, dpi)
 }
 
 /// Several drawings as the pages of one PDF.

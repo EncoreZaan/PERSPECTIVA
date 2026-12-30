@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use perspectiva_construction::{Layer, Level, Note, Palette, Retouch, RetouchKind, Touched};
-use perspectiva_export::Format;
+use perspectiva_export::{Format, Sheet};
 use perspectiva_geometry::Point2;
 use perspectiva_import::{Camera, Sight};
 use perspectiva_project::*;
@@ -606,6 +606,7 @@ fn only_what_changes_the_lines_asks_for_a_new_drawing() {
 fn strength_and_levels_are_those_shown_and_exported() {
     let mut d = dressed();
     d.level = Level::Complete;
+    d.show_plan(true);
     assert!(Layer::ALL.into_iter().all(|l| d.shows(l)), "every line there is");
     let full = d.styles.of(Layer::Slopes, d.palette).opacity;
     assert!((d.style(Layer::Slopes).opacity - full * 0.5).abs() < 1e-6);
@@ -732,4 +733,129 @@ fn corners_are_those_of_the_room() {
     top.sort_unstable();
     top.dedup();
     assert_eq!(top, [[0, 0], [0, 4000], [5000, 0], [5000, 4000]]);
+}
+
+#[test]
+fn boards_tell_how_each_view_is_made() {
+    let mut d = Document::new(Template::FurnishedRoom);
+    let making = d.making(d.world()).unwrap();
+    assert_eq!(making.stages.list.len(), making.steps.len());
+    // Every piece of furniture has its own stages, under its own name, with its own lengths.
+    for id in ["sofa", "bookcase"] {
+        let Some(rank) = making.scene.objects.iter().position(|o| o.id == id) else {
+            continue;
+        };
+        let own = making.stages.list.iter().zip(&making.steps);
+        let own: Vec<&Step> = own
+            .filter(|(s, _)| s.object == Some(rank))
+            .map(|(_, t)| t)
+            .collect();
+        assert_eq!(own.len(), 3, "{id}");
+        let name = object_name(&making.scene.objects[rank]);
+        assert!(
+            own.iter()
+                .all(|t| t.title.starts_with(&name) && !t.text.is_empty())
+        );
+    }
+    let furniture = making.scene.objects.iter().enumerate();
+    let furniture = furniture.filter(|(_, o)| o.category == perspectiva_scene::Category::Furniture);
+    for (i, o) in furniture {
+        let told = making.stages.list.iter().filter(|s| s.object == Some(i)).count();
+        assert!(told > 0, "{}", o.name);
+    }
+
+    // The whole on a sheet, then the plan, the side view and the stages four by four.
+    let pages = |pdf: &[u8]| String::from_utf8_lossy(pdf).matches("/Type /Page\n").count();
+    let count = 1 + (2 + making.steps.len()).div_ceil(4);
+    assert_eq!(pages(&d.export_boards(false).unwrap()), count);
+    let (png, all) = d.board_picture(count - 1, 40.0).unwrap();
+    assert!(png.starts_with(b"\x89PNG") && all == count);
+    assert!(d.board_picture(count, 40.0).is_err());
+
+    // Every view has its own boards, and telling them changes nothing.
+    d.add_view(None);
+    d.compose(ViewRequest::new(View::ThreePoint, 0));
+    let before = d.clone();
+    let own = d.making(d.world()).unwrap().steps;
+    assert!(own.iter().any(|s| s.text.contains("PF3")));
+    let second = 1 + (2 + own.len()).div_ceil(4);
+    assert_eq!(pages(&d.export_boards(true).unwrap()), count + second);
+    assert_eq!(d, before);
+}
+
+#[test]
+fn numbered_objects_are_named_after_what_they_are() {
+    let mut o = Document::new(Template::FurnishedRoom).world().objects.remove(0);
+    o.category = perspectiva_scene::Category::Door;
+    for (name, said) in [
+        ("100015", "Porte 100015"),
+        ("door 100015", "Porte 100015"),
+        ("Porte d'entrée", "Porte d'entrée"),
+        ("Chaise 2", "Chaise 2"),
+    ] {
+        o.name = name.into();
+        assert_eq!(object_name(&o), said);
+    }
+}
+
+#[test]
+fn the_plan_is_laid_over_the_drawing_when_asked_for() {
+    let mut d = Document::new(Template::FurnishedRoom);
+    d.compose(ViewRequest::new(View::TwoPoint, 0));
+    let of_plan = [Layer::PlanView, Layer::SightLines];
+    d.level = Level::Complete;
+    assert!(of_plan.iter().all(|l| !d.shows(*l)), "no level lays it");
+    let drawing = d.drawing().unwrap();
+    let page = |d: &Document| Sheet::lay_out(&drawing, &d.sheet_options(100.0)).unwrap();
+    let bare = page(&d);
+    d.show_plan(true);
+    assert!(of_plan.iter().all(|l| d.shows(*l)));
+    let with = page(&d);
+    // The plan is whole on the paper, over the frame, and everything else stays in the frame.
+    let count = |s: &Sheet, l: Layer| s.strokes.iter().filter(|t| t.layer == l).count();
+    assert_eq!(count(&bare, Layer::PlanView), 0);
+    assert!(count(&with, Layer::PlanView) >= drawing.layer(Layer::PlanView).count());
+    assert!(with.frame.size().y < bare.frame.size().y);
+    let frame = with.frame.grown(1e-6);
+    for s in &with.strokes {
+        if s.layer == Layer::PlanView && s.a.x != s.b.x {
+            assert!(s.a.y > frame.max.y || s.a.y < with.size.y);
+        }
+        // Crosses that mark points are as wide as they are.
+        let inside = frame.grown(1.3);
+        assert!(
+            of_plan.contains(&s.layer) || inside.contains(s.a) && inside.contains(s.b),
+            "{s:?}"
+        );
+    }
+    // Looking down, the horizon is over the frame: it is where the rays turn, and is drawn.
+    let mut down = d.clone();
+    down.compose(ViewRequest::new(View::ThreePoint, 1));
+    let drawing = down.drawing().unwrap();
+    let seen = |d: &Document| {
+        let s = Sheet::lay_out(&drawing, &d.sheet_options(100.0)).unwrap();
+        s.strokes.iter().any(|t| t.layer == Layer::Horizon) && s.texts.iter().any(|t| t.text == "LH")
+    };
+    assert!(seen(&down));
+    down.show_plan(false);
+    assert!(!seen(&down));
+
+    // Kept with the project, for all its views; one of its layers can be hidden alone.
+    d.keep_view();
+    let read = Document::from_json(&d.to_json().unwrap()).unwrap();
+    assert!(read.plan && read == d);
+    d.show_layer(Layer::SightLines, false);
+    assert!(d.shows(Layer::PlanView) && !d.shows(Layer::SightLines) && d.plan);
+    d.show_layer(Layer::PlanView, false);
+    assert!(!d.plan && d.layers.is_empty());
+    d.show_layer(Layer::PlanView, true);
+    assert!(d.plan && d.shows(Layer::PlanView) && !d.shows(Layer::SightLines));
+
+    // Before, it was a layer like others.
+    let mut old: serde_json::Value = serde_json::from_str(&d.to_json().unwrap()).unwrap();
+    old["schema"] = 4.into();
+    old.as_object_mut().unwrap().remove("plan");
+    old["layers"] = serde_json::json!({ "plan_view": true });
+    let d = Document::from_json(&old.to_string()).unwrap();
+    assert!(d.shows(Layer::PlanView) && !d.shows(Layer::SightLines));
 }

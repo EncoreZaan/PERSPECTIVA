@@ -245,6 +245,10 @@ pub struct Document {
     /// Spacing of the construction grids, metres.
     pub grid: f64,
     pub level: Level,
+    /// Whether the construction plan is laid over the drawing, with the sight lines that come down from
+    /// it: whatever the level says.
+    #[serde(default)]
+    pub plan: bool,
     /// Layers turned on or off whatever the level says.
     #[serde(default)]
     pub layers: BTreeMap<Layer, bool>,
@@ -358,6 +362,7 @@ impl Document {
             hidden: BTreeSet::new(),
             grid: if template == Template::Cube { 0.25 } else { 0.5 },
             level: Level::default(),
+            plan: false,
             layers: BTreeMap::new(),
             styles: Styles::default(),
             palette: Palette::default(),
@@ -1205,10 +1210,17 @@ impl Document {
     }
 
     pub fn shows(&self, layer: Layer) -> bool {
-        self.layers
-            .get(&layer)
-            .copied()
-            .unwrap_or_else(|| layer.is_in(self.level))
+        let own = self.layers.get(&layer).copied();
+        if layer.is_of_plan() {
+            return self.plan && own.unwrap_or(true);
+        }
+        own.unwrap_or_else(|| layer.is_in(self.level))
+    }
+
+    /// Lays the construction plan over the drawing, or takes it away.
+    pub fn show_plan(&mut self, shown: bool) {
+        self.plan = shown;
+        self.layers.retain(|l, _| !l.is_of_plan());
     }
 
     /// How a layer is drawn, the strength of the construction included.
@@ -1266,6 +1278,7 @@ impl Document {
         for l in Layer::ALL.into_iter().filter(|l| l.group().is_construction()) {
             self.layers.insert(l, l == layer);
         }
+        self.plan = layer.is_of_plan();
         self.layers.insert(layer, true);
     }
 
@@ -1279,7 +1292,15 @@ impl Document {
 
     /// Shows or hides a layer, whatever the level says.
     pub fn show_layer(&mut self, layer: Layer, shown: bool) {
-        if shown == layer.is_in(self.level) {
+        if layer.is_of_plan() {
+            let of_plan = Layer::ALL.into_iter().filter(|l| l.is_of_plan());
+            let now: Vec<(Layer, bool)> = of_plan
+                .map(|l| (l, if l == layer { shown } else { self.shows(l) }))
+                .collect();
+            self.show_plan(now.iter().any(|n| n.1));
+            let plan = self.plan;
+            self.layers.extend(now.into_iter().filter(|n| plan && !n.1));
+        } else if shown == layer.is_in(self.level) {
             self.layers.remove(&layer);
         } else {
             self.layers.insert(layer, shown);
@@ -1380,8 +1401,9 @@ impl Document {
         #[derive(Deserialize)]
         struct Header {
             schema: u32,
+            plan: Option<bool>,
         }
-        let Header { schema } = serde_json::from_str(text)?;
+        let Header { schema, plan } = serde_json::from_str(text)?;
         if schema > SCHEMA {
             return Err(ProjectError::Newer {
                 found: schema,
@@ -1394,8 +1416,16 @@ impl Document {
         let mut d: Self = serde_json::from_str(text)?;
         // Format 1 had a single view, kept in `observer` alone; format 2 had no light, no
         // annotations and no opacities, whose absence means none and full; format 3 had no view that
-        // came from the camera of another program; format 4 had no cuts.
+        // came from the camera of another program; format 4 had no cuts and
+        // had the plan come with the level.
         d.schema = SCHEMA;
+        if plan.is_none() {
+            // The plan was a layer like others: it stays where it was asked for by itself.
+            for l in Layer::ALL.into_iter().filter(|l| l.is_of_plan()) {
+                let shown = d.layers.remove(&l) == Some(true);
+                d.show_layer(l, shown);
+            }
+        }
         d.maquette = maquette;
         d.keep_view();
         d.check()?;

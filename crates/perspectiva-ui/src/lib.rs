@@ -9,5 +9,6 @@ mod paper;
 mod plan;
 mod space;
 mod tools;
+mod walk;
 
 pub use app::App;

@@ -290,6 +290,11 @@ impl Layer {
         self.facts().group
     }
 
+    /// Whether it is of the plan laid over the drawing, which is asked for apart from the levels.
+    pub fn is_of_plan(self) -> bool {
+        matches!(self, Self::PlanView | Self::SightLines)
+    }
+
     pub fn is_in(self, level: Level) -> bool {
         match self.facts().level {
             Level::Simplified => true,

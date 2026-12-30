@@ -20,7 +20,25 @@ fn main() -> Result<(), Box<dyn Error>> {
             folder.join(format!("{name}-all.png")),
             d.export(Format::Png, 150.0)?,
         )?;
+        std::fs::write(folder.join(format!("{name}-boards.pdf")), d.export_boards(false)?)?;
+        for page in 0..5 {
+            let (png, _) = d.board_picture(page, 110.0)?;
+            std::fs::write(folder.join(format!("{name}-board-{page}.png")), png)?;
+        }
         d.level = Level::Simplified;
+        // Framed, with the plan over it; then looking down.
+        let mut plan = d.clone();
+        plan.sheet.fit = Fit::Frame;
+        plan.show_plan(true);
+        std::fs::write(
+            folder.join(format!("{name}-plan.png")),
+            plan.export(Format::Png, 110.0)?,
+        )?;
+        plan.compose(ViewRequest::new(View::ThreePoint, 1));
+        std::fs::write(
+            folder.join(format!("{name}-plan-3pt.png")),
+            plan.export(Format::Png, 110.0)?,
+        )?;
         // Each part of how objects are set up on its own, then one object with all of it.
         let mut own = d.clone();
         own.sheet.fit = Fit::Frame;
