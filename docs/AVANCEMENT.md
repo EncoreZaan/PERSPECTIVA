@@ -153,6 +153,7 @@ Les commandes à passer avant de rendre un travail sont dans [AGENTS.md](../AGEN
 - Le croquis est en millimètres d'image et ses textes grandissent avec la feuille (`Mark::height_at`), à la différence des autres noms.
 - Deux textes dans la fenêtre ne doivent pas porter le même nom qu'un onglet : les essais d'interface cherchent par nom.
 - Une nouvelle option de feuille ou de croquis doit entrer dans `draws_like` (`document.rs`), sinon la fenêtre garde l'ancien dessin.
+- GitHub prend le dernier Rust stable, dont clippy peut refuser ce que celui de l'ordinateur accepte. Comparer `rustc --version` avec la version affichée par GitHub avant de publier.
 - Un seul appareil graphique à la fois dans les essais d'interface, sinon le pilote DirectX 12 de certaines machines tombe.
 - Le port 7878 est souvent pris par un autre logiciel : PERSPECTIVA utilise 7979.
 - `ipad.zip` doit être à côté du programme : la publication le fait ; pour un essai, donner le sien par `PERSPECTIVA_IPAD`.

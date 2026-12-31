@@ -271,7 +271,7 @@ impl Sketch {
                 tip + DVec2::from_angle(turn).rotate(sight) * 0.5,
             );
         }
-        (tip.y > level - LETTER).then(|| at.x + sight.x * (level - at.y) / sight.y)
+        (tip.y > level - LETTER).then_some(at.x + sight.x * (level - at.y) / sight.y)
     }
 
     /// The names in a column on the right, each joined to its object. Gives where the column ends.
