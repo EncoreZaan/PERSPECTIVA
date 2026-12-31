@@ -47,7 +47,7 @@ Demande : « voir absolument tous les traits de construction », « pouvoir chan
 | « Pas à pas », planches, guide | commencent par le croquis, une étape pour les carrés | dans la fenêtre et sur les planches |
 | IA | `set_construction` : `everything`, `sketch`, `side`, `group_strengths` | essai du protocole |
 
-Vitesse inchangée : 1 200 objets, 50 à 60 ms ; 5 300 objets, 210 à 245 ms, tous traits et soleil. **Pas essayé** : sur un vrai iPad, ni une planche imprimée.
+Vitesse inchangée : 1 200 objets, 50 à 60 ms ; 5 300 objets, 210 à 245 ms, tous traits et soleil. Version publiée par GitHub installée sur un PC Windows : le programme pour les IA y répond en 0.7.0 et montre tous les traits ; la fenêtre installée n'a pas été regardée. **Pas essayé** : sur un vrai iPad, ni une planche imprimée.
 
 À savoir : à deux points de fuite et à 45°, Dc1 et Dc2 tombent près du point principal, et les noms s'y serrent. Dans un dessin complet de maison, quelques fuyantes d'objets inclinés vont jusqu'au bord de la feuille : leur point de fuite est au-delà.
 
