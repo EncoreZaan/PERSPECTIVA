@@ -1,6 +1,6 @@
 # Avancement
 
-État au 31 décembre 2026 : version 0.7.0, pour Windows, Mac, Linux et iPad. Ce document suffit pour reprendre le projet sans l'historique des discussions. À mettre à jour à chaque chantier fini.
+État au 31 décembre 2026 : version 0.7.1, pour Windows, Mac, Linux et iPad. Ce document suffit pour reprendre le projet sans l'historique des discussions. À mettre à jour à chaque chantier fini.
 
 ## En une phrase
 
@@ -33,6 +33,18 @@ PERSPECTIVA transforme une maquette d'architecture en dessin de perspective exac
 | 0.3.0 : BIMCraft et SketchCraft | extensions officielles dans les deux, projet ouvert suivi en direct, caméras devenues vues, dessin posé sur une feuille |
 | 0.4.0 : à la demande | PERSPECTIVA s'ouvre quand un bouton de BIMCraft ou SketchCraft le demande ; feuilles gardées à jour. Deux cases à cocher |
 
+### 0.7.1 : 45G et 45D
+
+Demande : « il y a deux points de fuite 45G et 45D […] il te manque des points de fuite ». C'est la méthode de ses planches : PF au centre de l'horizon, 45G à gauche, 45D à droite ([CONSTRUCTION](CONSTRUCTION.md), « Carrés et diagonales »).
+
+| Chantier | Contenu | Essayé |
+| --- | --- | --- |
+| 45G, 45D et PF | points de fuite, à tous les niveaux, de face et à 45° ; ils remplacent D1 et D2 dans ces vues, et Dc1 et Dc2 partout | positions refaites par la focale dans les essais ; pièce modèle à 1, 2 et 3 points regardée |
+| Vrais carrés | leurs diagonales vont donc à ces points ; avant, les cases étaient des rectangles ajustés à la pièce | profondeurs retrouvées à la règle |
+| Points hors de la feuille | flèche, nom et distance au cadre sur la feuille ; flèche et nom au bord de la fenêtre | distance recalculée à part ; regardé sur la feuille et dans la fenêtre |
+
+Une fois, l'essai `perspectiva-ui --lib` a tout réussi puis est tombé en se fermant (0xc0000409), pendant que l'ordinateur était très occupé. Pas revu en huit passages : à surveiller, sans doute un pilote graphique.
+
 ### 0.7.0 : tous les traits, comme sur une planche à la main
 
 Demande : « voir absolument tous les traits de construction », « pouvoir changer leurs opacités », et un dessin comme les croquis d'école fournis en exemple (plan en carrés dans le coin, observateur, objets nommés, HSP, hauteurs, fuyantes sur toute la feuille). Méthode : [CONSTRUCTION](CONSTRUCTION.md).
@@ -42,14 +54,14 @@ Demande : « voir absolument tous les traits de construction », « pouvoir chan
 | « Tous les traits » | un bouton au-dessus du dessin montre les 42 calques, croquis et plan compris, et cadre le tout ; touché de nouveau, il rend les réglages d'avant | dans la fenêtre ; dessin et feuille contrôlés par un essai |
 | Opacités | deux curseurs au-dessus du dessin (construction 0 à 200 %, dessin fini), un par groupe, un par calque | dans la fenêtre ; calcul contrôlé par un essai |
 | Croquis de plan | `sketch.rs` : plan coté en carrés, observateur et flèche, objets nommés, HSP, mur d'en face ou façade ; case oui ou non | mesuré à la règle dans les essais ; pièce modèle à 1, 2 et 3 points de fuite, cube, maison dedans et dehors, regardés |
-| Carrés et diagonales | `squares.rs` : Dc1 et Dc2, sol, murs, plafond ; côté automatique ou choisi | profondeurs retrouvées à la règle dans les essais |
+| Carrés et diagonales | `squares.rs` : sol, murs, plafond ; côté automatique ou choisi | profondeurs retrouvées à la règle dans les essais |
 | Horizon et ligne de terre | d'un bord à l'autre de la feuille, LT graduée partout | essai de mise en page, images regardées |
 | « Pas à pas », planches, guide | commencent par le croquis, une étape pour les carrés | dans la fenêtre et sur les planches |
 | IA | `set_construction` : `everything`, `sketch`, `side`, `group_strengths` | essai du protocole |
 
 Vitesse inchangée : 1 200 objets, 50 à 60 ms ; 5 300 objets, 210 à 245 ms, tous traits et soleil. Version publiée par GitHub installée sur un PC Windows : le programme pour les IA y répond en 0.7.0 et montre tous les traits ; la fenêtre installée n'a pas été regardée. **Pas essayé** : sur un vrai iPad, ni une planche imprimée.
 
-À savoir : à deux points de fuite et à 45°, Dc1 et Dc2 tombent près du point principal, et les noms s'y serrent. Dans un dessin complet de maison, quelques fuyantes d'objets inclinés vont jusqu'au bord de la feuille : leur point de fuite est au-delà.
+À savoir : dans un dessin complet de maison, quelques fuyantes d'objets inclinés vont jusqu'au bord de la feuille : leur point de fuite est au-delà.
 
 ### 0.6.0 : la puissance
 

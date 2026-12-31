@@ -123,6 +123,35 @@ fn tilted(drawing: &Drawing) -> bool {
     drawing.vanishing[2].finite().is_some()
 }
 
+/// How the walls stand before the observer.
+enum Angle {
+    Facing,
+    /// By a corner, at 45° to both sides.
+    Corner,
+    Other,
+}
+
+fn angle_of(drawing: &Drawing) -> Angle {
+    match (drawing.mark("45G"), drawing.mark("PF")) {
+        (Some(_), Some(_)) => Angle::Corner,
+        (Some(_), None) => Angle::Facing,
+        _ => Angle::Other,
+    }
+}
+
+/// What the points at 45° are here.
+fn at_45(drawing: &Drawing) -> &'static str {
+    match angle_of(drawing) {
+        Angle::Facing => {
+            " De l'œil, mener aussi une droite à 45° de chaque côté du regard : elles donnent 45G à gauche et 45D à droite, où fuiront les diagonales des carrés."
+        }
+        Angle::Corner => {
+            " Les murs étant à 45° du regard, ce sont aussi 45G à gauche et 45D à droite ; les diagonales des carrés fuiront vers PF, au milieu."
+        }
+        Angle::Other => "",
+    }
+}
+
 fn tell(d: &Document, stages: &Stages, scene: &Scene, s: &Stage) -> Step {
     let name = s
         .object
@@ -133,7 +162,7 @@ fn tell(d: &Document, stages: &Stages, scene: &Scene, s: &Stage) -> Step {
     let drawing = stages.drawing();
     let tilted = tilted(drawing);
     let points = |flat: bool| {
-        let marks = drawing.marks.iter().filter(|m| m.layer == Layer::VanishingPoints);
+        let marks = drawing.marks.iter().filter(|m| m.of_walls());
         let marks = marks.filter(|m| !(flat && m.label == "PF3"));
         let all: Vec<&str> = marks.map(|m| m.label.as_str()).collect();
         all.join(", ")
@@ -173,8 +202,9 @@ fn tell(d: &Document, stages: &Stages, scene: &Scene, s: &Stage) -> Step {
         Part::Points => (
             "Les points de fuite".to_owned(),
             format!(
-                "Rabattre l'œil sous l'horizon, à la distance du tableau. De là, mener les parallèles aux murs : elles coupent l'horizon en {}, où fuiront toutes les droites de ces directions.{}",
+                "Rabattre l'œil sous l'horizon, à la distance du tableau. De là, mener les parallèles aux murs : elles coupent l'horizon en {}, où fuiront toutes les droites de ces directions.{}{}",
                 points(true),
+                at_45(drawing),
                 if tilted {
                     " Le regard est penché : les verticales fuient aussi, vers PF3, à l'aplomb de P."
                 } else {
@@ -191,7 +221,7 @@ fn tell(d: &Document, stages: &Stages, scene: &Scene, s: &Stage) -> Step {
         ),
         Part::Measures => (
             "Les points de mesure et de distance".to_owned(),
-            "Reporter sur l'horizon la distance de chaque point de fuite à l'œil rabattu : ce sont M1 et M2. Une longueur prise sur LT et conduite vers M se reporte à l'identique sur la fuyante. D1 et D2 servent aux diagonales à 45°.".to_owned(),
+            "Reporter sur l'horizon la distance de chaque point de fuite à l'œil rabattu : ce sont M1 et M2. Une longueur prise sur LT et conduite vers M se reporte à l'identique sur la fuyante. 45G et 45D, ou D1 et D2 quand la vue est d'un autre angle, servent aux diagonales à 45° des murs.".to_owned(),
         ),
         Part::Volume => (
             if room { "La pièce" } else { "Le volume" }.to_owned(),
@@ -206,7 +236,14 @@ fn tell(d: &Document, stages: &Stages, scene: &Scene, s: &Stage) -> Step {
         ),
         Part::Squares => (
             "Les carrés et leurs diagonales".to_owned(),
-            "Reprendre les carrés du croquis : mener leurs côtés aux points de fuite, puis les diagonales vers Dc1 et Dc2, sur l'horizon. Une diagonale coupe chaque fuyante à la profondeur d'un rang : le sol se trouve découpé sans rien mesurer. Faire de même sur les murs.".to_owned(),
+            format!(
+                "Reprendre les carrés du croquis : mener leurs côtés aux points de fuite, puis les diagonales {}. Une diagonale coupe chaque fuyante à la profondeur d'un rang : le sol se trouve découpé sans rien mesurer. Faire de même sur les murs.",
+                match angle_of(drawing) {
+                    Angle::Facing => "vers 45G et 45D, sur l'horizon",
+                    Angle::Corner => "vers PF, au milieu de l'horizon, et dans l'autre sens à l'horizontale",
+                    Angle::Other => "vers D1 et D2, sur l'horizon",
+                }
+            ),
         ),
         Part::Placing => (
             format!("{name} : sa place au sol"),

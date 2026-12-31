@@ -267,6 +267,46 @@ impl Sheet {
         if let Some(name) = texts.iter().find(|t| t.layer == Layer::GroundLine).map(over) {
             texts.retain(|t| t.layer != Layer::HeightScale || !over(t).overlaps(&name));
         }
+        // Vanishing points the sheet is too narrow for: which way they are, and how far from the frame.
+        let points = keep(Layer::VanishingPoints) && across;
+        let seen = Rect2 {
+            min: source.center() + (room.min - room.center()) / scale,
+            max: source.center() + (room.max - room.center()) / scale,
+        };
+        for (at, names) in points.then(|| drawing.beyond(&seen)).into_iter().flatten() {
+            let (left, y) = (at.x < seen.min.x, place(at).y);
+            let (edge, inward) = if left {
+                (room.min.x, 1.0)
+            } else {
+                (room.max.x, -1.0)
+            };
+            let tip = Point2::new(edge, y);
+            for up in [1.2, -1.2] {
+                strokes.push(Stroke {
+                    layer: Layer::VanishingPoints,
+                    a: tip,
+                    b: tip + Point2::new(2.0 * inward, up),
+                });
+            }
+            let frame = drawing.window;
+            let away = (frame.min.x - at.x).max(at.x - frame.max.x) * scale;
+            let mut foot = y + 2.0;
+            for (text, height) in [(format!("à {away:.0} mm du cadre"), 2.0), (names, 3.0)] {
+                let start = if left {
+                    edge
+                } else {
+                    edge - font::width(&text, height)
+                };
+                texts.push(Text {
+                    layer: Layer::VanishingPoints,
+                    at: Point2::new(start, foot),
+                    text,
+                    height,
+                    angle: 0.0,
+                });
+                foot += height + 1.2;
+            }
+        }
         let hand = options.layers.get(&Layer::Retouch);
         let mut freehand = Vec::new();
         for (f, over) in drawing.freehand.iter().filter_map(|f| Some((f, hand?))) {

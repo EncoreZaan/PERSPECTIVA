@@ -88,6 +88,11 @@ impl Mark {
         matches!(self.place, Place::Above | Place::Below)
     }
 
+    /// Whether the edges of the walls run to it: PF1, PF2 and PF3, and not the points of their diagonals.
+    pub fn of_walls(&self) -> bool {
+        self.layer == Layer::VanishingPoints && ["PF1", "PF2", "PF3"].contains(&self.label.as_str())
+    }
+
     /// Whether it names a line that goes on, and stays in sight when the end of the line is not.
     pub fn follows(&self) -> bool {
         self.place == Place::Line && self.layer != Layer::HeightScale
@@ -145,6 +150,34 @@ impl Drawing {
 
     pub fn mark(&self, label: &str) -> Option<&Mark> {
         self.marks.iter().find(|m| m.label == label)
+    }
+
+    /// The vanishing points beyond the left and the right side of `area`, at a height that is in it: the
+    /// nearest place of each side, with the names of what is there.
+    pub fn beyond(&self, area: &Rect2) -> Vec<(Point2, String)> {
+        let points = self.marks.iter().filter(|m| m.layer == Layer::VanishingPoints);
+        let points = points.filter(|m| (area.min.y..=area.max.y).contains(&m.at.y));
+        let points: Vec<&Mark> = points.collect();
+        let side = |left: bool| {
+            let out = |m: &&&Mark| {
+                if left {
+                    m.at.x < area.min.x
+                } else {
+                    m.at.x > area.max.x
+                }
+            };
+            let out = points.iter().filter(out);
+            let at = out
+                .clone()
+                .map(|m| m.at)
+                .min_by(|a, b| a.x.abs().total_cmp(&b.x.abs()))?;
+            let names: Vec<&str> = out
+                .filter(|m| m.at.distance(at) < 1e-6)
+                .map(|m| m.label.as_str())
+                .collect();
+            Some((at, names.join(" = ")))
+        };
+        [true, false].into_iter().filter_map(side).collect()
     }
 
     /// The frame, with the plan over it and the sketch beside it if they are among the layers shown.

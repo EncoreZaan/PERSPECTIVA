@@ -543,6 +543,41 @@ fn opacities_go_by_line_by_group_and_all_together() {
 }
 
 #[test]
+fn points_out_of_the_sheet_are_told_with_their_distance() {
+    for (view, left, right) in [
+        (View::OnePoint, "45G", "45D"),
+        (View::TwoPoint, "PF1 = 45G", "PF2 = 45D"),
+    ] {
+        let mut d = Document::new(Template::FurnishedRoom);
+        d.compose(ViewRequest::new(view, 0));
+        let sheet = Sheet::lay_out(&d.drawing().unwrap(), &d.sheet_options(100.0)).unwrap();
+        // One focal length from the principal point, in the picture and then on the paper.
+        let camera = d.camera();
+        let frame = sheet.frame;
+        let scale = frame.size().x / camera.lens.picture_size().x;
+        let principal = frame.center().x - camera.lens.shift.x * scale;
+        let aside = camera.lens.focal * scale;
+        for (name, away) in [
+            (left, frame.min.x - (principal - aside)),
+            (right, principal + aside - frame.max.x),
+        ] {
+            let at = |s: &str| sheet.texts.iter().find(|t| t.text == s).map(|t| t.at);
+            assert!(away > 0.0 && at(name).is_some(), "{name}");
+            assert!(at(&format!("à {away:.0} mm du cadre")).is_some(), "{name} {away}");
+        }
+        // With everything on the sheet there is nothing to tell.
+        d.show_everything();
+        let sheet = Sheet::lay_out(&d.drawing().unwrap(), &d.sheet_options(100.0)).unwrap();
+        assert!(!sheet.texts.iter().any(|t| t.text.contains("du cadre")));
+        assert!(
+            ["45G", "45D"]
+                .iter()
+                .all(|n| sheet.texts.iter().any(|t| t.text == *n))
+        );
+    }
+}
+
+#[test]
 fn with_the_sketch_the_construction_goes_across_the_sheet() {
     let mut d = Document::new(Template::FurnishedRoom);
     d.compose(ViewRequest::new(View::TwoPoint, 0));
@@ -746,7 +781,7 @@ fn only_what_changes_the_lines_asks_for_a_new_drawing() {
     assert!(changed(&|d| d.name = "Autre".into()));
     assert!(!changed(&|d| d.light = None));
     assert!(!changed(&|d| d.grid = 0.25));
-    assert!(!changed(&|d| d.side = Some(1.0)));
+    assert!(!changed(&|d| d.side = Some(0.8)));
     assert!(!changed(&|d| d.show_sketch(!d.sketch)));
     assert!(changed(&|d| d.set_strength_of(Group::Plan, 0.5)));
     assert!(!changed(&|d| d.circles.clear()));

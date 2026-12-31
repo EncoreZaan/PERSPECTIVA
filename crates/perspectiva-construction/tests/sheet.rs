@@ -6,7 +6,7 @@ use perspectiva_geometry::{Line2, Point2, Point3, UprightBox, Vector3};
 use perspectiva_scene::{Category, Object, Scene, shapes};
 use std::f64::consts::{FRAC_PI_2, PI};
 
-/// The room of a student's sheet: 8 m by 6 m under 4.80 m, in squares three by two.
+/// The room of a student's sheet: 8 m by 6 m under 4.80 m, in squares four by three.
 fn volume(yaw: f64) -> UprightBox {
     UprightBox {
         origin: Point3::new(10.0, -4.0, 0.2),
@@ -88,10 +88,10 @@ fn diagonals_of_the_squares_give_the_depth_of_each_row() {
     let c = frontal(&scene, 1);
     let d = draw(&scene, &c, false, false, None);
     let at = |name: &str| d.mark(name).unwrap().at;
-    let (pf, left, right) = (at("PF1"), at("Dc1"), at("Dc2"));
-    // Squares of 2.67 m by 3 m: their diagonals leave the sight by an angle of tangent 2.67 / 3.
+    let (pf, left, right) = (at("PF1"), at("45G"), at("45D"));
+    // Squares: their diagonals leave the sight by 45°.
     let focal = c.lens.focal;
-    let aside = focal * (8.0 / 3.0) / 3.0;
+    let aside = focal;
     assert!((right.x - pf.x - aside).abs() < 1e-9 && (pf.x - left.x - aside).abs() < 1e-9);
     assert!(left.y == right.y || (left.y - right.y).abs() < 1e-9);
 
@@ -110,11 +110,11 @@ fn diagonals_of_the_squares_give_the_depth_of_each_row() {
         .collect();
     assert!(away.len() >= 4 && across.len() >= 4);
     let eye = c.eye;
-    let rows: Vec<f64> = [0.0, 3.0, 6.0]
+    let rows: Vec<f64> = [0.0, 2.0, 4.0, 6.0]
         .iter()
         .map(|y| (eye.z - scene.volume.origin.z) * focal / (scene.volume.origin.y + y - eye.y))
         .collect();
-    let mut met = [0; 3];
+    let mut met = [0; 4];
     for (a, b) in away.iter().flat_map(|a| across.iter().map(move |b| (a, b))) {
         let Some(p) = crossing(a, b).filter(|p| p.distance(pf) > 1e-3 && p.y < pf.y) else {
             continue;
@@ -129,16 +129,14 @@ fn diagonals_of_the_squares_give_the_depth_of_each_row() {
 #[test]
 fn squares_of_the_side_asked_for_run_to_the_points_of_the_room() {
     let scene = room(0.35);
-    for (side, across, deep) in [(None, 3, 2), (Some(1.0), 8, 6), (Some(2.0), 4, 3)] {
+    for (side, across, deep) in [(None, 4, 3), (Some(1.0), 8, 6), (Some(2.5), 4, 3)] {
         assert_eq!(
             Cells::of(scene.volume.size, side),
             Cells {
+                side: side.unwrap_or(2.0),
                 across,
                 deep,
-                high: match side {
-                    None => 2,
-                    Some(s) => (4.8f64 / s).round() as usize,
-                }
+                high: (4.8f64 / side.unwrap_or(2.0)).ceil() as usize,
             }
         );
         let d = draw(&scene, &oblique(&scene, 0.6), false, false, side);
@@ -153,9 +151,23 @@ fn squares_of_the_side_asked_for_run_to_the_points_of_the_room() {
         // Floor and ceiling: no more than one line for each row, its ends included.
         assert!(one + other <= 2 * (across + deep + 2));
         // Their own points are on the horizon, whatever the angle.
-        for m in d.marks.iter().filter(|m| m.label.starts_with("Dc")) {
-            assert!((m.at.y - points[0].y).abs() < 1e-9);
+        let mut near = 0;
+        for name in ["D1", "D2"] {
+            let at = d.mark(name).unwrap().at;
+            assert!((at.y - points[0].y).abs() < 1e-9);
+            // Beyond two widths of the picture, lines stop at the frame.
+            if at.x.abs() > 2.0 * d.window.size().x {
+                continue;
+            }
+            near += 1;
+            let own = d.layer(Layer::SquareDiagonals);
+            assert!(
+                own.filter(|l| l.a.distance(at).min(l.b.distance(at)) < 1e-6)
+                    .count()
+                    > 2
+            );
         }
+        assert!(near > 0);
     }
 }
 
@@ -239,7 +251,8 @@ fn the_sketch_is_the_plan_to_scale_seen_from_the_observer() {
             assert!(!wall.is_empty());
             label(&format!("LH {:.0}", (c.eye.z - scene.volume.origin.z) * 100.0));
             label("480");
-            label("240");
+            label("200");
+            label("400");
             label("0");
 
             // Everything is within its place, and no other line goes through it.

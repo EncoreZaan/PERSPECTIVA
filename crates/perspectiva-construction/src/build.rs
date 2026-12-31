@@ -17,7 +17,7 @@ use std::collections::BTreeSet;
 pub struct ConstructionOptions<'a> {
     /// Spacing of the floor and wall grids, metres.
     pub grid: f64,
-    /// Side the squares should have, metres: the cells nearest to it are drawn. Chosen when left out.
+    /// Side of the squares, metres. Chosen when left out.
     pub side: Option<f64>,
     /// Puts a sketch of the plan beside the frame, with the names of these objects, the most telling
     /// first.
@@ -72,7 +72,7 @@ pub fn build(scene: &Scene, camera: &Camera, options: ConstructionOptions) -> Re
     let edges = sight.edges(scene);
     b.contours(&edges);
     b.section(scene);
-    b.vanishing_points(&vanishing);
+    b.vanishing_points(&vanishing, &axes);
     let span = b.span(&vanishing, &axes);
     b.horizon(span);
     for axis in 0..3 {
@@ -350,7 +350,7 @@ impl Builder<'_> {
         });
     }
 
-    fn vanishing_points(&mut self, vanishing: &[VanishingPoint; 3]) {
+    fn vanishing_points(&mut self, vanishing: &[VanishingPoint; 3], axes: &[Vector3; 3]) {
         let mut horizontal: Vec<Point2> = vanishing[..2].iter().filter_map(|v| v.finite()).collect();
         horizontal.sort_by(|a, b| a.x.total_cmp(&b.x));
         for (p, label) in horizontal.into_iter().zip(["PF1", "PF2"]) {
@@ -358,6 +358,34 @@ impl Builder<'_> {
         }
         if let Some(p) = vanishing[2].finite() {
             self.mark(Layer::VanishingPoints, p, "PF3", Place::Above);
+        }
+        self.points_at_45(axes);
+    }
+
+    /// The points of the lines at 45° from the sight, left and right: those of the diagonals of the
+    /// squares when a wall is faced, those of the walls when the room is seen by its corner. There the
+    /// diagonals run to the middle one. At other angles nothing runs to them.
+    fn points_at_45(&mut self, [x, y, _]: &[Vector3; 3]) {
+        let basis = self.projector.basis();
+        let (right, forward) = (basis.right, basis.forward.with_z(0.0).normalize_or_zero());
+        let along = |d: Vector3, ways: [Vector3; 2]| ways.iter().any(|w| w.cross(d).length() < 1e-6);
+        let (walls, diagonals) = ([*x, *y], [*x + *y, *x - *y]);
+        for (d, label) in [
+            (forward - right, "45G"),
+            (forward + right, "45D"),
+            (forward, "PF"),
+        ] {
+            let place = if along(d, diagonals) {
+                Place::Above
+            } else if d != forward && along(d, walls) {
+                // PF1 and PF2 are the same points, named above.
+                Place::Below
+            } else {
+                continue;
+            };
+            if let Some(p) = self.projector.vanishing_point(d).and_then(|v| v.finite()) {
+                self.mark(Layer::VanishingPoints, p, label, place);
+            }
         }
     }
 
@@ -532,7 +560,12 @@ impl Builder<'_> {
             .filter_map(|d| self.projector.vanishing_point(d)?.finite())
             .collect();
         points.sort_by(|a, b| a.x.total_cmp(&b.x));
+        let named: Vec<Point2> = self.marks.iter().map(|m| m.at).collect();
         for (p, label) in points.into_iter().zip(["D1", "D2"]) {
+            // Facing a wall they are 45G and 45D, facing a corner PF.
+            if named.iter().any(|n| n.distance(p) < 1e-6) {
+                continue;
+            }
             self.mark(Layer::ProjectionGuides, p, label, Place::Above);
         }
     }

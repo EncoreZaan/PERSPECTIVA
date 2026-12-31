@@ -1459,7 +1459,13 @@ impl App {
             }
             if let Ok(drawing) = &self.built.drawing {
                 ui.label(format!("Œil à {:.2} m", d.observer.eye_height));
-                for m in drawing.marks.iter().filter(|m| m.layer == Layer::VanishingPoints) {
+                // 45G and 45D can be PF1 and PF2.
+                let named = |m: &&perspectiva_construction::Mark| {
+                    let mut walls = drawing.marks.iter().filter(|o| o.of_walls());
+                    m.of_walls()
+                        || m.layer == Layer::VanishingPoints && !walls.any(|o| o.at.distance(m.at) < 1e-6)
+                };
+                for m in drawing.marks.iter().filter(named) {
                     let outside = if drawing.window.contains(m.at) {
                         ""
                     } else {

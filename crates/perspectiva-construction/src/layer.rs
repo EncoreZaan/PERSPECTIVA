@@ -16,12 +16,12 @@ pub enum Layer {
     CeilingGrid,
     /// Grid on the walls facing the observer.
     WallGrid,
-    /// The floor, the ceiling and the walls cut in nearly square cells, their lines carried to the
+    /// The floor, the ceiling and the walls cut in squares, their lines carried to the
     /// vanishing points.
     Squares,
-    /// The diagonals of these cells, carried to points of their own on the horizon.
+    /// The diagonals of these squares, carried to the points at 45° on the horizon.
     SquareDiagonals,
-    /// Cells and diagonals of the sketch in the corner of the sheet.
+    /// Squares and diagonals of the sketch in the corner of the sheet.
     SketchGuides,
     /// The sketch in the corner of the sheet: a small plan with the observer, and the heights beside.
     Sketch,

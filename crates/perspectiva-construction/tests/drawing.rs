@@ -123,10 +123,13 @@ fn horizon_holds_pf1_and_pf2_and_the_eye_height() {
 #[test]
 fn marks_match_the_kind_of_perspective() {
     let expected = [
-        (PerspectiveKind::OnePoint, vec!["PF1"]),
-        (PerspectiveKind::OnePoint, vec!["PF1"]),
-        (PerspectiveKind::TwoPoint, vec!["PF1", "PF2"]),
-        (PerspectiveKind::ThreePoint, vec!["PF1", "PF2", "PF3"]),
+        (PerspectiveKind::OnePoint, vec!["PF1", "45G", "45D"]),
+        (PerspectiveKind::OnePoint, vec!["PF1", "45G", "45D"]),
+        (PerspectiveKind::TwoPoint, vec!["PF1", "PF2", "45G", "45D", "PF"]),
+        (
+            PerspectiveKind::ThreePoint,
+            vec!["PF1", "PF2", "PF3", "45G", "45D", "PF"],
+        ),
     ];
     for (preset, (kind, labels)) in presets().into_iter().zip(expected) {
         let d = draw(&room(), &camera(preset));
@@ -142,13 +145,32 @@ fn marks_match_the_kind_of_perspective() {
 }
 
 #[test]
-fn distance_points_are_one_focal_length_from_the_vanishing_point() {
+fn the_points_at_45_are_one_focal_length_left_and_right() {
+    let at = |d: &Drawing, name: &str| d.mark(name).unwrap().at;
+    // Facing a wall, on both sides of PF1.
     let c = camera(presets()[0]);
     let d = draw(&room(), &c);
-    let pf = d.mark("PF1").unwrap().at;
-    for label in ["D1", "D2"] {
-        assert!(((d.mark(label).unwrap().at - pf).length() - c.lens.focal).abs() < 1e-9);
+    let pf = at(&d, "PF1");
+    let aside = Point2::X * c.lens.focal;
+    assert!(at(&d, "45G").distance(pf - aside) < 1e-9 && at(&d, "45D").distance(pf + aside) < 1e-9);
+    // By a corner they are PF1 and PF2, and the diagonals run to the middle.
+    for preset in &presets()[2..] {
+        let d = draw(&room(), &camera(*preset));
+        assert!(at(&d, "45G").distance(at(&d, "PF1")) < 1e-9);
+        assert!(at(&d, "45D").distance(at(&d, "PF2")) < 1e-9);
+        let middle = (at(&d, "PF1") + at(&d, "PF2")) / 2.0;
+        assert!(at(&d, "PF").distance(middle) < 1e-9 && middle.x.abs() < 1e-9);
     }
+    // At another angle nothing runs to them: the diagonals of the room have points of their own.
+    let d = draw(
+        &room(),
+        &camera(ViewPreset::Oblique {
+            quarter: 0,
+            angle: 0.5,
+        }),
+    );
+    assert!(["45G", "45D", "PF"].iter().all(|n| d.mark(n).is_none()));
+    assert!(["D1", "D2"].iter().all(|n| d.mark(n).is_some()));
 }
 
 #[test]

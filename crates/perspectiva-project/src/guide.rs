@@ -1,5 +1,5 @@
 use crate::{Document, ProjectError};
-use perspectiva_construction::{Cells, Drawing, Layer, metres};
+use perspectiva_construction::{Cells, Drawing, Layer, Mark, metres};
 use perspectiva_export::Sheet;
 use perspectiva_geometry::Point2;
 use perspectiva_projection::Projector;
@@ -54,11 +54,10 @@ impl Document {
             step(
                 "Croquis de plan",
                 format!(
-                    "Dans le coin de la feuille, dessiner le plan en petit : {} × {}, découpé en {} × {} carrés avec leurs diagonales. Y placer l'observateur (O) et son regard, nommer ce qui s'y trouve, et mettre à côté les hauteurs du mur regardé, en centimètres.",
+                    "Dans le coin de la feuille, dessiner le plan en petit : {} × {}, découpé en carrés de {}, avec leurs diagonales. Y placer l'observateur (O) et son regard, nommer ce qui s'y trouve, et mettre à côté les hauteurs du mur regardé, en centimètres.",
                     metres(volume.size.x),
                     metres(volume.size.y),
-                    cells.across,
-                    cells.deep
+                    metres(cells.side)
                 ),
             );
         }
@@ -141,13 +140,21 @@ impl Document {
                 ),
             );
         }
+        // Of the diagonals: at 45° when a wall is faced, in the middle when a corner is.
+        let of_diagonals = |m: &&Mark| match (m.layer, drawing.mark("PF")) {
+            (Layer::ProjectionGuides, _) => true,
+            (Layer::VanishingPoints, Some(_)) => m.label == "PF",
+            (Layer::VanishingPoints, None) => m.label.starts_with("45"),
+            _ => false,
+        };
         let distance: Vec<String> = drawing
             .marks
             .iter()
-            .filter(|m| m.layer == Layer::ProjectionGuides)
+            .filter(of_diagonals)
             .map(|m| format!("{} : {}", m.label, place(m.at)))
             .collect();
-        if !distance.is_empty() {
+        let drawn = |l: Layer| !distance.is_empty() && drawing.layer(l).next().is_some();
+        if drawn(Layer::ProjectionGuides) {
             step(
                 "Profondeurs",
                 format!(
@@ -161,17 +168,20 @@ impl Document {
             let marks = drawing.marks.iter().filter(|m| m.layer == layer && m.cross());
             marks.map(|m| format!("{} : {}", m.label, place(m.at))).collect()
         };
-        let diagonals = named(Layer::SquareDiagonals);
-        if !diagonals.is_empty() {
+        if drawn(Layer::SquareDiagonals) {
             step(
                 "Carrés et diagonales",
                 format!(
-                    "Le sol est découpé en {} × {} carrés de {} × {}. Placer {}. Les diagonales des carrés y conduisent : elles coupent les fuyantes à la profondeur de chaque rang.",
+                    "Le sol est découpé en {} × {} carrés de {} de côté{}. Placer {}. Les diagonales des carrés y conduisent : elles coupent les fuyantes à la profondeur de chaque rang.",
                     cells.across,
                     cells.deep,
-                    metres(volume.size.x / cells.across as f64),
-                    metres(volume.size.y / cells.deep as f64),
-                    diagonals.join(" ; ")
+                    metres(cells.side),
+                    if cells.whole(volume.size) {
+                        ""
+                    } else {
+                        ", la dernière rangée étant coupée par le mur"
+                    },
+                    distance.join(" ; ")
                 ),
             );
         }

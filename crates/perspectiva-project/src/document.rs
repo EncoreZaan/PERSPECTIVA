@@ -281,7 +281,7 @@ pub struct Document {
     /// whatever the level says too.
     #[serde(default)]
     pub sketch: bool,
-    /// Side of the squares the volume is cut in, metres; the nearest cells that fit are drawn. Chosen
+    /// Side of the squares the volume is cut in, metres. Chosen
     /// from the volume when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub side: Option<f64>,
@@ -1471,7 +1471,7 @@ impl Document {
         let d = self.drawing()?;
         let projector = Projector::new(&self.camera())?;
         let label = |p: Point2| {
-            let marks = d.marks.iter().filter(|m| m.layer == Layer::VanishingPoints);
+            let marks = d.marks.iter().filter(|m| m.of_walls());
             marks
                 .min_by(|a, b| a.at.distance(p).total_cmp(&b.at.distance(p)))
                 .map(|m| m.label.clone())

@@ -3,7 +3,7 @@
 //! wall faced beside it with the heights. Both are drawn to scale from the model.
 
 use crate::build::Builder;
-use crate::squares::{Cells, across_cells, between};
+use crate::squares::{Cells, across_cells, between, cuts};
 use crate::station::arc;
 use crate::{Layer, Line, Mark, Named, Place};
 use perspectiva_geometry::{DVec2, Point2, Point3, QuickSet, Rect2, UprightBox};
@@ -62,8 +62,8 @@ struct Above {
     up: DVec2,
     /// Of the volume, along `right` and `up`, metres.
     size: DVec2,
-    /// Whether the volume's first side goes along `right`.
-    straight: bool,
+    /// Whether the side of the volume along `right` goes the same way.
+    onward: bool,
 }
 
 impl Above {
@@ -83,7 +83,7 @@ impl Above {
             right: -up.perp(),
             up,
             size: if straight { size } else { size.perp().abs() },
-            straight,
+            onward: (x + y).dot(-up.perp()) > 0.0,
         }
     }
 
@@ -137,12 +137,9 @@ impl Sketch {
             }
         }
         s.ring(&outline);
-        let (m, n) = if above.straight {
-            (cells.across, cells.deep)
-        } else {
-            (cells.deep, cells.across)
-        };
-        s.cells(&outline, m, n);
+        s.cells(volume.size.truncate(), cells.side, |c| {
+            at(volume.point(c.extend(0.0)))
+        });
 
         // Written over the outline, clear of the sight line.
         let y = outline.max.y + 0.5;
@@ -218,12 +215,12 @@ impl Sketch {
         });
     }
 
-    /// `m` by `n` cells and their diagonals, drawn a little over the outline.
-    fn cells(&mut self, outline: &Rect2, m: usize, n: usize) {
-        let cell = outline.size() / DVec2::new(m as f64, n as f64);
-        let diagonals = across_cells(m, n).into_iter().flatten();
-        for s in between(m, n).into_iter().chain(diagonals) {
-            let [a, b] = s.map(|c| outline.min + c * cell);
+    /// The squares of a face and their diagonals, drawn a little over its outline. `at` places a point
+    /// of the face.
+    fn cells(&mut self, face: DVec2, side: f64, at: impl Fn(DVec2) -> Point2) {
+        let diagonals = across_cells(face, side).into_iter().flatten();
+        for s in between(face, side).into_iter().chain(diagonals) {
+            let [a, b] = s.map(&at);
             let over = (b - a).normalize_or_zero() * OVER;
             self.line(Layer::SketchGuides, a - over, b + over);
         }
@@ -389,18 +386,25 @@ impl Sketch {
             }
         }
         self.ring(&outline);
-        let wide = if above.straight { cells.across } else { cells.deep };
-        self.cells(&outline, wide, cells.high);
+        // Counted from the first corner of the volume, as on the plan.
+        let wide = above.size.x;
+        self.cells(DVec2::new(wide, height), cells.side, |c| {
+            let x = if above.onward { c.x } else { wide - c.x };
+            min + DVec2::new(x, c.y) * k
+        });
 
         let right = outline.max.x + OVER + 0.25;
-        let step = height / cells.high as f64;
-        for i in 0..=cells.high {
-            let last = i == cells.high;
-            if !last && i > 0 && step * k < 1.4 * LETTER {
+        let clear = 1.4 * LETTER / k;
+        let mut below = -clear;
+        for z in cuts(height, cells.side) {
+            // The floor and the ceiling are always written, what is between them where it can be read.
+            let ends = z == 0.0 || z == height;
+            if !ends && (z - below < clear || height - z < clear) {
                 continue;
             }
-            let y = outline.min.y + step * i as f64 * k - LETTER / 2.0;
-            self.write(Point2::new(right, y), &centimetres(step * i as f64));
+            below = z;
+            let y = outline.min.y + z * k - LETTER / 2.0;
+            self.write(Point2::new(right, y), &centimetres(z));
         }
         if seen {
             let y = outline.min.y + eye * k;

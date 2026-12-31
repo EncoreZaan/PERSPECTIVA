@@ -30,7 +30,7 @@ Tourné autour de l'horizon jusque dans le tableau, l'œil tombe à `√(d² + f
 
 Pour reporter une longueur sur une fuyante partant du tableau en A : on la porte sur LT à partir de A, puis on la conduit vers M. Les deux longueurs égales et la droite qui les joint font un triangle isocèle ; M est le point de fuite de cette droite. On le trouve aussi au compas : M est sur LH, à la distance PF–œil rabattu. Les deux façons sont comparées dans les tests.
 
-Les points de distance sont le même procédé pour les diagonales à 45°.
+Les points de distance D1 et D2 sont le même procédé pour les diagonales à 45° des murs. De face ce sont 45G et 45D, à 45° le point PF : ils ne portent alors que ce nom.
 
 ## Plan au-dessus et rayons visuels
 
@@ -48,9 +48,19 @@ Un observateur trop loin est ramené au bord, et sa vraie distance est écrite (
 
 ## Carrés et diagonales
 
-La méthode la plus courante à la main (`squares.rs`). Le sol, les murs et le plafond sont découpés en carrés. Les diagonales du sol, parallèles entre elles, fuient vers deux points de l'horizon, Dc1 et Dc2 ; là où elles coupent les fuyantes se trouve chaque rangée. Une seule largeur suffit donc à trouver toutes les profondeurs.
+La méthode la plus courante à la main (`squares.rs`). Le sol, les murs et le plafond sont découpés en vrais carrés. Leurs diagonales sont les droites à 45° de la pièce : là où elles coupent les fuyantes se trouve chaque rangée. Une seule largeur suffit donc à trouver toutes les profondeurs.
 
-Le côté est choisi pour que les cases soient presque carrées et peu nombreuses, ou donné par « Côté des carrés ». Il est ajusté pour tomber juste sur chaque longueur : quand elle n'est pas un multiple du côté, les cases sont des rectangles, et leurs diagonales gardent un point de fuite commun, exact lui aussi.
+Trois points de l'horizon servent à tout, à une longueur focale l'un de l'autre :
+
+| Vue | PF au centre | 45G à gauche, 45D à droite |
+| --- | --- | --- |
+| De face | les murs (PF1) | les diagonales des carrés |
+| À 45° | les diagonales des carrés (PF) ; l'autre sens est horizontal | les murs : ce sont PF1 et PF2 |
+| Autre angle | rien | rien : les murs vont à PF1 et PF2, les diagonales à D1 et D2 |
+
+Ils font partie des points de fuite, donc se voient à tous les niveaux. Quand la feuille est trop étroite pour eux, une flèche au bout de l'horizon donne leur nom et leur distance au cadre, en millimètres de papier.
+
+Le côté est choisi pour qu'il y ait peu de carrés et qu'ils tombent juste (1 m pour une pièce de 5 × 4 m), ou donné par « Côté des carrés ». S'ils ne tombent pas juste, la dernière rangée est coupée par le mur.
 
 L'horizon et la ligne de terre dépassent tous les points qu'ils portent. Un point de fuite plus loin que deux largeurs d'image garde ses fuyantes, qui s'arrêtent alors au bord du dessin.
 

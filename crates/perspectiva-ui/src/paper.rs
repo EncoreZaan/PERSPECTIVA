@@ -252,6 +252,26 @@ impl PaperView {
                 }
             }
         }
+        // Vanishing points out of sight: which way they are.
+        let points = d.shows(Layer::VanishingPoints);
+        for (p, names) in points.then(|| drawing.beyond(&visible)).into_iter().flatten() {
+            let color = ink(&d.style(Layer::VanishingPoints));
+            let left = p.x < visible.min.x;
+            let (x, inward, anchor) = if left {
+                (view.left() + 4.0, 1.0, Align2::LEFT_BOTTOM)
+            } else {
+                (view.right() - 4.0, -1.0, Align2::RIGHT_BOTTOM)
+            };
+            let tip = Pos2::new(x, at(p).y);
+            for up in [5.0, -5.0] {
+                let end = tip + Vec2::new(8.0 * inward, up);
+                shapes.push(Shape::line_segment([tip, end], Stroke::new(1.5, color)));
+            }
+            let font = FontId::proportional(14.0);
+            let galley = ui.fonts_mut(|f| f.layout_no_wrap(names, font, color));
+            let place = anchor.anchor_size(tip + Vec2::new(4.0 * inward, -6.0), galley.size());
+            shapes.push(Shape::galley(place.min, galley, color));
+        }
         painter.extend(shapes);
         painter.rect_stroke(
             sheet,

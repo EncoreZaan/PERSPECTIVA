@@ -58,7 +58,7 @@ pub fn show(ui: &mut Ui, d: &mut Document, selected: &mut Option<Layer>) {
         ui.add(metres(&mut d.grid, 0.1..=10.0)).labelled_by(label);
     });
     ui.horizontal_wrapped(|ui| {
-        let about = "Les carrés du croquis et de la perspective : le nombre entier le plus proche est tracé";
+        let about = "Les carrés du croquis et de la perspective. Quand il n'y en a pas un nombre entier, la dernière rangée est coupée par le mur";
         let label = ui.label("Côté des carrés").on_hover_text(about).id;
         let mut chosen = d.side.is_none();
         if ui.checkbox(&mut chosen, "Automatique").changed() {

@@ -65,7 +65,7 @@ impl Document {
         let points: Vec<&str> = drawing
             .marks
             .iter()
-            .filter(|m| m.layer == Layer::VanishingPoints)
+            .filter(|m| m.of_walls())
             .map(|m| m.label.as_str())
             .collect();
         let listed = points.join(", ");

@@ -2853,7 +2853,7 @@ dependencies = [
 
 [[package]]
 name = "perspectiva-camera"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "perspectiva-geometry",
  "thiserror 2.0.27",
@@ -2861,7 +2861,7 @@ dependencies = [
 
 [[package]]
 name = "perspectiva-construction"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "perspectiva-camera",
  "perspectiva-geometry",
@@ -2875,7 +2875,7 @@ dependencies = [
 
 [[package]]
 name = "perspectiva-export"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "epaint_default_fonts",
  "pdf-writer 0.16.0",
@@ -2890,7 +2890,7 @@ dependencies = [
 
 [[package]]
 name = "perspectiva-geometry"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "glam",
  "libm",
@@ -2899,7 +2899,7 @@ dependencies = [
 
 [[package]]
 name = "perspectiva-import"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "earcutr",
  "gltf",
@@ -2915,7 +2915,7 @@ dependencies = [
 
 [[package]]
 name = "perspectiva-ipad"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "eframe",
  "objc2 0.6.5",
@@ -2932,7 +2932,7 @@ dependencies = [
 
 [[package]]
 name = "perspectiva-platform"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "js-sys",
  "perspectiva-import",
@@ -2949,7 +2949,7 @@ dependencies = [
 
 [[package]]
 name = "perspectiva-programs"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "perspectiva-construction",
  "perspectiva-export",
@@ -2963,7 +2963,7 @@ dependencies = [
 
 [[package]]
 name = "perspectiva-project"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "perspectiva-camera",
  "perspectiva-construction",
@@ -2982,7 +2982,7 @@ dependencies = [
 
 [[package]]
 name = "perspectiva-projection"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "perspectiva-camera",
  "perspectiva-geometry",
@@ -2990,7 +2990,7 @@ dependencies = [
 
 [[package]]
 name = "perspectiva-renderer"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "bytemuck",
  "glam",
@@ -2999,14 +2999,14 @@ dependencies = [
 
 [[package]]
 name = "perspectiva-scene"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "perspectiva-geometry",
 ]
 
 [[package]]
 name = "perspectiva-share"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "axum",
  "getrandom",
@@ -3021,7 +3021,7 @@ dependencies = [
 
 [[package]]
 name = "perspectiva-ui"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "eframe",
  "egui",
@@ -3043,7 +3043,7 @@ dependencies = [
 
 [[package]]
 name = "perspectiva-visibility"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "perspectiva-geometry",
  "perspectiva-projection",

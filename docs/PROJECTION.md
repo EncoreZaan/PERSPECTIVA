@@ -48,7 +48,7 @@ Vue du dehors, la pièce est ouverte par les plans de ses murs tournés vers l'�
 
 La ligne de terre (LT) est l'intersection du sol et d'un plan du tableau passant par la verticale la plus éloignée de la pièce, ou la plus proche d'un volume vu de l'extérieur. Sur ce plan, 1 m mesure `f / distance` millimètres : les graduations de LT et la verticale qui s'y trouve sont en vraie grandeur.
 
-Les points de distance (D1, D2) sont les points de fuite des diagonales à 45° des axes du volume : ils reportent une largeur mesurée en profondeur.
+Les points de distance (D1, D2) sont les points de fuite des diagonales à 45° des axes du volume : ils reportent une largeur mesurée en profondeur. De face, ils s'appellent 45G et 45D ; voir [CONSTRUCTION](CONSTRUCTION.md), « Carrés et diagonales ».
 
 ## Exemple vérifiable à la main
 
