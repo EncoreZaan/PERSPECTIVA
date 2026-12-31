@@ -147,7 +147,7 @@ Les commandes à passer avant de rendre un travail sont dans [AGENTS.md](../AGEN
 2. enregistrer et envoyer `main`.
 3. `sh apps/perspectiva-setup/publier.sh --envoyer` : le même, puis pose l'étiquette et publie les programmes Windows.
 
-GitHub ajoute seul Mac, Linux et iPad, environ 40 minutes après ; la version devient alors « la dernière ». Le Mac et l'iPad demandent les outils d'Apple, qui n'existent que sur Mac. **Ne pas attendre GitHub pour installer ni pour rendre le travail** : c'est la demande de l'auteur.
+GitHub ajoute seul Mac, Linux et iPad, environ 40 minutes après ; la version devient alors « la dernière ». Essayé de bout en bout avec la 0.7.1. Le Mac et l'iPad demandent les outils d'Apple, qui n'existent que sur Mac. **Ne pas attendre GitHub pour installer ni pour rendre le travail** : c'est la demande de l'auteur.
 
 **Pièges déjà rencontrés**
 
