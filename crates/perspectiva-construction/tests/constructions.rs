@@ -459,7 +459,11 @@ fn every_layer_has_one_name_one_group_and_a_style() {
     }
     // Every construction of a corner of a room at 45° is there.
     let c = oblique(&VOLUME, Side::Interior, 0.785);
-    let d = draw(&room(), &c, Default::default());
+    let options = ConstructionOptions {
+        sketch: Some(&[]),
+        ..Default::default()
+    };
+    let d = draw(&room(), &c, options);
     for g in [Group::References, Group::Vanishing, Group::Measures, Group::Plan] {
         for l in g.layers().filter(|l| *l != Layer::Slopes) {
             let there = d.layer(l).count() + d.marks.iter().filter(|m| m.layer == l).count();

@@ -50,7 +50,7 @@ pub fn group(g: Group) -> &'static str {
         Group::Objects => "Construction des objets",
         Group::Measures => "Mesures et quadrillages",
         Group::Plan => "Construction depuis le plan",
-        Group::Shapes => "Cercles et diagonales",
+        Group::Shapes => "Carrés, cercles et diagonales",
         Group::Annotations => "Cotes, textes et retouches",
     }
 }

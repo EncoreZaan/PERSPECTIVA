@@ -4,9 +4,9 @@ Comment chaque trait est calculé. Le code est dans `perspectiva-construction` ;
 
 Règle : un trait est l'image d'une droite de l'espace, ou une figure dont la propriété est démontrée ci-dessous. Quand un point n'existe pas (parallèles au tableau, regard incliné), le trait n'est pas tracé.
 
-## Les 38 calques
+## Les 42 calques
 
-Chaque calque s'affiche ou non, avec sa couleur, son épaisseur, son opacité et ses tirets. « Force de la construction » multiplie l'opacité de tous les calques marqués ●. La palette « Crayon noir » met tout en noir : seules l'opacité et l'épaisseur distinguent alors les traits.
+Chaque calque s'affiche ou non, avec sa couleur, son épaisseur, son opacité et ses tirets. L'opacité se règle à trois endroits, qui se multiplient : toute la construction (calques ●, de 0 à 200 %), un groupe, un calque ; un trait n'est jamais plus fort que plein. « Tous les traits » montre tout à la fois et, touché de nouveau, rend les réglages d'avant. La palette « Crayon noir » met tout en noir : seules l'opacité et l'épaisseur distinguent alors les traits.
 
 | Groupe | Calques |
 | --- | --- |
@@ -16,11 +16,11 @@ Chaque calque s'affiche ou non, avec sa couleur, son épaisseur, son opacité et
 | ● Fuyantes | du volume, plans inclinés |
 | ● Construction des objets | boîtes, empreintes au sol, hauteurs reportées, mise en place au sol, diagonales des boîtes, fuyantes des objets |
 | ● Mesures et quadrillages | sol, murs, plafond, points de distance (D), points de mesure (M), échelle des hauteurs |
-| ● Construction depuis le plan | œil rabattu, plan au-dessus, rayons visuels |
-| ● Cercles et diagonales | diagonales et milieux, cercles en perspective |
+| ● Construction depuis le plan | œil rabattu, plan au-dessus, rayons visuels, croquis de plan, ses carrés et diagonales |
+| ● Carrés, cercles et diagonales | carrés, leurs diagonales, diagonales et milieux, cercles en perspective |
 | Cotes, textes et retouches | cotes, textes, retouches |
 
-Le niveau (simplifié, intermédiaire, complet) choisit d'un coup ce qui se voit ; un calque réglé à la main garde son réglage. « Complet » montre tout, sauf le plan, qui se choisit à part ; les ombres demandent en plus une lumière.
+Le niveau (simplifié, intermédiaire, complet) choisit d'un coup ce qui se voit ; un calque réglé à la main garde son réglage. « Complet » montre tout, sauf le plan et le croquis de plan, qui se choisissent à part ; les ombres demandent en plus une lumière.
 
 ## L'œil rabattu
 
@@ -40,6 +40,20 @@ Quand le regard est penché, le tableau l'est aussi : sa trace est prise là où
 
 **« Plan de construction sur le dessin »** : oui ou non, quel que soit le niveau, pour toutes les vues (`plan` dans le projet). Avec lui, la feuille montre le cadre et le plan entier au-dessus ; le reste de la construction s'arrête au cadre, comme sans lui.
 
+## Croquis de plan
+
+Dans le coin de la feuille, à l'échelle, ce que l'on pose avant de commencer (`sketch.rs`) : le plan tourné pour que le regard monte, découpé en carrés avec leurs diagonales, l'observateur et sa flèche, les longueurs des côtés, les objets nommés avec leur hauteur, HSP (la hauteur sous plafond) ou H, et à côté le mur d'en face, ou la façade, avec ses hauteurs en centimètres et LH. Les autres traits s'arrêtent à son bord.
+
+Un observateur trop loin est ramené au bord, et sa vraie distance est écrite (« O à 5,8 m »). Sept objets au plus sont nommés, les plus grands ; vu de dehors, seulement ceux que l'on voit. Case « Croquis de plan dans le coin », dans un projet neuf cochée, dans un ancien non.
+
+## Carrés et diagonales
+
+La méthode la plus courante à la main (`squares.rs`). Le sol, les murs et le plafond sont découpés en carrés. Les diagonales du sol, parallèles entre elles, fuient vers deux points de l'horizon, Dc1 et Dc2 ; là où elles coupent les fuyantes se trouve chaque rangée. Une seule largeur suffit donc à trouver toutes les profondeurs.
+
+Le côté est choisi pour que les cases soient presque carrées et peu nombreuses, ou donné par « Côté des carrés ». Il est ajusté pour tomber juste sur chaque longueur : quand elle n'est pas un multiple du côté, les cases sont des rectangles, et leurs diagonales gardent un point de fuite commun, exact lui aussi.
+
+L'horizon et la ligne de terre dépassent tous les points qu'ils portent. Un point de fuite plus loin que deux largeurs d'image garde ses fuyantes, qui s'arrêtent alors au bord du dessin.
+
 ## Construction des objets
 
 Chaque meuble, porte, fenêtre ou autre objet du dessin est construit comme on le ferait à la règle, même ses parties cachées. Dans l'ordre :
@@ -58,7 +72,7 @@ Les essais refont cette construction sur le papier seul, avec des intersections 
 
 ## Étapes et planches
 
-Le dessin terminé est repris dans l'ordre où on le ferait à la main (`Stages`) : l'œil et l'horizon, le plan et les rayons, les points de fuite, la ligne de terre et les hauteurs vraies, les points de mesure, la pièce ou le volume, les quadrillages, puis chaque objet en trois étapes (sa place au sol, sa hauteur et sa boîte, ses arêtes), les pentes, les cercles, les ombres et la mise au net. Chaque trait du dessin est dans une étape, et aucune étape n'en a d'autres : un essai le vérifie. Les textes donnent les vraies longueurs à porter. Au-delà de 60 objets, les plus petits sont dessinés ensemble.
+Le dessin terminé est repris dans l'ordre où on le ferait à la main (`Stages`) : le croquis de plan, l'œil et l'horizon, le plan et les rayons, les points de fuite, la ligne de terre et les hauteurs vraies, les points de mesure, la pièce ou le volume, les quadrillages, les carrés et leurs diagonales, puis chaque objet en trois étapes (sa place au sol, sa hauteur et sa boîte, ses arêtes), les pentes, les cercles, les ombres et la mise au net. Chaque trait du dessin est dans une étape, et aucune étape n'en a d'autres : un essai le vérifie. Les textes donnent les vraies longueurs à porter. Au-delà de 60 objets, les plus petits sont dessinés ensemble.
 
 - **À l'écran**, « Pas à pas » trace les étapes l'une après l'autre ; flèches du clavier ou « Lecture ».
 - **Sur papier**, « Planches de construction (PDF) », pour une vue ou pour toutes : toute la construction sur une page, puis le plan et la vue de côté avec l'observateur, le tableau et les rayons, puis les étapes par quatre.

@@ -363,6 +363,16 @@ pub struct SetConstruction {
     /// Lay the construction plan over the drawing, with the eye and the sight lines that come down from
     /// it, on the screen and in exports; or take it away. No level does it.
     pub plan: Option<bool>,
+    /// True: absolutely every line of every object, out to the vanishing points, with the plan and the
+    /// sketch. The other fields then apply over it.
+    #[serde(default)]
+    pub everything: bool,
+    /// Put the sketch in the corner of the sheet (small plan in squares with the observer, names and
+    /// heights, and the wall faced beside it), or take it away. No level does it. Lines then go across
+    /// the whole sheet.
+    pub sketch: Option<bool>,
+    /// Side of the squares the sketch and the perspective are cut in, metres; 0 lets the program choose.
+    pub side: Option<f64>,
     /// Whole groups of layers turned on or off.
     #[serde(default)]
     pub groups: BTreeMap<Group, bool>,
@@ -381,8 +391,12 @@ pub struct SetConstruction {
     pub grid: Option<f64>,
     /// `colour`, or `graphite`: black alone, told apart by strength as with a pencil.
     pub palette: Option<Palette>,
-    /// Strength of all construction lines together, 0 to 1, over the opacity of each.
+    /// Strength of all construction lines together, 0 to 2, over the opacity of each: 1 as they are,
+    /// 0.5 half as strong.
     pub strength: Option<f32>,
+    /// The same for each group, over the other two; the drawing itself is the group `drawing`.
+    #[serde(default)]
+    pub group_strengths: BTreeMap<Group, f32>,
 }
 
 #[derive(Deserialize, JsonSchema)]

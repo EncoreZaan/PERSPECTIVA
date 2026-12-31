@@ -1,14 +1,40 @@
 //! Draws the templates at every level, for a look: `cargo run --release -p perspectiva-project --example show -- <folder>`.
+//! With `sheets` after the folder, only the whole sheets are drawn.
 use perspectiva_construction::{Group, Level, Palette};
 use perspectiva_export::{Fit, Format, picture_of};
 use perspectiva_project::{
-    Document, ExerciseKind, LightSetup, LightSource, PlacedCircle, Template, View, ViewRequest,
+    Document, ExerciseKind, LightSetup, LightSource, Maquette, PlacedCircle, Template, View, ViewRequest,
 };
 use std::error::Error;
 use std::path::PathBuf;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let folder = PathBuf::from(std::env::args().nth(1).ok_or("which folder?")?);
+    let sheets = std::env::args().nth(2).as_deref() == Some("sheets");
+    // A building, from outside and then in its first room.
+    let glb = include_bytes!("../../../fixtures/bimcraft/maison.glb");
+    let mut house = Document::from_maquette("Maison", Maquette::from_glb(glb)?);
+    for (what, open) in [("room", true), ("outside", false)] {
+        if !open {
+            let middle = house.world().volume.center();
+            let o = &mut house.observer;
+            (o.open_room, o.target) = (false, Some([middle.x, middle.y]));
+            house.compose(ViewRequest::new(View::TwoPoint, 0));
+        }
+        for (level, all) in [
+            (Level::Intermediate, false),
+            (Level::Complete, false),
+            (Level::Complete, true),
+        ] {
+            let mut d = house.clone();
+            d.level = level;
+            if all {
+                d.show_everything();
+            }
+            let name = format!("house-{what}-{}{level:?}.png", if all { "all-" } else { "" });
+            std::fs::write(folder.join(name), d.export(Format::Png, 150.0)?)?;
+        }
+    }
     for (name, template, view) in [
         ("cube", Template::Cube, View::TwoPoint),
         ("room-1", Template::FurnishedRoom, View::OnePoint),
@@ -16,6 +42,24 @@ fn main() -> Result<(), Box<dyn Error>> {
     ] {
         let mut d = Document::new(template);
         d.compose(ViewRequest::new(view, 1));
+        // The sheet as it opens, with every line within the paper, then with every line there is.
+        let write = |d: &Document, what: &str| -> Result<(), Box<dyn Error>> {
+            Ok(std::fs::write(
+                folder.join(format!("{name}-{what}.png")),
+                d.export(Format::Png, 150.0)?,
+            )?)
+        };
+        write(&d, "sheet")?;
+        let mut whole = d.clone();
+        whole.level = Level::Complete;
+        write(&whole, "sheet-complete")?;
+        whole.show_everything();
+        write(&whole, "everything")?;
+        whole.compose(ViewRequest::new(View::ThreePoint, 1));
+        write(&whole, "everything-3pt")?;
+        if sheets {
+            continue;
+        }
         d.level = Level::Complete;
         d.sheet.fit = Fit::Construction;
         std::fs::write(

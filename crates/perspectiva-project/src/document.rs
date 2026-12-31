@@ -1,3 +1,4 @@
+use crate::boards::object_name;
 use crate::maquette::{bundle, pack, unpack};
 use crate::{LightSetup, Maquette, Model, ProjectError, Section, Template, invalid, within};
 use perspectiva_camera::{
@@ -5,8 +6,8 @@ use perspectiva_camera::{
     ViewPreset, compose, frame,
 };
 use perspectiva_construction::{
-    Circle, ConstructionOptions, Dimension, Drawing, Group, Layer, Level, LineStyle, Note, Palette, Retouch,
-    RetouchKind, Styles, Touched, build, natural_offset,
+    Circle, ConstructionOptions, Dimension, Drawing, Group, Layer, Level, LineStyle, Named, Note, Palette,
+    Retouch, RetouchKind, Styles, Touched, build, natural_offset,
 };
 use perspectiva_export::{Fit, Format, Paper, SheetOptions, export, export_pages};
 use perspectiva_geometry::{Point2, Point3, UprightBox, Vector3, spread, trig};
@@ -18,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Version of the project format.
-pub const SCHEMA: u32 = 5;
+pub const SCHEMA: u32 = 6;
 
 /// Most views a project keeps.
 const MAX_VIEWS: usize = 500;
@@ -26,6 +27,9 @@ const MAX_SECTIONS: usize = 1000;
 /// Most dimensions, notes, circles or strokes a project keeps, and points in all its strokes.
 const MAX_ANNOTATIONS: usize = 20_000;
 const MAX_POINTS: usize = 2_000_000;
+
+/// How many times stronger than its style a line can be made.
+pub const STRONGEST: f32 = 2.0;
 
 fn full() -> f32 {
     1.0
@@ -211,6 +215,30 @@ pub struct SheetSetup {
     pub fit: Fit,
 }
 
+/// Which lines of a project show. Those of a new one by default.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LinesShown {
+    level: Level,
+    plan: bool,
+    sketch: bool,
+    layers: BTreeMap<Layer, bool>,
+    constructed: Option<BTreeSet<String>>,
+    fit: Fit,
+}
+
+impl Default for LinesShown {
+    fn default() -> Self {
+        Self {
+            level: Level::default(),
+            plan: false,
+            sketch: true,
+            layers: BTreeMap::new(),
+            constructed: None,
+            fit: Fit::default(),
+        }
+    }
+}
+
 /// A project: a model, an observer and how the drawing is made.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Document {
@@ -249,6 +277,14 @@ pub struct Document {
     /// it: whatever the level says.
     #[serde(default)]
     pub plan: bool,
+    /// Whether a sketch of the plan with the observer, and of the heights, is put beside the drawing:
+    /// whatever the level says too.
+    #[serde(default)]
+    pub sketch: bool,
+    /// Side of the squares the volume is cut in, metres; the nearest cells that fit are drawn. Chosen
+    /// from the volume when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side: Option<f64>,
     /// Layers turned on or off whatever the level says.
     #[serde(default)]
     pub layers: BTreeMap<Layer, bool>,
@@ -257,9 +293,13 @@ pub struct Document {
     /// Colours of the lines whose style was not changed.
     #[serde(default)]
     pub palette: Palette,
-    /// Strength of all construction lines together, over the opacity of each layer: from 0 to 1.
+    /// Strength of all construction lines together, over the opacity of each layer: from 0, which
+    /// takes them away, to 2, which doubles them.
     #[serde(default = "full")]
     pub strength: f32,
+    /// The same for the layers of one group, over the other two: 1 for those not there.
+    #[serde(default)]
+    pub strengths: BTreeMap<Group, f32>,
     /// The light shadows are drawn for; none without it.
     #[serde(default)]
     pub light: Option<LightSetup>,
@@ -326,6 +366,33 @@ pub fn file_name(name: &str) -> String {
     name.trim().trim_end_matches('.').to_owned()
 }
 
+/// The objects a sketch of the plan names: what is laid out first, the largest on the floor, then the
+/// openings.
+fn told_first(scene: &Scene) -> Vec<Named> {
+    let kind = |c: Category| match c {
+        c if c.is_loose() && c != Category::Site => Some(0),
+        Category::Unclassified => Some(1),
+        Category::Door | Category::Window => Some(2),
+        _ => None,
+    };
+    let mut all: Vec<(u8, f64, usize)> = scene
+        .visible()
+        .filter_map(|(i, o)| {
+            let size = o.bounds[1] - o.bounds[0];
+            Some((kind(o.category)?, size.x * size.y, i))
+        })
+        .collect();
+    all.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)).then(a.2.cmp(&b.2)));
+    let name = |i: usize| {
+        let name = object_name(scene.objects.get(i)?);
+        // The numbers of a building model say nothing on paper: a door is a door.
+        let plain = name.trim_end_matches(|c: char| c.is_ascii_digit());
+        let long = name.len() - plain.len() > 3 && !plain.trim().is_empty();
+        Some((i, if long { plain.trim().to_owned() } else { name }))
+    };
+    all.into_iter().filter_map(|(_, _, i)| name(i)).collect()
+}
+
 impl Document {
     pub fn new(template: Template) -> Self {
         let name = match template {
@@ -363,10 +430,13 @@ impl Document {
             grid: if template == Template::Cube { 0.25 } else { 0.5 },
             level: Level::default(),
             plan: false,
+            sketch: true,
+            side: None,
             layers: BTreeMap::new(),
             styles: Styles::default(),
             palette: Palette::default(),
             strength: full(),
+            strengths: BTreeMap::new(),
             light: None,
             constructed: None,
             sections: Vec::new(),
@@ -807,12 +877,12 @@ impl Document {
         Self::check_observer(&self.observer)?;
         within("the grid spacing", self.grid, 0.01, 100.0)?;
         self.styles.0.values().try_for_each(Self::check_style)?;
-        within(
-            "the strength of the construction",
-            f64::from(self.strength),
-            0.0,
-            1.0,
-        )?;
+        if let Some(side) = self.side {
+            within("the side of the squares", side, 0.05, 1000.0)?;
+        }
+        for strength in self.strengths.values().chain([&self.strength]) {
+            within("a strength", f64::from(*strength), 0.0, f64::from(STRONGEST))?;
+        }
         if let Some(l) = &self.light {
             l.check()?;
         }
@@ -1154,6 +1224,10 @@ impl Document {
         self.observer == other.observer
             && self.view == other.view
             && self.grid == other.grid
+            && self.side == other.side
+            && self.sketch == other.sketch
+            // The sketch leaves the plan its place, and is made for the sheet.
+            && (!self.sketch || self.plan == other.plan && self.sheet.fit == other.sheet.fit)
             && self.light == other.light
             && self.hidden == other.hidden
             && self.constructed == other.constructed
@@ -1189,8 +1263,13 @@ impl Document {
                 .map(|(i, _)| i)
                 .collect()
         });
+        let named = self.sketch.then(|| told_first(&scene));
         let options = ConstructionOptions {
             grid: self.grid,
+            side: self.side,
+            sketch: named.as_deref(),
+            plan: self.plan,
+            wide: self.sheet.fit == Fit::Construction,
             only: only.as_ref(),
             lighting: self.light.as_ref().map(LightSetup::lighting),
             casters: opened.as_ref().or(whole.as_ref()),
@@ -1220,6 +1299,9 @@ impl Document {
         if layer.is_of_plan() {
             return self.plan && own.unwrap_or(true);
         }
+        if layer.is_of_sketch() {
+            return self.sketch && own.unwrap_or(true);
+        }
         own.unwrap_or_else(|| layer.is_in(self.level))
     }
 
@@ -1229,12 +1311,68 @@ impl Document {
         self.layers.retain(|l, _| !l.is_of_plan());
     }
 
-    /// How a layer is drawn, the strength of the construction included.
+    /// Puts the sketch of the plan beside the drawing, or takes it away.
+    pub fn show_sketch(&mut self, shown: bool) {
+        self.sketch = shown;
+        self.layers.retain(|l, _| !l.is_of_sketch());
+    }
+
+    /// Which lines show now, to come back to them.
+    pub fn lines_shown(&self) -> LinesShown {
+        LinesShown {
+            level: self.level,
+            plan: self.plan,
+            sketch: self.sketch,
+            layers: self.layers.clone(),
+            constructed: self.constructed.clone(),
+            fit: self.sheet.fit,
+        }
+    }
+
+    pub fn show_lines(&mut self, l: LinesShown) {
+        (self.level, self.plan, self.sketch) = (l.level, l.plan, l.sketch);
+        (self.layers, self.constructed, self.sheet.fit) = (l.layers, l.constructed, l.fit);
+    }
+
+    /// Whether every kind of line there is shows, out to the vanishing points.
+    pub fn shows_everything(&self) -> bool {
+        self.sheet.fit == Fit::Construction
+            && self.constructed.is_none()
+            && Layer::ALL.into_iter().all(|l| self.shows(l))
+    }
+
+    /// Shows every kind of line there is for every object, out to the vanishing points.
+    pub fn show_everything(&mut self) {
+        self.level = Level::Complete;
+        self.layers.clear();
+        self.constructed = None;
+        self.show_plan(true);
+        self.show_sketch(true);
+        self.sheet.fit = Fit::Construction;
+    }
+
+    /// Strength of the layers of a group, over that of the whole construction.
+    pub fn strength_of(&self, group: Group) -> f32 {
+        self.strengths.get(&group).copied().unwrap_or(1.0)
+    }
+
+    pub fn set_strength_of(&mut self, group: Group, strength: f32) {
+        if strength == 1.0 {
+            self.strengths.remove(&group);
+        } else {
+            self.strengths.insert(group, strength);
+        }
+    }
+
+    /// How a layer is drawn, the strengths of its group and of the construction included.
     pub fn style(&self, layer: Layer) -> LineStyle {
         let mut style = self.styles.of(layer, self.palette);
-        if layer.group().is_construction() {
-            style.opacity *= self.strength;
+        let group = layer.group();
+        let mut strength = self.strength_of(group);
+        if group.is_construction() {
+            strength *= self.strength;
         }
+        style.opacity = (style.opacity * strength).min(1.0);
         style
     }
 
@@ -1293,6 +1431,7 @@ impl Document {
             self.layers.insert(l, l == layer);
         }
         self.plan = layer.is_of_plan();
+        self.sketch = layer.is_of_sketch();
         self.layers.insert(layer, true);
     }
 
@@ -1306,14 +1445,21 @@ impl Document {
 
     /// Shows or hides a layer, whatever the level says.
     pub fn show_layer(&mut self, layer: Layer, shown: bool) {
-        if layer.is_of_plan() {
-            let of_plan = Layer::ALL.into_iter().filter(|l| l.is_of_plan());
-            let now: Vec<(Layer, bool)> = of_plan
+        let apart = [Layer::is_of_plan, Layer::is_of_sketch];
+        if let Some(own) = apart.into_iter().find(|own| own(layer)) {
+            // Asked for together, and taken away one by one.
+            let now: Vec<(Layer, bool)> = Layer::ALL
+                .into_iter()
+                .filter(|l| own(*l))
                 .map(|l| (l, if l == layer { shown } else { self.shows(l) }))
                 .collect();
-            self.show_plan(now.iter().any(|n| n.1));
-            let plan = self.plan;
-            self.layers.extend(now.into_iter().filter(|n| plan && !n.1));
+            let any = now.iter().any(|n| n.1);
+            if layer.is_of_plan() {
+                self.show_plan(any);
+            } else {
+                self.show_sketch(any);
+            }
+            self.layers.extend(now.into_iter().filter(|n| any && !n.1));
         } else if shown == layer.is_in(self.level) {
             self.layers.remove(&layer);
         } else {
@@ -1431,7 +1577,7 @@ impl Document {
         // Format 1 had a single view, kept in `observer` alone; format 2 had no light, no
         // annotations and no opacities, whose absence means none and full; format 3 had no view that
         // came from the camera of another program; format 4 had no cuts and
-        // had the plan come with the level.
+        // had the plan come with the level; format 5 had no sketch and no strength for each group.
         d.schema = SCHEMA;
         if plan.is_none() {
             // The plan was a layer like others: it stays where it was asked for by itself.

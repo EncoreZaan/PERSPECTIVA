@@ -14,6 +14,8 @@ pub const MOST_OBJECTS: usize = 60;
 /// What is done in a stage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
+    /// The small plan in the corner of the sheet, and the heights.
+    Sketch,
     /// The horizon, the principal point.
     Sight,
     /// The plan laid above, the eye and the sight lines.
@@ -27,6 +29,8 @@ pub enum Part {
     /// The room or the building: what the rest stands in.
     Volume,
     Grids,
+    /// The cells and their diagonals, which give the depths.
+    Squares,
     /// An object is put on the floor.
     Placing,
     /// It is raised to its height.
@@ -64,6 +68,8 @@ pub struct Stages {
 /// The stage a kind of line belongs to, but for the lines of objects.
 fn part_of(layer: Layer) -> Part {
     match layer {
+        Layer::Sketch | Layer::SketchGuides => Part::Sketch,
+        Layer::Squares | Layer::SquareDiagonals => Part::Squares,
         Layer::Horizon | Layer::PrincipalLines | Layer::VisionCone => Part::Sight,
         Layer::PlanView | Layer::SightLines => Part::Plan,
         Layer::VanishingPoints | Layer::Station => Part::Points,
@@ -132,6 +138,7 @@ impl Stages {
             (lines.copied().collect(), marks.cloned().collect())
         };
         for part in [
+            Part::Sketch,
             Part::Sight,
             Part::Plan,
             Part::Points,
@@ -139,6 +146,7 @@ impl Stages {
             Part::Measures,
             Part::Volume,
             Part::Grids,
+            Part::Squares,
         ] {
             let (lines, marks) = general(part);
             add(part, None, None, lines, marks);
@@ -187,6 +195,7 @@ impl Stages {
         let d = &self.drawing;
         let mut out = Drawing {
             window: d.window,
+            sketch: None,
             kind: d.kind,
             vanishing: d.vanishing,
             lines: Vec::new(),
@@ -220,6 +229,9 @@ impl Stages {
             }
         }
         out.marks.extend(now.marks.iter().filter(|_| done > 0.5).cloned());
+        out.sketch = d
+            .sketch
+            .filter(|_| out.lines.iter().any(|l| l.layer.is_of_sketch()));
         if finish && done >= 1.0 {
             out.freehand.clone_from(&self.drawing.freehand);
         }

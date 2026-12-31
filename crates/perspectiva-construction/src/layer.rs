@@ -16,6 +16,15 @@ pub enum Layer {
     CeilingGrid,
     /// Grid on the walls facing the observer.
     WallGrid,
+    /// The floor, the ceiling and the walls cut in nearly square cells, their lines carried to the
+    /// vanishing points.
+    Squares,
+    /// The diagonals of these cells, carried to points of their own on the horizon.
+    SquareDiagonals,
+    /// Cells and diagonals of the sketch in the corner of the sheet.
+    SketchGuides,
+    /// The sketch in the corner of the sheet: a small plan with the observer, and the heights beside.
+    Sketch,
     /// The plan laid above the picture, with the trace of the picture plane and the eye.
     PlanView,
     /// Sight lines in that plan, and what they bring down into the picture.
@@ -99,9 +108,9 @@ pub enum Group {
     Objects,
     /// Grids, scales, distance and measuring points.
     Measures,
-    /// Construction from the plan: eye folded, sight lines.
+    /// Construction from the plan: sketch, eye folded, sight lines.
     Plan,
-    /// Circles, diagonals and slopes.
+    /// Squares, circles, diagonals.
     Shapes,
     Annotations,
 }
@@ -184,12 +193,16 @@ struct Facts {
 }
 
 impl Layer {
-    pub const ALL: [Self; 38] = [
+    pub const ALL: [Self; 42] = [
         Self::Shade,
         Self::CastShadow,
         Self::FloorGrid,
         Self::CeilingGrid,
         Self::WallGrid,
+        Self::Squares,
+        Self::SquareDiagonals,
+        Self::SketchGuides,
+        Self::Sketch,
         Self::PlanView,
         Self::SightLines,
         Self::Station,
@@ -268,10 +281,14 @@ impl Layer {
             Self::Measuring => facts("measuring", G::Measures, Complete, ([40, 150, 140], 0.13, 0.60, 0.30, None)),
             Self::HeightScale => facts("height_scale", G::Measures, Complete, ([30, 120, 70], 0.25, 0.90, 0.70, None)),
 
+            Self::Sketch => facts("sketch", G::Plan, Complete, ([45, 45, 50], 0.28, 0.95, 0.85, None)),
+            Self::SketchGuides => facts("sketch_guides", G::Plan, Complete, ([70, 105, 150], 0.13, 0.75, 0.40, None)),
             Self::Station => facts("station", G::Plan, Complete, ([140, 90, 190], 0.15, 0.60, 0.30, None)),
             Self::PlanView => facts("plan_view", G::Plan, Complete, ([90, 90, 90], 0.25, 0.80, 0.60, None)),
             Self::SightLines => facts("sight_lines", G::Plan, Complete, ([150, 120, 60], 0.10, 0.45, 0.20, None)),
 
+            Self::Squares => facts("squares", G::Shapes, Complete, ([70, 105, 150], 0.15, 0.80, 0.42, None)),
+            Self::SquareDiagonals => facts("square_diagonals", G::Shapes, Complete, ([70, 105, 150], 0.12, 0.65, 0.32, None)),
             Self::FaceDiagonals => facts("face_diagonals", G::Shapes, Complete, ([150, 150, 200], 0.13, 0.60, 0.25, FINE)),
             Self::CircleGuides => facts("circle_guides", G::Shapes, Complete, ([190, 110, 40], 0.13, 0.70, 0.35, None)),
 
@@ -293,6 +310,11 @@ impl Layer {
     /// Whether it is of the plan laid over the drawing, which is asked for apart from the levels.
     pub fn is_of_plan(self) -> bool {
         matches!(self, Self::PlanView | Self::SightLines)
+    }
+
+    /// Whether it is of the sketch in the corner of the sheet, asked for apart from the levels too.
+    pub fn is_of_sketch(self) -> bool {
+        matches!(self, Self::Sketch | Self::SketchGuides)
     }
 
     pub fn is_in(self, level: Level) -> bool {

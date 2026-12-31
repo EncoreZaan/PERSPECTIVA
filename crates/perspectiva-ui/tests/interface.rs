@@ -8,7 +8,7 @@ use egui_kittest::{
     Harness,
     kittest::{NodeT, Queryable},
 };
-use perspectiva_construction::{Layer, RetouchKind};
+use perspectiva_construction::{Group, Layer, RetouchKind};
 use perspectiva_project::{
     Document, Maquette, Origin, SharedSession, Template, View, ViewRequest, lock, share,
 };
@@ -252,8 +252,8 @@ fn a_building_shows_its_storeys_in_3d() {
 
 /// The drawing area, in the middle of a wide window.
 fn on_paper(h: &Harness<'static, App>, x: f32, y: f32) -> egui::Pos2 {
-    let r = h.get_by_label("Cadre").rect();
-    egui::pos2(r.left() + x, r.bottom() + 70.0 + y)
+    let (r, tools) = (h.get_by_label("Cadre").rect(), h.get_by_label("Crayon").rect());
+    egui::pos2(r.left() + x, tools.bottom() + 40.0 + y)
 }
 
 #[test]
@@ -265,7 +265,7 @@ fn every_kind_of_line_is_set_on_its_own() {
     h.get_by_label("Complet").click();
     h.run_steps(4);
     let d = || lock(&session).document().clone();
-    // Every one but the plan, which is chosen apart.
+    // Every one but the plan, which is chosen apart, as is the sketch a new project has.
     assert!(Layer::ALL.into_iter().all(|l| d().shows(l) != l.is_of_plan()));
     look(&mut h, "layers-all");
 
@@ -393,6 +393,8 @@ fn a_dimension_joins_two_corners() {
     let (mut h, session) = open(Template::SimpleRoom, [1440.0, 1000.0]);
     h.get_by_label("Cote").click();
     h.run_steps(2);
+    h.get_by_label("Croquis de plan dans le coin").click();
+    h.run_steps(4);
     // Corners are met by looking for them, as a person does with the ring that shows.
     let mut met = Vec::new();
     for y in (0..70).map(|i| i as f32 * 9.0) {
@@ -567,7 +569,7 @@ fn a_drawing_is_made_again_stage_by_stage() {
     let before = lock(&session).document().clone();
     h.get_by_label("Pas à pas").click();
     h.run_steps(3);
-    assert!(h.query_by_label("1. L'œil et l'horizon").is_some());
+    assert!(h.query_by_label("1. Le croquis de plan").is_some());
     // Tools that change the drawing are put away meanwhile.
     assert!(h.query_by_label("Crayon").is_none());
     let count = before.making(before.world()).unwrap().steps.len();
@@ -626,6 +628,76 @@ fn the_plan_is_put_on_the_drawing_or_not() {
         h.run_steps(4);
         assert!(!lock(&session).document().shows(Layer::PlanView));
     }
+}
+
+#[test]
+fn every_line_shows_at_once_and_fades_by_group() {
+    let _alone = alone();
+    let (mut h, session) = open(Template::FurnishedRoom, [1440.0, 1300.0]);
+    let d = || lock(&session).document().clone();
+    let before = d();
+    look(&mut h, "all-before");
+    h.get_by_label("Tous les traits").click();
+    h.run_steps(4);
+    assert!(d().shows_everything() && is_on(&h, "Tous les traits"));
+    look(&mut h, "all-lines");
+
+    // The drawing fades over its construction, then one group, then one kind of line.
+    let slide = |h: &mut Harness<'static, App>, name: &str, to: f32| {
+        let sliders = h.get_all_by_role(egui::accesskit::Role::Slider);
+        let named = sliders.filter(|n| {
+            let own = n.accesskit_node();
+            let label = own.label().unwrap_or_default();
+            let by = own.labelled_by().find_map(|l| l.value().or_else(|| l.label()));
+            label == name || by.as_deref() == Some(name)
+        });
+        let rect = named
+            .map(|n| n.rect())
+            .next()
+            .unwrap_or_else(|| panic!("no slider {name}"));
+        let at = egui::pos2(rect.left() + 8.0 + (rect.width() - 16.0) * to, rect.center().y);
+        stroke(h, at, at);
+        h.run_steps(3);
+    };
+    slide(&mut h, "Dessin fini", 0.25);
+    let faded = d().strength_of(Group::Drawing);
+    assert!((faded - 0.25).abs() < 0.05, "{faded}");
+    slide(&mut h, "Construction", 0.75);
+    assert!((d().strength - 1.5).abs() < 0.1, "{}", d().strength);
+    look(&mut h, "all-faded");
+    let id = labels_of(&h, "Carrés, cercles et diagonales");
+    // The arrow that unfolds the group is on the left of its box.
+    let arrow = egui::pos2(id.left() - 16.0, id.center().y);
+    stroke(&mut h, arrow, arrow);
+    h.run_steps(20);
+    // These sliders are named with the number beside them: their own part is on the left.
+    slide(&mut h, "Opacité du groupe : Carrés, cercles et diagonales", 0.1);
+    let own = d().strength_of(Group::Shapes);
+    assert!(own > 0.05 && own < 0.6, "{own}");
+    slide(&mut h, "Opacité : Diagonales des carrés", 0.1);
+    let line = d().styles.of(Layer::SquareDiagonals, d().palette).opacity;
+    assert!(line > 0.05 && line < 0.3, "{line}");
+    let seen = d().style(Layer::SquareDiagonals).opacity;
+    assert!((seen - line * own * d().strength).abs() < 1e-6);
+    look(&mut h, "all-group");
+
+    // Back to the lines of before; the opacities stay.
+    h.get_by_label("Tous les traits").click();
+    h.run_steps(4);
+    let after = d();
+    assert_eq!(after.lines_shown(), before.lines_shown());
+    assert!((after.strength - 1.5).abs() < 0.1);
+
+    h.get_by_label("Croquis de plan dans le coin").click();
+    h.run_steps(4);
+    assert!(!d().shows(Layer::Sketch));
+    h.get_by_label("Automatique").click();
+    h.run_steps(3);
+    assert_eq!(d().side, Some(1.0));
+}
+
+fn labels_of(h: &Harness<'static, App>, name: &str) -> egui::Rect {
+    h.get_by_label(name).rect()
 }
 
 #[test]

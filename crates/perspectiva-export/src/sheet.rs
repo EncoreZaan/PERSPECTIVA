@@ -38,8 +38,8 @@ impl Paper {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Fit {
-    /// The picture's frame, and the plan over it if it is shown; other construction beyond the frame
-    /// is cut.
+    /// The picture's frame, with the plan over it and the sketch beside it if they are shown. The
+    /// construction is cut at the frame, or at the edge of the sheet when the sketch is there.
     #[default]
     Frame,
     /// The frame and every construction line, out to the vanishing points.
@@ -137,6 +137,12 @@ fn shown_of(drawing: &Drawing, options: &SheetOptions) -> Rect2 {
 }
 
 impl Sheet {
+    /// The paper around the drawing, picture millimetres.
+    pub fn paper_of(drawing: &Drawing, options: &SheetOptions) -> Rect2 {
+        let size = options.paper.size() / Self::scale_of(drawing, options);
+        Rect2::centered(shown_of(drawing, options).center(), size)
+    }
+
     /// Paper millimetres a picture millimetre takes, without laying the sheet out.
     pub fn scale_of(drawing: &Drawing, options: &SheetOptions) -> f64 {
         let room = options.paper.size() - 2.0 * options.margin;
@@ -160,10 +166,18 @@ impl Sheet {
             min: place(r.min),
             max: place(r.max),
         };
+        // With the sketch, the sheet is one large drawing the construction goes across, as when it is
+        // made by hand.
+        let across = options.fit == Fit::Frame
+            && options.area.is_none()
+            && drawing.sketch.is_some()
+            && keep(Layer::Sketch);
         let (whole, within) = (placed(&source).grown(1e-9), placed(&drawing.window).grown(1e-9));
         // Beside the frame, a framed drawing has the plan and nothing else.
         let area = |l: Layer| {
-            if options.fit == Fit::Frame && !l.is_of_plan() {
+            if across && l.group().is_construction() {
+                room
+            } else if options.fit == Fit::Frame && !l.is_of_plan() {
                 within
             } else {
                 whole
@@ -193,7 +207,7 @@ impl Sheet {
             if !shown.contains(at) {
                 // The label of a level line that is cut follows the line to the edge.
                 let crosses = at.y >= shown.min.y && at.y <= shown.max.y;
-                if m.place != Place::Line || !crosses {
+                if !m.follows() || !crosses {
                     continue;
                 }
                 at = at.clamp(shown.min, shown.max);
@@ -207,7 +221,8 @@ impl Sheet {
                     });
                 }
             }
-            let width = font::width(&m.label, m.height);
+            let height = m.height_at(scale);
+            let width = font::width(&m.label, height);
             if let Place::Along(angle) = m.place {
                 let (s, c) = trig::sin_cos(angle);
                 let way = Point2::new(c, s);
@@ -215,7 +230,7 @@ impl Sheet {
                     layer: m.layer,
                     at: at - way * (width / 2.0) + way.perp() * 0.8,
                     text: m.label.clone(),
-                    height: m.height,
+                    height,
                     angle,
                 });
                 continue;
@@ -229,20 +244,28 @@ impl Sheet {
             } else {
                 shown.grown(-1.0)
             };
-            let highest = (limit.max - Point2::new(width, m.height)).max(limit.min);
+            let highest = (limit.max - Point2::new(width, height)).max(limit.min);
             // Points are named above, lines below: LH and PF1 can start at the same place.
             let offset = match m.place {
                 Place::Above => Point2::splat(1.6),
                 Place::Free => Point2::ZERO,
-                _ => Point2::new(1.6, -1.0 - m.height),
+                _ => Point2::new(1.6, -1.0 - height),
             };
             texts.push(Text {
                 layer: m.layer,
                 at: (at + offset).clamp(limit.min, highest),
                 text: m.label.clone(),
-                height: m.height,
+                height,
                 angle: 0.0,
             });
+        }
+        // LT, brought back on the sheet, can land on the metres it carries.
+        let over = |t: &Text| Rect2 {
+            min: t.at,
+            max: t.at + Point2::new(font::width(&t.text, t.height), t.height),
+        };
+        if let Some(name) = texts.iter().find(|t| t.layer == Layer::GroundLine).map(over) {
+            texts.retain(|t| t.layer != Layer::HeightScale || !over(t).overlaps(&name));
         }
         let hand = options.layers.get(&Layer::Retouch);
         let mut freehand = Vec::new();

@@ -291,8 +291,12 @@ fn construction(d: &Document) -> Value {
     json!({
         "level": d.level,
         "plan": d.plan,
+        "sketch": d.sketch,
+        "side": d.side,
+        "everything": d.shows_everything(),
         "palette": d.palette,
         "strength": d.strength,
+        "group_strengths": d.strengths,
         "only_objects": d.constructed,
         "grid": d.grid,
         "layers": layers,
@@ -1150,13 +1154,17 @@ impl Server {
     // ---- Construction and sheet
 
     #[tool(annotations(destructive_hint = false, idempotent_hint = true, open_world_hint = false))]
-    /// Choose which construction lines show and how strongly: a level (simplified, intermediate,
-    /// complete, which is absolutely every line), whether the plan is laid over the drawing, whole groups, single layers, one layer alone, the
-    /// palette, the strength of all construction together and the grid spacing. Without any field, tells
+    /// Choose which construction lines show and how strongly: everything at once, or a level (simplified,
+    /// intermediate, complete), whether the plan is laid over the drawing and the sketch put in the
+    /// corner, whole groups, single layers, one layer alone, the palette, the strength of all construction
+    /// together or of each group, the side of the squares and the grid spacing. Without any field, tells
     /// the current settings of every layer.
     async fn set_construction(&self, Parameters(p): Parameters<SetConstruction>) -> Outcome {
         self.change(
             |d| {
+                if p.everything {
+                    d.show_everything();
+                }
                 set(&mut d.level, p.level);
                 if p.reset_layers {
                     d.layers.clear();
@@ -1166,6 +1174,15 @@ impl Server {
                 }
                 if let Some(plan) = p.plan {
                     d.show_plan(plan);
+                }
+                if let Some(sketch) = p.sketch {
+                    d.show_sketch(sketch);
+                }
+                if let Some(side) = p.side {
+                    d.side = (side != 0.0).then_some(side);
+                }
+                for (g, strength) in p.group_strengths {
+                    d.set_strength_of(g, strength);
                 }
                 for (g, shown) in p.groups {
                     for l in g.layers() {

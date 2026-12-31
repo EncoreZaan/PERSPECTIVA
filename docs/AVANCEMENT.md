@@ -1,6 +1,6 @@
 # Avancement
 
-État au 31 décembre 2026 : version 0.6.0, pour Windows, Mac, Linux et iPad. Ce document suffit pour reprendre le projet sans l'historique des discussions. À mettre à jour à chaque chantier fini.
+État au 31 décembre 2026 : version 0.7.0, pour Windows, Mac, Linux et iPad. Ce document suffit pour reprendre le projet sans l'historique des discussions. À mettre à jour à chaque chantier fini.
 
 ## En une phrase
 
@@ -17,13 +17,13 @@ PERSPECTIVA transforme une maquette d'architecture en dessin de perspective exac
 | Lien avec BIMCraft et SketchCraft | [LINKS](LINKS.md) |
 | Sur un iPad : application, gestes, dessin d'un ordinateur | [IPAD](IPAD.md) |
 | Outils pour les IA | [MCP](MCP.md) |
-| Format des projets, `SCHEMA` 5 | [FILE_FORMAT](FILE_FORMAT.md) |
+| Format des projets, `SCHEMA` 6 | [FILE_FORMAT](FILE_FORMAT.md) |
 
 ## Fait
 
 | Chantier | Contenu |
 | --- | --- |
-| Moteur | perspectives à 1, 2 et 3 points, parties cachées, ombres, cercles, 38 calques de construction, chaque objet construit à part |
+| Moteur | perspectives à 1, 2 et 3 points, parties cachées, ombres, cercles, 42 calques de construction, chaque objet construit à part |
 | Maquettes | BIMCraft, SketchUp, SketchCraft, OBJ, GLB, IFC et Revit ; ces deux-là par BIMCraft installé sur ordinateur, par son moteur sur le web et l'iPad |
 | Caméras | placées sur le plan comme dans Revit, de face, à 45° ou libres, hauteur d'œil réglable, vues multiples |
 | Par-dessus le dessin | cotes, textes, crayon, ligne, cercle, gomme |
@@ -32,6 +32,24 @@ PERSPECTIVA transforme une maquette d'architecture en dessin de perspective exac
 | Diffusion | web hors ligne, installateur Windows, vérifications automatiques à chaque `push` |
 | 0.3.0 : BIMCraft et SketchCraft | extensions officielles dans les deux, projet ouvert suivi en direct, caméras devenues vues, dessin posé sur une feuille |
 | 0.4.0 : à la demande | PERSPECTIVA s'ouvre quand un bouton de BIMCraft ou SketchCraft le demande ; feuilles gardées à jour. Deux cases à cocher |
+
+### 0.7.0 : tous les traits, comme sur une planche à la main
+
+Demande : « voir absolument tous les traits de construction », « pouvoir changer leurs opacités », et un dessin comme les croquis d'école fournis en exemple (plan en carrés dans le coin, observateur, objets nommés, HSP, hauteurs, fuyantes sur toute la feuille). Méthode : [CONSTRUCTION](CONSTRUCTION.md).
+
+| Chantier | Contenu | Essayé |
+| --- | --- | --- |
+| « Tous les traits » | un bouton au-dessus du dessin montre les 42 calques, croquis et plan compris, et cadre le tout ; touché de nouveau, il rend les réglages d'avant | dans la fenêtre ; dessin et feuille contrôlés par un essai |
+| Opacités | deux curseurs au-dessus du dessin (construction 0 à 200 %, dessin fini), un par groupe, un par calque | dans la fenêtre ; calcul contrôlé par un essai |
+| Croquis de plan | `sketch.rs` : plan coté en carrés, observateur et flèche, objets nommés, HSP, mur d'en face ou façade ; case oui ou non | mesuré à la règle dans les essais ; pièce modèle à 1, 2 et 3 points de fuite, cube, maison dedans et dehors, regardés |
+| Carrés et diagonales | `squares.rs` : Dc1 et Dc2, sol, murs, plafond ; côté automatique ou choisi | profondeurs retrouvées à la règle dans les essais |
+| Horizon et ligne de terre | d'un bord à l'autre de la feuille, LT graduée partout | essai de mise en page, images regardées |
+| « Pas à pas », planches, guide | commencent par le croquis, une étape pour les carrés | dans la fenêtre et sur les planches |
+| IA | `set_construction` : `everything`, `sketch`, `side`, `group_strengths` | essai du protocole |
+
+Vitesse inchangée : 1 200 objets, 50 à 60 ms ; 5 300 objets, 210 à 245 ms, tous traits et soleil. **Pas essayé** : sur un vrai iPad, ni une planche imprimée.
+
+À savoir : à deux points de fuite et à 45°, Dc1 et Dc2 tombent près du point principal, et les noms s'y serrent. Dans un dessin complet de maison, quelques fuyantes d'objets inclinés vont jusqu'au bord de la feuille : leur point de fuite est au-delà.
 
 ### 0.6.0 : la puissance
 
@@ -132,6 +150,9 @@ Les commandes à passer avant de rendre un travail sont dans [AGENTS.md](../AGEN
 - Le simulateur d'iPad ne dit pas ce qui est écrit sur les boutons : `touch.py` les touche par leur place.
 - La touche « Entrée » du clavier de l'iPad arrive à `winit` comme un caractère, qu'egui jette : `Keys`, dans `apps/perspectiva-ipad`, la renomme avant.
 - Dans `desk.rs`, un défilement peut tenir tout entier dans son message de début, et egui ne bouge rien à ce message-là. Un pointeur qui survole est annoncé comme un contact : le refuser fait taire le survol.
+- Le croquis est en millimètres d'image et ses textes grandissent avec la feuille (`Mark::height_at`), à la différence des autres noms.
+- Deux textes dans la fenêtre ne doivent pas porter le même nom qu'un onglet : les essais d'interface cherchent par nom.
+- Une nouvelle option de feuille ou de croquis doit entrer dans `draws_like` (`document.rs`), sinon la fenêtre garde l'ancien dessin.
 - Un seul appareil graphique à la fois dans les essais d'interface, sinon le pilote DirectX 12 de certaines machines tombe.
 - Le port 7878 est souvent pris par un autre logiciel : PERSPECTIVA utilise 7979.
 - `ipad.zip` doit être à côté du programme : la publication le fait ; pour un essai, donner le sien par `PERSPECTIVA_IPAD`.

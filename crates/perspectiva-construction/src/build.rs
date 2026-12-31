@@ -1,4 +1,7 @@
-use crate::{Dimension, Drawing, Layer, Lighting, Line, Mark, Note, Place, Retouch, TEXT_HEIGHT};
+use crate::sketch::Sketch;
+use crate::{
+    Cells, Dimension, Drawing, Layer, Lighting, Line, Mark, Named, Note, Place, Retouch, TEXT_HEIGHT,
+};
 use perspectiva_camera::{Camera, CameraError};
 use perspectiva_geometry::{
     DVec2, LENGTH_TOLERANCE, Line2, Point2, Point3, QuickMap, QuickSet, Rect2, UprightBox, Vector3, both,
@@ -14,6 +17,15 @@ use std::collections::BTreeSet;
 pub struct ConstructionOptions<'a> {
     /// Spacing of the floor and wall grids, metres.
     pub grid: f64,
+    /// Side the squares should have, metres: the cells nearest to it are drawn. Chosen when left out.
+    pub side: Option<f64>,
+    /// Puts a sketch of the plan beside the frame, with the names of these objects, the most telling
+    /// first.
+    pub sketch: Option<&'a [Named]>,
+    /// Whether the plan laid above will be shown: the sketch then leaves it its place.
+    pub plan: bool,
+    /// Whether the sheet goes out to every point of the construction: the sketch is made larger.
+    pub wide: bool,
     /// The light shadows are drawn for, if any.
     pub lighting: Option<Lighting>,
     /// What stops that light: the drawn scene itself when left out.
@@ -28,6 +40,10 @@ pub struct ConstructionOptions<'a> {
     /// The objects whose own construction is drawn, by rank: all of them when left out.
     pub only: Option<&'a BTreeSet<usize>>,
 }
+
+/// Widths of the picture within which the points of the horizon are drawn, when none of the volume's
+/// stands farther.
+pub(crate) const NEAR: f64 = 2.0;
 
 /// More grid lines than this on a side are a mistake of scale, not a construction.
 const MAX_GRID_LINES: usize = 200;
@@ -57,7 +73,8 @@ pub fn build(scene: &Scene, camera: &Camera, options: ConstructionOptions) -> Re
     b.contours(&edges);
     b.section(scene);
     b.vanishing_points(&vanishing);
-    b.horizon(&vanishing);
+    let span = b.span(&vanishing, &axes);
+    b.horizon(span);
     for axis in 0..3 {
         for [p, q] in volume.edges_along(axis) {
             b.run_to_vanishing_point(Layer::VanishingLines, p, q);
@@ -66,7 +83,8 @@ pub fn build(scene: &Scene, camera: &Camera, options: ConstructionOptions) -> Re
     b.vertical_guides(volume);
     b.grids(volume, scene.interior, options.grid);
     b.diagonals(volume);
-    let (picture_plane, corner) = b.ground_line(volume, scene.interior);
+    let (picture_plane, corner) = b.ground_line(volume, scene.interior, span);
+    let cells = Cells::of(volume.size, options.side);
     // None of these needs another: made at the same time, and put in the drawing in this order.
     let objects = || {
         Builder::apart(projector, |b| {
@@ -79,13 +97,20 @@ pub fn build(scene: &Scene, camera: &Camera, options: ConstructionOptions) -> Re
             b.principal_lines();
             b.face_diagonals(volume, scene.interior);
             if let Some(corner) = corner {
-                b.height_scale(volume, corner);
+                b.height_scale(volume, corner, span);
                 b.measuring(volume, corner);
             }
             b.station(volume);
             b.vision_cone();
-            b.plan(scene, &edges, picture_plane);
+            let plan = scene.plan(volume.floor_z());
+            b.plan(scene, &plan, &edges, picture_plane);
             b.slopes(scene, &edges, &vanishing);
+            b.squares(volume, scene.interior, cells, &vanishing);
+            let sketch = options.sketch;
+            // From outside, what the walls hide is not told.
+            let seen = || edges.iter().filter(|e| e.visible).map(|e| e.object).collect();
+            let seen: Option<BTreeSet<usize>> = (!scene.interior).then(seen);
+            sketch.map(|named| Sketch::new(projector, scene, &plan, cells, named, seen.as_ref()))
         })
     };
     let circles = || Builder::apart(projector, |b| b.circles(scene, &sight, options.circles));
@@ -97,7 +122,7 @@ pub fn build(scene: &Scene, camera: &Camera, options: ConstructionOptions) -> Re
             }
         })
     };
-    let (((constructed, objects), ((), around)), (((), circles), (((), shadows), corners))) = both(
+    let (((constructed, objects), (sketch, around)), (((), circles), (((), shadows), corners))) = both(
         || both(objects, around),
         || both(circles, || both(shadows, || corners(projector, scene, &edges))),
     );
@@ -110,9 +135,11 @@ pub fn build(scene: &Scene, camera: &Camera, options: ConstructionOptions) -> Re
     for (rank, n) in options.notes.iter().enumerate() {
         b.note(n, rank);
     }
+    let sketch = sketch.map(|s| b.put_sketch(s, options.plan, options.wide));
 
     let mut drawing = Drawing {
         window,
+        sketch,
         kind: projector.kind(volume),
         vanishing,
         lines: b.lines,
@@ -334,15 +361,26 @@ impl Builder<'_> {
         }
     }
 
-    fn horizon(&mut self, vanishing: &[VanishingPoint; 3]) {
+    /// How far left and right the horizon and the ground line go: past every point that lies on the
+    /// horizon and is within reach, as on a sheet they are drawn across before anything else.
+    fn span(&self, vanishing: &[VanishingPoint; 3], axes: &[Vector3; 3]) -> [f64; 2] {
+        let window = self.window;
+        let [x, y, _] = *axes;
+        let distance = [x + y, x - y].into_iter();
+        let distance = distance.filter_map(|d| self.projector.vanishing_point(d)?.finite());
+        let near = NEAR * window.size().x;
+        let distance = distance.filter(|p| p.distance(window.center()) <= near);
+        let ends = vanishing[..2].iter().filter_map(|v| v.finite()).chain(distance);
+        let [least, most] = ends.fold([window.min.x, window.max.x], |[a, b], p| [a.min(p.x), b.max(p.x)]);
+        let over = window.size().x * 0.3;
+        [least - over, most + over]
+    }
+
+    fn horizon(&mut self, span: [f64; 2]) {
         let Some(h) = self.projector.horizon() else { return };
-        let area = vanishing[..2]
-            .iter()
-            .filter_map(|v| v.finite())
-            .fold(self.window, |r, p| r.including(p));
         // The horizon can be out of the frame; its line is drawn all the same.
-        let area = area.including(h.point).grown(self.window.size().x * 0.04);
-        if let Some(s) = h.clip(&area) {
+        let area = self.window.including(h.point).grown(1.0);
+        if let Some(s) = h.clip(&across(area, span)) {
             self.line(Layer::Horizon, s, None);
             let left = if s[0].x <= s[1].x { s[0] } else { s[1] };
             self.mark(Layer::Horizon, left, "LH", Place::Line);
@@ -502,7 +540,7 @@ impl Builder<'_> {
     /// The picture plane is set through the upright of the volume farthest from the eye in a room,
     /// nearest to it outside: heights and widths read true there. Returns its distance, and the foot
     /// of that upright when it is in front of the observer.
-    fn ground_line(&mut self, volume: &UprightBox, interior: bool) -> (f64, Option<Point3>) {
+    fn ground_line(&mut self, volume: &UprightBox, interior: bool, span: [f64; 2]) -> (f64, Option<Point3>) {
         let depth = |p: &Point3| self.projector.depth(*p);
         let corners: Vec<Point3> = volume.edges_along(2).iter().map(|e| e[0]).collect();
         let by_depth = |a: &&Point3, b: &&Point3| depth(a).total_cmp(&depth(b));
@@ -527,19 +565,23 @@ impl Builder<'_> {
             point: at,
             direction: DVec2::X,
         };
-        let Some(s) = line.clip(&self.window) else {
+        if line.clip(&self.window).is_none() {
+            return (distance, Some(corner));
+        }
+        let span = across(self.window, span);
+        let Some(s) = line.clip(&span) else {
             return (distance, Some(corner));
         };
         self.line(Layer::GroundLine, s, None);
         self.mark(Layer::GroundLine, s[1], "LT", Place::Line);
         let metre = self.projector.focal() / distance;
-        let reach = ((self.window.size().x / metre).ceil() + 1.0).min(MAX_GRID_LINES as f64) as i32;
+        let reach = ((span.size().x / metre).ceil() + 1.0).min(MAX_GRID_LINES as f64) as i32;
         for k in -reach..=reach {
             let Some(p) = self.projector.project(corner + right * f64::from(k)) else {
                 continue;
             };
             let tick = Point2::Y * 0.4;
-            if self.window.contains(p) {
+            if span.contains(p) {
                 self.line(Layer::GroundLine, [p - tick, p + tick], None);
             }
         }
@@ -565,9 +607,17 @@ impl Builder<'_> {
     }
 }
 
+/// `r` from the first to the second of `ends`, left to right.
+fn across(r: Rect2, [left, right]: [f64; 2]) -> Rect2 {
+    Rect2 {
+        min: r.min.with_x(left),
+        max: r.max.with_x(right),
+    }
+}
+
 /// The walls of the volume whose inside (for a room) or outside is turned to the eye: a corner and
 /// the side along the floor, in local coordinates.
-fn walls_faced(volume: &UprightBox, interior: bool, eye: Point3) -> Vec<(Vector3, Vector3)> {
+pub(crate) fn walls_faced(volume: &UprightBox, interior: bool, eye: Point3) -> Vec<(Vector3, Vector3)> {
     let (x, y) = (Vector3::X * volume.size.x, Vector3::Y * volume.size.y);
     let [ax, ay, _] = volume.axes();
     [

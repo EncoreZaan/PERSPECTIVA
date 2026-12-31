@@ -75,6 +75,7 @@ impl Document {
         let world = self.world();
         let mut plain = self.clone();
         (plain.light, plain.constructed) = (None, Some(Default::default()));
+        plain.sketch = false;
         let tried: Vec<ViewRequest> = [View::TwoPoint, View::OnePoint]
             .into_iter()
             .flat_map(|view| (0..4).map(move |wall| ViewRequest::new(view, wall)))

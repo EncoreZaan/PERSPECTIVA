@@ -14,6 +14,8 @@ mod objects;
 mod setup;
 mod shadows;
 mod shapes;
+mod sketch;
+mod squares;
 mod stages;
 mod station;
 mod touch;
@@ -28,6 +30,7 @@ pub use perspectiva_visibility::Light;
 pub use setup::{Named, setup_plan, setup_profile};
 pub use shadows::Lighting;
 pub use shapes::outline;
+pub use squares::Cells;
 pub use stages::{MOST_OBJECTS, Part, Stage, Stages};
 pub use station::metres;
 pub use touch::{Touched, flowing, simplified};
@@ -73,7 +76,7 @@ pub struct Mark {
     pub at: Point2,
     pub label: String,
     pub place: Place,
-    /// Millimetres on paper.
+    /// Millimetres on paper; of the picture for the sketch, whose texts keep their place in it.
     pub height: f64,
     /// For a dimension or a note, its rank in the list it was given in.
     pub object: Option<usize>,
@@ -83,6 +86,20 @@ impl Mark {
     /// Whether a cross marks the point.
     pub fn cross(&self) -> bool {
         matches!(self.place, Place::Above | Place::Below)
+    }
+
+    /// Whether it names a line that goes on, and stays in sight when the end of the line is not.
+    pub fn follows(&self) -> bool {
+        self.place == Place::Line && self.layer != Layer::HeightScale
+    }
+
+    /// Its height on a sheet where a picture millimetre takes `scale`.
+    pub fn height_at(&self, scale: f64) -> f64 {
+        if self.layer.is_of_sketch() {
+            self.height * scale
+        } else {
+            self.height
+        }
     }
 }
 
@@ -100,6 +117,8 @@ pub struct Freehand {
 pub struct Drawing {
     /// The picture's frame. Contours stop at it, construction lines may go on to their point.
     pub window: Rect2,
+    /// What the sketch takes beside it, if there is one: no other line goes through it.
+    pub sketch: Option<Rect2>,
     pub kind: PerspectiveKind,
     /// Vanishing points of the volume's width, depth and height.
     pub vanishing: [VanishingPoint; 3],
@@ -128,23 +147,41 @@ impl Drawing {
         self.marks.iter().find(|m| m.label == label)
     }
 
-    /// The frame, and the plan over it if there is one among the layers shown.
+    /// The frame, with the plan over it and the sketch beside it if they are among the layers shown.
+    /// Not a sketch made large to be read among the vanishing points: the frame would be lost beside it.
     pub fn framed(&self, shown: impl Fn(Layer) -> bool) -> Rect2 {
-        self.extent(|l| l == Layer::PlanView && shown(l))
+        let width = self.window.size().x;
+        let small = self.sketch.is_some_and(|r| r.size().x < 1.3 * width);
+        self.extent(|l| (l == Layer::PlanView || l.is_of_sketch() && small) && shown(l))
     }
 
-    /// The smallest rectangle holding the frame and the lines and marks on the layers kept.
+    /// The smallest rectangle holding the frame and the lines and marks on the layers kept. The horizon
+    /// and the ground line go on as far as there is paper: they are held for their height alone. A point
+    /// much farther than those of the volume, as that of an object hardly turned to the picture, is not
+    /// gone to: everything else would be lost.
     pub fn extent(&self, keep: impl Fn(Layer) -> bool) -> Rect2 {
-        let ends = self
-            .lines
-            .iter()
-            .filter(|l| keep(l.layer))
-            .flat_map(|l| [l.a, l.b]);
-        let marks = self.marks.iter().filter(|m| keep(m.layer)).map(|m| m.at);
+        let own = self.vanishing.iter().filter_map(|v| v.finite());
+        let far = own.fold(self.window.grown(1.2 * self.window.size().x), |r, p| {
+            r.including(p)
+        });
+        let held = |layer: Layer, p: Point2| match layer {
+            Layer::Horizon | Layer::GroundLine => p.with_x(p.x.clamp(self.window.min.x, self.window.max.x)),
+            Layer::ObjectVanishing | Layer::Slopes | Layer::ProjectionGuides | Layer::Measuring => {
+                p.clamp(far.min, far.max)
+            }
+            _ => p,
+        };
+        let ends = self.lines.iter().filter(|l| keep(l.layer));
+        let ends = ends.flat_map(|l| [l.a, l.b].map(|p| held(l.layer, p)));
+        let marks = self.marks.iter().filter(|m| keep(m.layer));
+        let marks = marks.map(|m| held(m.layer, m.at));
         let hand = self.freehand.iter().filter(|_| keep(Layer::Retouch));
         let hand = hand.flat_map(|f| f.points.iter().copied());
+        let sketch = self.sketch.filter(|_| keep(Layer::Sketch));
+        let sketch = sketch.into_iter().flat_map(|r| [r.min, r.max]);
         ends.chain(marks)
             .chain(hand)
+            .chain(sketch)
             .fold(self.window, |r, p| r.including(p))
     }
 }

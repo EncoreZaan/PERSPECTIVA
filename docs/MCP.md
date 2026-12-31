@@ -43,6 +43,8 @@ Plus deux modèles de demande et trois ressources. Exemples de demande : « Ouvr
 
 `open_live` prend le projet ouvert dans la fenêtre de BIMCraft ou SketchCraft : ses changements arrivent sans enregistrer et ses caméras deviennent des vues. `send_to_sheet` y pose le dessin sur une feuille, `send_camera` y place la caméra d'une vue, `program_buttons` installe ou retire les boutons PERSPECTIVA, et avec `open_when_asked` le fait s'ouvrir à leur demande. `follow_model` avec `keep_sheets` garde les feuilles à jour. Détail : [LINKS](LINKS.md).
 
+`set_construction` avec `everything` montre tous les traits de construction d'un coup (`undo` rend les réglages d'avant) ; `strength` (0 à 2) et `group_strengths` (0 à 1) règlent les opacités ; `sketch` met le croquis de plan dans le coin ou l'enlève ; `side` donne le côté des carrés en mètres, 0 pour le laisser choisir. Méthode : [CONSTRUCTION](CONSTRUCTION.md).
+
 `show_on_tablet` montre le projet sur un iPad du même Wi-Fi, qui suit ce que fait l'IA : [IPAD](IPAD.md). À n'appeler que si la personne le demande.
 
 ## Sécurité

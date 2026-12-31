@@ -168,9 +168,16 @@ impl PaperView {
         let screen = Screen { view, centre, k };
         let at = |p: Point2| screen.at(p);
         let sheet = Rect::from_two_pos(at(drawing.window.min), at(drawing.window.max));
-        painter.rect_filled(sheet, 0.0, Color32::WHITE);
-
-        let scale = Sheet::scale_of(drawing, &d.sheet_options(100.0));
+        let options = d.sheet_options(100.0);
+        let scale = Sheet::scale_of(drawing, &options);
+        // With the sketch, the whole sheet is drawn on, and not the frame alone.
+        let white = if drawing.sketch.is_some() && d.shows(Layer::Sketch) {
+            let paper = Sheet::paper_of(drawing, &options);
+            Rect::from_two_pos(at(paper.min), at(paper.max))
+        } else {
+            sheet
+        };
+        painter.rect_filled(white, 0.0, Color32::WHITE);
         let lit = |layer: Layer, object: Option<usize>| shown.lit(layer, object);
         let mut strokes = render
             .and_then(|r| self.strokes.of(r, shown, &screen, ui.pixels_per_point()))
@@ -179,6 +186,11 @@ impl PaperView {
         let visible = screen.visible();
         let mut texts = Vec::new();
         let mut shapes = Vec::new();
+        // LT, brought back in sight, can land on the metres it carries.
+        let named = drawing.marks.iter().find(|m| m.layer == Layer::GroundLine);
+        let ground = named
+            .filter(|m| d.shows(m.layer))
+            .map(|m| text(ui, view, at(m.at), m, [k / scale, scale], Color32::BLACK).0);
         for layer in Layer::ALL.into_iter().filter(|l| d.shows(*l)) {
             let s = d.style(layer);
             let color = ink(&s);
@@ -213,8 +225,11 @@ impl PaperView {
                     shapes.push(Shape::line_segment([p - e, p + e], stroke));
                 }
                 // Names of lines stay in view when their end is not.
-                if view.contains(p) || m.place == Place::Line {
-                    let (area, shape) = text(ui, view, p, m, k / scale, color);
+                if view.contains(p) || m.follows() {
+                    let (area, shape) = text(ui, view, p, m, [k / scale, scale], color);
+                    if layer == Layer::HeightScale && ground.is_some_and(|g| g.intersects(area)) {
+                        continue;
+                    }
                     if lit(layer, m.object) && m.object.is_some() {
                         shapes.push(Shape::rect_filled(area.expand(3.0), 3.0, HALO));
                     }
@@ -267,12 +282,17 @@ pub fn line(shapes: &mut Vec<Shape>, points: &[Pos2], stroke: Stroke, dash: Opti
 }
 
 /// Points are named above, lines below: LH and PF1 can start at the same place. What people wrote and
-/// measured grows with the paper (`mm` screen points to one of its millimetres); names do not.
-fn text(ui: &Ui, view: Rect, at: Pos2, m: &Mark, mm: f64, color: Color32) -> (Rect, Shape) {
+/// measured grows with the paper (`mm` screen points to one of its millimetres, `scale` of them to one of the picture); names do not.
+fn text(ui: &Ui, view: Rect, at: Pos2, m: &Mark, [mm, scale]: [f64; 2], color: Color32) -> (Rect, Shape) {
     let written = matches!(m.place, Place::Along(_) | Place::Free);
     let size = if written {
-        // Small when the whole sheet shows, but never too small to be read.
-        (m.height * EM * mm).clamp(10.0, 400.0) as f32
+        // Small when the whole sheet shows, but never too small to be read. The sketch keeps its texts
+        // in their place.
+        let least = if m.layer.is_of_sketch() { 1.0 } else { 10.0 };
+        (m.height_at(scale) * EM * mm).clamp(least, 400.0) as f32
+    } else if m.layer == Layer::HeightScale {
+        // One for each metre: from afar they would lie on each other.
+        (1.5 * m.height * EM * mm).clamp(5.0, 14.0) as f32
     } else {
         14.0
     };

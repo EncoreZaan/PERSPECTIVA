@@ -24,8 +24,8 @@ mod suggest;
 pub use boards::{Making, category_name, object_name};
 pub use cameras::Reading;
 pub use document::{
-    Annotation, Document, Observer, Orientation, PlacedCircle, Report, SCHEMA, SavedView, SheetSetup,
-    VanishingReport, View, ViewRequest, file_name,
+    Annotation, Document, LinesShown, Observer, Orientation, PlacedCircle, Report, SCHEMA, STRONGEST,
+    SavedView, SheetSetup, VanishingReport, View, ViewRequest, file_name,
 };
 pub use exercises::{Exercise, ExerciseKind};
 #[cfg(not(target_arch = "wasm32"))]

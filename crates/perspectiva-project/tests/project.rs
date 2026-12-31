@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-use perspectiva_construction::{Layer, Level, Note, Palette, Retouch, RetouchKind, Touched};
+use perspectiva_construction::{Group, Layer, Level, Note, Palette, Retouch, RetouchKind, Touched};
 use perspectiva_export::{Format, Sheet};
 use perspectiva_geometry::Point2;
 use perspectiva_import::{Camera, Sight};
@@ -32,12 +32,19 @@ macro_rules! fixtures {
     };
 }
 
+/// A project as they were before the sketch of format 6.
+fn bare(template: Template) -> Document {
+    let mut d = Document::new(template);
+    d.show_sketch(false);
+    d
+}
+
 /// The files in `fixtures/format-2` were written by format 2. If this fails, the format changed:
 /// raise `SCHEMA` and migrate instead of rewriting them.
 #[test]
 fn fixtures_of_format_2_still_open() {
     for (template, text) in fixtures!("format-2") {
-        assert_eq!(Document::from_json(text).unwrap(), Document::new(template));
+        assert_eq!(Document::from_json(text).unwrap(), bare(template));
     }
 }
 
@@ -84,7 +91,7 @@ fn documents_survive_a_round_trip() {
 fn bad_files_are_refused() {
     let good = Document::new(Template::SimpleRoom).to_json().unwrap();
     assert!(matches!(Document::from_json("{}"), Err(ProjectError::Format(_))));
-    let newer = good.replacen("\"schema\": 5", "\"schema\": 99", 1);
+    let newer = good.replacen("\"schema\": 6", "\"schema\": 99", 1);
     assert!(matches!(
         Document::from_json(&newer),
         Err(ProjectError::Newer { found: 99, .. })
@@ -201,7 +208,7 @@ fn overlapping_openings_and_ids_are_refused() {
 
 #[test]
 fn the_guide_gives_the_measurements_of_the_drawing() {
-    let mut d = Document::new(Template::SimpleRoom);
+    let mut d = bare(Template::SimpleRoom);
     let titles = |d: &Document| {
         d.steps()
             .unwrap()
@@ -371,7 +378,7 @@ fn views_are_kept_apart() {
 
 /// A room with one of each thing format 3 brought.
 fn dressed() -> Document {
-    let mut d = Document::new(Template::FurnishedRoom);
+    let mut d = bare(Template::FurnishedRoom);
     d.light = Some(d.default_light());
     d.strength = 0.5;
     d.palette = Palette::Graphite;
@@ -443,12 +450,156 @@ fn a_fixture_of_format_5_still_opens() {
     d.cut_along(Point2::new(0.0, 1.0), Point2::new(5.0, 1.0)).unwrap();
     d.cut_at_height(2.25);
     d.construct_only(Some(["table".to_owned()].into()));
+    let text = include_str!("../../../fixtures/format-5/cuts.perspectiva.json");
+    assert_eq!(Document::from_json(text).unwrap(), d);
+}
+
+/// Written by format 6: see `fixtures_of_format_2_still_open`.
+#[test]
+fn a_fixture_of_format_6_still_opens() {
+    let mut d = dressed();
+    d.show_everything();
+    d.side = Some(1.25);
+    d.strength = 1.5;
+    d.set_strength_of(Group::Drawing, 0.4);
+    d.show_layer(Layer::SketchGuides, false);
     if let Some(to) = std::env::var_os("PERSPECTIVA_FIXTURE") {
         std::fs::write(to, d.to_json().unwrap() + "\n").unwrap();
     }
-    let text = include_str!("../../../fixtures/format-5/cuts.perspectiva.json");
+    let text = include_str!("../../../fixtures/format-6/everything.perspectiva.json");
     assert_eq!(Document::from_json(text).unwrap(), d);
     assert_eq!(d.to_json().unwrap(), text.trim_end());
+}
+
+#[test]
+fn every_line_there_is_shows_at_once() {
+    let mut d = Document::new(Template::FurnishedRoom);
+    d.compose(ViewRequest::new(View::TwoPoint, 0));
+    d.show_layer(Layer::Horizon, false);
+    d.construct_only(Some(["table".to_owned()].into()));
+    let before = (d.clone(), d.lines_shown());
+    assert!(!d.shows_everything());
+    d.show_everything();
+    assert!(d.shows_everything() && Layer::ALL.into_iter().all(|l| d.shows(l)));
+    // Each kind the view has is on the paper, whole: no line is cut by the edge of the sheet but the
+    // two that go across it.
+    let drawing = d.drawing().unwrap();
+    let sheet = Sheet::lay_out(&drawing, &d.sheet_options(100.0)).unwrap();
+    for l in Layer::ALL {
+        let (made, laid) = (
+            drawing.layer(l).count(),
+            sheet.strokes.iter().filter(|s| s.layer == l),
+        );
+        assert!(laid.count() >= made || matches!(l, Layer::GroundLine), "{l:?}");
+    }
+    for l in [
+        Layer::Squares,
+        Layer::SquareDiagonals,
+        Layer::Sketch,
+        Layer::SketchGuides,
+        Layer::PlanView,
+        Layer::SightLines,
+        Layer::Station,
+        Layer::Measuring,
+        Layer::ObjectVanishing,
+        Layer::Hidden,
+    ] {
+        assert!(drawing.layer(l).count() > 0, "{l:?}");
+    }
+    d.show_lines(before.1);
+    assert_eq!(d, before.0);
+}
+
+#[test]
+fn opacities_go_by_line_by_group_and_all_together() {
+    let mut d = Document::new(Template::FurnishedRoom);
+    let own = |d: &Document, l: Layer| f64::from(d.style(l).opacity);
+    let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-6, "{a} {b}");
+    let [fine, bold, other] = [Layer::SquareDiagonals, Layer::PrimaryContours, Layer::Horizon];
+    let first = [fine, bold, other].map(|l| own(&d, l));
+    d.strength = 0.5;
+    d.set_strength_of(Group::Shapes, 0.5);
+    close(own(&d, fine), first[0] / 4.0);
+    close(own(&d, other), first[2] / 2.0);
+    close(own(&d, bold), first[1]);
+    // The drawing itself fades to let its construction be read.
+    d.set_strength_of(Group::Drawing, 0.2);
+    close(own(&d, bold), first[1] * 0.2);
+    // Twice as strong, and never more than opaque.
+    d.strength = 2.0;
+    d.set_strength_of(Group::Shapes, 1.0);
+    assert!(!d.strengths.contains_key(&Group::Shapes));
+    close(own(&d, fine), (first[0] * 2.0).min(1.0));
+    close(own(&d, other), 1.0);
+    d.check().unwrap();
+    // What is exported is what is seen.
+    let sheet = d.sheet_options(100.0);
+    assert!(sheet.layers.iter().all(|(l, s)| *s == d.style(*l)));
+    for wrong in [-0.1, 2.1, f32::NAN] {
+        let mut bad = d.clone();
+        bad.set_strength_of(Group::Plan, wrong);
+        assert!(bad.check().is_err());
+    }
+}
+
+#[test]
+fn with_the_sketch_the_construction_goes_across_the_sheet() {
+    let mut d = Document::new(Template::FurnishedRoom);
+    d.compose(ViewRequest::new(View::TwoPoint, 0));
+    d.level = Level::Complete;
+    assert!(d.sketch && d.shows(Layer::Sketch));
+    let drawing = d.drawing().unwrap();
+    let sheet = Sheet::lay_out(&drawing, &d.sheet_options(100.0)).unwrap();
+    let paper = sheet.size;
+    let ends = |l: Layer| {
+        let own = sheet.strokes.iter().filter(move |s| s.layer == l);
+        own.flat_map(|s| [s.a, s.b]).collect::<Vec<_>>()
+    };
+    let reach = |l: Layer| {
+        let xs = ends(l).into_iter().map(|p| p.x);
+        xs.fold([f64::INFINITY, f64::NEG_INFINITY], |[a, b], x| {
+            [a.min(x), b.max(x)]
+        })
+    };
+    // The horizon and the ground line from margin to margin, the vanishing lines out of the frame.
+    for l in [Layer::Horizon, Layer::GroundLine] {
+        let [a, b] = reach(l);
+        assert!(
+            (a - 10.0).abs() < 1e-6 && (b - paper.x + 10.0).abs() < 1e-6,
+            "{l:?} {a} {b}"
+        );
+    }
+    let [a, b] = reach(Layer::VanishingLines);
+    assert!(a < sheet.frame.min.x - 5.0 && b > sheet.frame.max.x + 5.0);
+    // The drawing stays in its frame, and the sketch over it.
+    let frame = sheet.frame.grown(1e-6);
+    assert!(ends(Layer::PrimaryContours).iter().all(|p| frame.contains(*p)));
+    assert!(ends(Layer::Sketch).iter().all(|p| p.y > sheet.frame.max.y));
+    for s in &sheet.strokes {
+        for p in [s.a, s.b] {
+            assert!(p.min_element() > 8.0 && (paper - p).min_element() > 8.0, "{s:?}");
+        }
+    }
+    let texts: Vec<&str> = sheet.texts.iter().map(|t| t.text.as_str()).collect();
+    for said in ["HSP : 250", "5 m", "4 m", "Canapé, H 80", "LH 160"] {
+        assert!(texts.contains(&said), "{said} in {texts:?}");
+    }
+    // Every metre of the ground line has its number, but where the name of the line stands.
+    let lt = sheet.texts.iter().find(|t| t.layer == Layer::GroundLine).unwrap();
+    let metres = sheet.texts.iter().filter(|t| t.layer == Layer::HeightScale);
+    let along: Vec<_> = metres.filter(|t| (t.at.y - lt.at.y).abs() < 2.0).collect();
+    assert!(along.len() > 4, "{along:?}");
+    assert!(along.iter().all(|t| t.at.x + 1.0 < lt.at.x), "{along:?} {lt:?}");
+    // Taken away, the sheet is the framed one of before.
+    d.show_sketch(false);
+    let framed = Sheet::lay_out(&d.drawing().unwrap(), &d.sheet_options(100.0)).unwrap();
+    assert!(framed.frame.size().x > sheet.frame.size().x);
+    assert!(
+        framed
+            .strokes
+            .iter()
+            .all(|s| framed.frame.grown(1.3).contains(s.a))
+    );
 }
 
 #[test]
@@ -595,6 +746,9 @@ fn only_what_changes_the_lines_asks_for_a_new_drawing() {
     assert!(changed(&|d| d.name = "Autre".into()));
     assert!(!changed(&|d| d.light = None));
     assert!(!changed(&|d| d.grid = 0.25));
+    assert!(!changed(&|d| d.side = Some(1.0)));
+    assert!(!changed(&|d| d.show_sketch(!d.sketch)));
+    assert!(changed(&|d| d.set_strength_of(Group::Plan, 0.5)));
     assert!(!changed(&|d| d.circles.clear()));
     assert!(!changed(&|d| d.observer.eye_height = 1.2));
     assert!(!changed(&|d| {
@@ -608,6 +762,7 @@ fn strength_and_levels_are_those_shown_and_exported() {
     let mut d = dressed();
     d.level = Level::Complete;
     d.show_plan(true);
+    d.show_sketch(true);
     assert!(Layer::ALL.into_iter().all(|l| d.shows(l)), "every line there is");
     let full = d.styles.of(Layer::Slopes, d.palette).opacity;
     assert!((d.style(Layer::Slopes).opacity - full * 0.5).abs() < 1e-6);
@@ -801,7 +956,7 @@ fn numbered_objects_are_named_after_what_they_are() {
 
 #[test]
 fn the_plan_is_laid_over_the_drawing_when_asked_for() {
-    let mut d = Document::new(Template::FurnishedRoom);
+    let mut d = bare(Template::FurnishedRoom);
     d.compose(ViewRequest::new(View::TwoPoint, 0));
     let of_plan = [Layer::PlanView, Layer::SightLines];
     d.level = Level::Complete;

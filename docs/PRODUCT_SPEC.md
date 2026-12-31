@@ -47,4 +47,6 @@ Le plan de construction, avec l'observateur et ses rayons, se met sur le dessin 
 
 « Proposer des points de vue » dessine la vue vers chaque côté et chaque angle, compte les objets dont au moins un quart des traits se voient, et garde les trois meilleures.
 
-Les 38 calques se règlent ensuite un par un ou par groupe : visibilité, opacité, couleur, épaisseur, tirets. Liste et méthode : [CONSTRUCTION](CONSTRUCTION.md).
+« Tous les traits » montre tout d'un coup, croquis de plan et plan compris, et le même bouton rend les réglages d'avant. À côté, un curseur pour l'opacité de la construction (0 à 200 %) et un pour celle du dessin fini.
+
+Les 42 calques se règlent ensuite un par un ou par groupe : visibilité, opacité, couleur, épaisseur, tirets. Liste et méthode : [CONSTRUCTION](CONSTRUCTION.md).

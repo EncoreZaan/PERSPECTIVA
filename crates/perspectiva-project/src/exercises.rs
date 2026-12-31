@@ -57,8 +57,8 @@ impl Document {
     /// furniture of [`Document::placeable`] when left out. Refused when the view does not lend itself to it.
     pub fn exercise(&self, kind: ExerciseKind, object: Option<&str>) -> Result<Exercise, ProjectError> {
         let mut whole = self.clone();
-        // Light and cuts by objects would tell the answer or hide what is given.
-        (whole.light, whole.constructed) = (None, None);
+        // Light, cuts by objects and the sketch would tell the answer or hide what is given.
+        (whole.light, whole.constructed, whole.sketch) = (None, None, false);
         let world = whole.world();
         let scene = whole.scene_of(world.clone());
         let mut drawing = whole.plain_drawing_of(world)?;

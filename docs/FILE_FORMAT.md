@@ -9,7 +9,7 @@ Exemples dans [`fixtures/`](../fixtures).
 
 | Champ | Contenu |
 | --- | --- |
-| `schema` | version du format, actuellement 5 |
+| `schema` | version du format, actuellement 6 |
 | `name` | nom du projet |
 | `model` | pièce ou volume fait dans PERSPECTIVA : volume, ouvertures, objets, en mètres |
 | `imported` | vrai si le modèle est `maquette.glb` ; `model` ne sert alors pas |
@@ -19,7 +19,9 @@ Exemples dans [`fixtures/`](../fixtures).
 | `left_out` | caméras dont la vue a été supprimée ici, pour qu'elles ne reviennent pas |
 | `hidden` | identifiants des objets masqués |
 | `grid`, `level`, `layers` | maille, niveau et calques forcés |
-| `styles`, `palette`, `strength` | couleur, épaisseur, opacité et tirets des calques changés ; palette des autres ; force de toute la construction |
+| `styles`, `palette` | couleur, épaisseur, opacité et tirets des calques changés ; palette des autres |
+| `strength`, `strengths` | opacité de toute la construction, de 0 à 2 ; celle de chaque groupe changé, de 0 à 1 |
+| `plan`, `sketch`, `side` | plan au-dessus du dessin ou non ; croquis de plan dans le coin ou non ; côté des carrés en mètres, absent s'il est choisi seul |
 | `light` | lumière des ombres : soleil ou lampe, écart des hachures ; absente sans ombres |
 | `circles`, `dimensions` | cercles et cotes, en mètres dans l'espace |
 | `notes`, `retouches` | textes et traits à la main, en millimètres d'image depuis le point principal ; `widths`, l'épaisseur en chaque point d'un trait fait au stylet, absente si elle ne change pas |
@@ -46,4 +48,5 @@ Le projet ne dit pas d'où vient la maquette, pour ne pas donner les dossiers de
 - **2** : vues multiples, maquette importée, archive `.perspectiva`, sol de l'observateur. Toujours lue. Exemples dans `fixtures/format-2`.
 - **3** : opacité et palette, lumière, cercles, cotes, textes, retouches, correction de la maquette. Un projet plus ancien s'ouvre sans rien de tout cela, avec les mêmes traits. Toujours lue. Exemple dans `fixtures/format-3`.
 - **4** : caméras des vues venues de BIMCraft et SketchCraft. Un projet plus ancien s'ouvre à l'identique, ses vues ne sont liées à aucune caméra. Toujours lue. Exemple dans `fixtures/format-4`.
-- **5** : `sections`, les coupes libres de chaque vue (un point du plan et la direction gardée), et `constructed`, les objets dont on montre la construction (absent : tous), `plan`, le plan de construction posé sur le dessin ou non, et `widths`, l'épaisseur d'un trait en chaque point. Un projet plus ancien s'ouvre sans coupe, tous ses objets construits, et sans le plan, sauf si on l'avait demandé pour lui-même. Exemple dans `fixtures/format-5`.
+- **5** : `sections`, les coupes libres de chaque vue (un point du plan et la direction gardée), et `constructed`, les objets dont on montre la construction (absent : tous), `plan`, le plan de construction posé sur le dessin ou non, et `widths`, l'épaisseur d'un trait en chaque point. Un projet plus ancien s'ouvre sans coupe, tous ses objets construits, et sans le plan, sauf si on l'avait demandé pour lui-même. Toujours lue. Exemple dans `fixtures/format-5`.
+- **6** : `sketch`, `side` et `strengths`, et une opacité de construction qui peut monter à 2. Un projet plus ancien s'ouvre sans le croquis, avec l'opacité qu'il avait ; le niveau « Complet » y montre en plus les carrés et leurs diagonales. Exemple dans `fixtures/format-6`.

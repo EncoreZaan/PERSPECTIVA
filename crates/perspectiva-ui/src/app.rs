@@ -7,15 +7,15 @@ use crate::space::{Click, Shown, SpaceView};
 use crate::strokes::Which;
 use crate::tools::Tools;
 use crate::walk::Walk;
-use crate::{labels, panels};
+use crate::{labels, layers, panels};
 use egui::{Key, KeyboardShortcut, Modifiers, Panel, RichText, Ui};
-use perspectiva_construction::{Drawing, Layer};
+use perspectiva_construction::{Drawing, Group, Layer};
 use perspectiva_export::Format;
 use perspectiva_geometry::UprightBox;
 use perspectiva_platform::{Computer, Event, File, Inbox, Model};
 use perspectiva_project::{
-    Adjustment, Document, ExerciseKind, LightSetup, Mirror, Origin, ProjectError, Session, SharedSession,
-    Step, Suggestion, Taken, Template, View, ViewRequest, file_name, lock, tenths,
+    Adjustment, Document, ExerciseKind, LightSetup, LinesShown, Mirror, Origin, ProjectError, STRONGEST,
+    Session, SharedSession, Step, Suggestion, Taken, Template, View, ViewRequest, file_name, lock, tenths,
 };
 use perspectiva_projection::Projector;
 use perspectiva_scene::{Plan, Scene};
@@ -319,6 +319,8 @@ pub struct App {
     large: bool,
     /// The drawing takes the place of the settings, where there is no plan beside it.
     bare: bool,
+    /// The lines that showed before all of them were asked for, and whether the drawing was large.
+    lines: Option<(LinesShown, bool)>,
     view: ViewRequest,
     selected: Option<String>,
     inbox: Inbox,
@@ -445,6 +447,7 @@ impl App {
             walk: Walk::default(),
             layer: None,
             light: None,
+            lines: None,
             plan: PlanView::default(),
             flat: true,
             pane: Pane::Drawing,
@@ -1046,6 +1049,27 @@ impl App {
             {
                 self.paper.fit(true);
             }
+            let mut all = d.shows_everything();
+            if !all {
+                self.lines = None;
+            }
+            if ui
+                .toggle_value(&mut all, "Tous les traits")
+                .on_hover_text("Absolument toute la construction, de chaque objet, jusqu'aux points de fuite, avec le plan et le croquis. Un second appui revient aux traits d'avant")
+                .clicked()
+            {
+                // They take room: the drawing has that of the plan meanwhile.
+                if all {
+                    self.lines = Some((d.lines_shown(), self.large));
+                    d.show_everything();
+                    self.large = true;
+                } else {
+                    let (lines, large) = self.lines.take().unwrap_or_default();
+                    d.show_lines(lines);
+                    self.large = large;
+                }
+                self.paper.fit(all);
+            }
             let width = ui.ctx().content_rect().width();
             if width >= WIDE {
                 ui.toggle_value(&mut self.large, "Agrandir")
@@ -1088,6 +1112,7 @@ impl App {
             self.walk.show(ui, render, &mut self.paper);
             return;
         }
+        Self::opacities(ui, d);
         self.tools.bar(ui, d, world, &mut self.layer);
         let drawing = match &self.built.drawing {
             Ok(drawing) => drawing,
@@ -1109,6 +1134,32 @@ impl App {
             let scene = || from.scene_of(world.clone());
             self.tools.work(ui, &page, drawing, d, &mut self.layer, scene);
         }
+    }
+
+    /// How strongly the construction and the drawing show, at hand over the paper: the one is read by
+    /// fading the other.
+    fn opacities(ui: &mut Ui, d: &mut Document) {
+        /// What the names and the numbers of both sliders take.
+        const WRITTEN: f32 = 330.0;
+        let room = (ui.available_width() - WRITTEN) / 2.0;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().slider_width = room.clamp(50.0, 140.0);
+            let label = ui.label("Construction").id;
+            ui.add(layers::percent(&mut d.strength, STRONGEST))
+                .labelled_by(label)
+                .on_hover_text(
+                    "Opacité de tous les traits de construction ; un par un dans « Traits de construction »",
+                );
+            let label = ui.label("Dessin fini").id;
+            let mut own = d.strength_of(Group::Drawing);
+            let slider = ui.add(layers::percent(&mut own, 1.0)).labelled_by(label);
+            if slider.changed() {
+                d.set_strength_of(Group::Drawing, own);
+            }
+            slider.on_hover_text(
+                "Opacité du dessin lui-même : plus bas, on voit mieux comment il est construit",
+            );
+        });
     }
 
     /// The plan and the 3D view where only one of them has room.
@@ -1657,8 +1708,9 @@ impl eframe::App for App {
             if self.built.document.view != session.document().view {
                 self.tools.rest();
             }
-            if self.built.document.plan != session.document().plan {
-                self.paper.fit(false);
+            let (old, new) = (&self.built.document, session.document());
+            if (old.plan, old.sketch) != (new.plan, new.sketch) {
+                self.paper.fit(new.shows_everything());
             }
             // An AI may have opened it, or an undo brought it back.
             if self.built.update(&session, busy) {

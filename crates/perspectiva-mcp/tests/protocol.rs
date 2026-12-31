@@ -451,8 +451,34 @@ fn an_ai_can_light_measure_write_and_retouch() {
         json!({ "level": "complete", "plan": true, "strength": 0.4, "palette": "graphite" }),
     );
     let layers = all["layers"].as_object().unwrap();
-    assert_eq!(layers.len(), 38);
+    assert_eq!(layers.len(), 42);
     assert!(layers.values().all(|l| l["shown"] == true));
+    // Everything in one word, with its opacities; then the sheet without its sketch.
+    let whole = c.call(
+        "set_construction",
+        json!({ "everything": true, "strength": 1.5, "group_strengths": { "drawing": 0.25 }, "side": 1.0 }),
+    );
+    assert_eq!(
+        (&whole["everything"], &whole["side"], &whole["sketch"]),
+        (&json!(true), &json!(1.0), &json!(true))
+    );
+    assert_eq!(whole["group_strengths"], json!({ "drawing": 0.25 }));
+    let bare = c.call(
+        "set_construction",
+        json!({ "sketch": false, "side": 0, "strength": 1.0, "group_strengths": { "drawing": 1.0 } }),
+    );
+    assert_eq!(
+        (
+            &bare["everything"],
+            &bare["side"],
+            &bare["layers"]["sketch"]["shown"]
+        ),
+        (&json!(false), &json!(null), &json!(false))
+    );
+    assert!(
+        c.refusal("set_construction", json!({ "group_strengths": { "plan": 5.0 } }))
+            .contains("strength")
+    );
     let fewer = c.call(
         "set_construction",
         json!({ "groups": { "vanishing": false }, "layers": { "slopes": true } }),

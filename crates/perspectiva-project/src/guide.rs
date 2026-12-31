@@ -1,5 +1,5 @@
 use crate::{Document, ProjectError};
-use perspectiva_construction::{Drawing, Layer};
+use perspectiva_construction::{Cells, Drawing, Layer, metres};
 use perspectiva_export::Sheet;
 use perspectiva_geometry::Point2;
 use perspectiva_projection::Projector;
@@ -41,6 +41,7 @@ impl Document {
             };
             format!("x = {} mm, y = {} mm{outside}", tenths(q.x), tenths(q.y))
         };
+        let cells = Cells::of(volume.size, self.side);
         let mut steps = Vec::new();
         let mut step = |title: &str, text: String| {
             steps.push(Step {
@@ -49,6 +50,18 @@ impl Document {
             })
         };
 
+        if self.shows(Layer::Sketch) {
+            step(
+                "Croquis de plan",
+                format!(
+                    "Dans le coin de la feuille, dessiner le plan en petit : {} × {}, découpé en {} × {} carrés avec leurs diagonales. Y placer l'observateur (O) et son regard, nommer ce qui s'y trouve, et mettre à côté les hauteurs du mur regardé, en centimètres.",
+                    metres(volume.size.x),
+                    metres(volume.size.y),
+                    cells.across,
+                    cells.deep
+                ),
+            );
+        }
         let size = sheet.frame.size();
         step(
             "Cadre",
@@ -148,6 +161,20 @@ impl Document {
             let marks = drawing.marks.iter().filter(|m| m.layer == layer && m.cross());
             marks.map(|m| format!("{} : {}", m.label, place(m.at))).collect()
         };
+        let diagonals = named(Layer::SquareDiagonals);
+        if !diagonals.is_empty() {
+            step(
+                "Carrés et diagonales",
+                format!(
+                    "Le sol est découpé en {} × {} carrés de {} × {}. Placer {}. Les diagonales des carrés y conduisent : elles coupent les fuyantes à la profondeur de chaque rang.",
+                    cells.across,
+                    cells.deep,
+                    metres(volume.size.x / cells.across as f64),
+                    metres(volume.size.y / cells.deep as f64),
+                    diagonals.join(" ; ")
+                ),
+            );
+        }
         let measuring = named(Layer::Measuring);
         if !measuring.is_empty() {
             step(

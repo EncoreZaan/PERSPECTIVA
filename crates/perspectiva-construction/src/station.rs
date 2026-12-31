@@ -5,7 +5,7 @@ use crate::build::Builder;
 use crate::{Layer, Place};
 use perspectiva_geometry::{DVec2, Point2, Point3, QuickSet, UprightBox, Vector3, trig};
 use perspectiva_projection::VanishingPoint;
-use perspectiva_scene::Scene;
+use perspectiva_scene::{Plan, Scene};
 use perspectiva_visibility::DrawnEdge;
 use std::f64::consts::PI;
 
@@ -123,7 +123,7 @@ impl Builder<'_> {
     }
 
     /// Heights ticked on the upright of the picture plane, and the numbers of the metres on LT.
-    pub fn height_scale(&mut self, volume: &UprightBox, corner: Point3) {
+    pub fn height_scale(&mut self, volume: &UprightBox, corner: Point3, [least, most]: [f64; 2]) {
         let height = volume.size.z;
         self.segment(Layer::HeightScale, corner, corner + Vector3::Z * height, None);
         let halves = (height * 2.0 + 1e-9).floor().min(400.0) as usize;
@@ -150,7 +150,10 @@ impl Builder<'_> {
         let right = self.projector.basis().right;
         for k in (-200i32..=200).filter(|k| *k != 0) {
             let p = self.projector.project(corner + right * f64::from(k));
-            if let Some(p) = p.filter(|p| self.window.contains(*p)) {
+            let shown = |p: &Point2| {
+                self.window.contains(p.with_x(self.window.min.x)) && (least..=most).contains(&p.x)
+            };
+            if let Some(p) = p.filter(shown) {
                 self.scale_name(p, format!("{}", k.abs()));
             }
         }
@@ -167,7 +170,7 @@ impl Builder<'_> {
     /// picture is: sight lines then cross its trace straight above what they show. A picture that leans
     /// is traced where it cuts the height of the eye, which is the horizon: sight lines are brought
     /// down to it, and from there to what they show along the uprights, which run to PF3.
-    pub fn plan(&mut self, scene: &Scene, edges: &[DrawnEdge], distance: f64) {
+    pub fn plan(&mut self, scene: &Scene, plan: &Plan, edges: &[DrawnEdge], distance: f64) {
         let p = self.projector;
         let tilted = p.basis().forward.z.abs() > 1e-12;
         let forward = p.basis().forward.truncate();
@@ -200,9 +203,8 @@ impl Builder<'_> {
                 draw(self, [a, b]);
             }
         }
-        let plan = scene.plan(volume.floor_z());
-        for s in plan.cut.into_iter().chain(plan.below) {
-            draw(self, s);
+        for s in plan.cut.iter().chain(&plan.below) {
+            draw(self, *s);
         }
         self.line(
             Layer::PlanView,

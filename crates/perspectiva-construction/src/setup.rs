@@ -107,6 +107,7 @@ impl Flat<'_> {
         });
         Drawing {
             window,
+            sketch: None,
             kind: self.drawing.kind,
             vanishing: [VanishingPoint::Infinite(Point2::Y); 3],
             lines: self.lines,

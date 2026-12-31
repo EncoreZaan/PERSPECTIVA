@@ -74,7 +74,7 @@ impl Making {
         let window = self.stages.drawing().window;
         let seen = |l: &Line| l.layer == Layer::Horizon && window.clip_segment([l.a, l.b]).is_some();
         match s.part {
-            Part::Plan | Part::Points | Part::Measures => true,
+            Part::Sketch | Part::Plan | Part::Points | Part::Measures => true,
             Part::Sight => !s.lines.iter().any(seen),
             _ => false,
         }
@@ -140,6 +140,13 @@ fn tell(d: &Document, stages: &Stages, scene: &Scene, s: &Stage) -> Step {
     };
     let room = scene.interior;
     let (title, text) = match s.part {
+        Part::Sketch => (
+            "Le croquis de plan".to_owned(),
+            format!(
+                "Dans le coin de la feuille, dessiner le plan en petit avec ses dimensions, le découper en carrés, y placer l'observateur et la direction de son regard, puis nommer ce qui s'y trouve. À côté, {} vu de face avec les hauteurs en centimètres.",
+                if room { "le mur du fond" } else { "le côté regardé" }
+            ),
+        ),
         Part::Sight => (
             "L'œil et l'horizon".to_owned(),
             format!(
@@ -196,6 +203,10 @@ fn tell(d: &Document, stages: &Stages, scene: &Scene, s: &Stage) -> Step {
                 "Mener les fuyantes des graduations, tous les {}. La diagonale d'une face donne les profondeurs, et le croisement de ses deux diagonales, son milieu.",
                 metres(d.grid)
             ),
+        ),
+        Part::Squares => (
+            "Les carrés et leurs diagonales".to_owned(),
+            "Reprendre les carrés du croquis : mener leurs côtés aux points de fuite, puis les diagonales vers Dc1 et Dc2, sur l'horizon. Une diagonale coupe chaque fuyante à la profondeur d'un rang : le sol se trouve découpé sans rien mesurer. Faire de même sur les murs.".to_owned(),
         ),
         Part::Placing => (
             format!("{name} : sa place au sol"),
@@ -269,7 +280,10 @@ impl Document {
     /// The boards of the view drawn: all of its construction, the observer in plan and from the side,
     /// then each stage.
     fn boards_of(&self, world: Scene) -> Result<Vec<Sheet>, ProjectError> {
-        let making = self.making(world)?;
+        // The sheet of the whole construction goes out to every point, with the plan and the sketch.
+        let mut whole = self.clone();
+        (whole.plan, whole.sketch, whole.sheet.fit) = (true, true, Fit::Construction);
+        let making = whole.making(world)?;
         let Making { stages, steps, scene } = &making;
         let drawing = stages.drawing();
         let name = self.views.iter().find(|v| v.id == self.view);

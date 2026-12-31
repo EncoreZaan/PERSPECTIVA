@@ -47,12 +47,13 @@ Le site se met à jour à chaque envoi sur `main`, si toutes les vérifications 
 - Pièce paramétrique, portes, fenêtres, sept formes de mobilier ; cube d'étude.
 - Vues composées : frontale (pièce coupée ou observateur dedans), oblique (45° ou angle libre), plongeante.
 - Hauteur d'œil libre, champ de vision indépendant de l'orientation, décentrement. Coupes placées sur le plan ou à une hauteur : perspective coupée, murs pleins.
-- Parties cachées exactes. 38 calques, réglables un par un : visibilité, opacité, couleur, épaisseur, tirets ; force d'ensemble et palette « crayon noir ». Un trait touché sur le dessin se règle sur place.
+- Parties cachées exactes. 42 calques, réglables un par un ou par groupe : visibilité, opacité, couleur, épaisseur, tirets ; opacité de toute la construction, et palette « crayon noir ». Un trait touché sur le dessin se règle sur place.
 - Ombres propres et portées, au soleil ou à la lampe, avec leurs rayons.
 - Points de fuite des toits, rampes et escaliers ; cercles en perspective.
 - Cotes, textes, crayon, ligne, cercle et gomme par-dessus le dessin.
 - Aux doigts et à l'Apple Pencil, en portrait et en paysage : paume ignorée, trait qui suit la pression, deux doigts pour déplacer ou annuler.
 - Export SVG, PDF, DXF et PNG à l'échelle du papier, d'une vue ou de toutes ; étapes cotées pour refaire le dessin à la main.
+- « Tous les traits » : toute la construction d'un coup, comme sur une planche faite à la main, avec le croquis de plan coté dans le coin et la méthode des carrés et diagonales ; opacité du général au détail.
 - Plan de construction posé sur le dessin ou non ; construction refaite pas à pas à l'écran, étape par étape et objet par objet, ou en planches PDF ; exercices avec corrigé ; points de vue proposés.
 - Annuler/rétablir, sauvegarde automatique, fichier de projet versionné (`.perspectiva`, maquette comprise).
 - Montré en direct sur un iPad du même Wi-Fi ([détail](docs/IPAD.md)).

@@ -4,7 +4,7 @@ use crate::labels;
 use crate::panels::{metres, number, written};
 use egui::{Checkbox, CollapsingHeader, Color32, RichText, Sense, Slider, Ui, Vec2};
 use perspectiva_construction::{Group, Layer, Level, LineStyle, Palette};
-use perspectiva_project::Document;
+use perspectiva_project::{Document, STRONGEST};
 
 /// Everything about the lines. `selected` is the kind being set, here or on the drawing.
 pub fn show(ui: &mut Ui, d: &mut Document, selected: &mut Option<Layer>) {
@@ -14,7 +14,7 @@ pub fn show(ui: &mut Ui, d: &mut Document, selected: &mut Option<Layer>) {
             let about = match l {
                 Level::Simplified => "Le dessin, l'horizon et les points de fuite",
                 Level::Intermediate => "Avec les fuyantes, la ligne de terre et le quadrillage du sol",
-                Level::Complete => "Absolument tous les traits ; le plan se choisit à part",
+                Level::Complete => "Tous les traits ; le plan et le croquis se choisissent à part",
             };
             if ui
                 .selectable_label(on, labels::level(l))
@@ -34,6 +34,14 @@ pub fn show(ui: &mut Ui, d: &mut Document, selected: &mut Option<Layer>) {
     {
         d.show_plan(plan);
     }
+    let mut sketch = d.sketch;
+    if ui
+        .checkbox(&mut sketch, RichText::new("Croquis de plan dans le coin").strong())
+        .on_hover_text("Le petit plan en carrés avec l'observateur, les noms et les hauteurs, comme on le fait à la main avant de commencer. La construction traverse alors toute la feuille")
+        .changed()
+    {
+        d.show_sketch(sketch);
+    }
     ui.horizontal_wrapped(|ui| {
         for p in [Palette::Colour, Palette::Graphite] {
             ui.selectable_value(&mut d.palette, p, labels::palette(p))
@@ -41,13 +49,24 @@ pub fn show(ui: &mut Ui, d: &mut Document, selected: &mut Option<Layer>) {
         }
     });
     let label = ui
-        .label("Force de la construction")
-        .on_hover_text("L'opacité de tous les traits de construction à la fois")
+        .label("Opacité de toute la construction")
+        .on_hover_text("Celle de tous les traits de construction à la fois ; chaque groupe et chaque trait a aussi la sienne, plus bas")
         .id;
-    ui.add(percent(&mut d.strength)).labelled_by(label);
+    ui.add(percent(&mut d.strength, STRONGEST)).labelled_by(label);
     ui.horizontal(|ui| {
         let label = ui.label("Maille du quadrillage").id;
         ui.add(metres(&mut d.grid, 0.1..=10.0)).labelled_by(label);
+    });
+    ui.horizontal_wrapped(|ui| {
+        let about = "Les carrés du croquis et de la perspective : le nombre entier le plus proche est tracé";
+        let label = ui.label("Côté des carrés").on_hover_text(about).id;
+        let mut chosen = d.side.is_none();
+        if ui.checkbox(&mut chosen, "Automatique").changed() {
+            d.side = (!chosen).then_some(1.0);
+        }
+        if let Some(side) = &mut d.side {
+            ui.add(metres(side, 0.1..=100.0)).labelled_by(label);
+        }
     });
     if let Some(count) = d.constructed.as_ref().map(|c| c.len()) {
         ui.horizontal_wrapped(|ui| {
@@ -93,8 +112,9 @@ pub fn alone(ui: &mut Ui, d: &mut Document, id: &str) {
     }
 }
 
-fn percent(value: &mut f32) -> Slider<'_> {
-    Slider::new(value, 0.0..=1.0)
+/// An opacity, or a strength over opacities that goes up to `most`.
+pub fn percent(value: &mut f32, most: f32) -> Slider<'_> {
+    Slider::new(value, 0.0..=most)
         .step_by(0.01)
         .custom_formatter(|v, _| format!("{:.0} %", v * 100.0))
         .custom_parser(|t| written(t).map(|v| v / 100.0))
@@ -125,6 +145,7 @@ fn group(ui: &mut Ui, d: &mut Document, g: Group, selected: &mut Option<Layer>, 
             ui.weak(format!("{shown}/{count}"));
         })
         .body(|ui| {
+            strength(ui, d, g);
             // From the top one down, as they lie: the strongest lines first.
             for l in Layer::ALL.into_iter().rev().filter(|l| l.group() == g) {
                 layer(ui, d, l, selected);
@@ -149,17 +170,11 @@ fn layer(ui: &mut Ui, d: &mut Document, l: Layer, selected: &mut Option<Layer>) 
             if name.clicked() {
                 *selected = (!chosen).then_some(l);
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let mut percents = style.opacity * 100.0;
-                let drag = number(&mut percents)
-                    .range(0.0..=100.0)
-                    .speed(0.5)
-                    .max_decimals(0)
-                    .suffix(" %");
-                if ui.add(drag).on_hover_text("Opacité").changed() {
-                    style.opacity = percents / 100.0;
-                }
-            });
+        });
+        ui.indent("opacity", |ui| {
+            let about = format!("Opacité : {}", labels::layer(l));
+            let slider = ui.add(percent(&mut style.opacity, 1.0));
+            named(slider, about);
         });
         if *selected == Some(l) {
             ui.indent("detail", |ui| detail(ui, d, l, &mut style));
@@ -172,6 +187,25 @@ fn layer(ui: &mut Ui, d: &mut Document, l: Layer, selected: &mut Option<Layer>) 
             d.styles.0.insert(l, style);
         }
     }
+}
+
+/// The strength of a whole group, over the opacity of each of its lines.
+pub fn strength(ui: &mut Ui, d: &mut Document, g: Group) {
+    // The drawing itself is as strong as it can be to begin with.
+    let most = if g.is_construction() { STRONGEST } else { 1.0 };
+    let mut value = d.strength_of(g);
+    ui.weak("Opacité de tout le groupe");
+    let slider = ui.add(percent(&mut value, most));
+    if slider.changed() {
+        d.set_strength_of(g, value);
+    }
+    named(slider, format!("Opacité du groupe : {}", labels::group(g)));
+}
+
+/// Says what a slider without a label beside it sets.
+fn named(slider: egui::Response, about: String) {
+    slider.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, &about));
+    slider.on_hover_text(about);
 }
 
 /// A piece of the line as it is drawn.
@@ -205,8 +239,6 @@ fn detail(ui: &mut Ui, d: &mut Document, l: Layer, style: &mut LineStyle) {
     } else {
         strokes(ui, style);
     }
-    let label = ui.label("Opacité").id;
-    ui.add(percent(&mut style.opacity)).labelled_by(label);
     ui.horizontal_wrapped(|ui| {
         if ui.button("Style d'origine").clicked() {
             *style = l.default_style(d.palette);
