@@ -38,7 +38,7 @@ Dans le navigateur : `Projet → Mettre à jour la maquette`.
 
 Rust s'installe avec [rustup](https://rustup.rs) ; `rust-toolchain.toml` choisit la version et la cible WebAssembly. Le web demande en plus [Trunk](https://trunkrs.dev).
 
-Le site se met à jour à chaque envoi sur `main`, si toutes les vérifications passent. Pousser une étiquette `v…` fabrique le programme d'installation, l'essaie et le publie ; les nouveautés sont dans `docs/versions`.
+Le site se met à jour à chaque envoi sur `main`, si toutes les vérifications passent. `sh apps/perspectiva-setup/publier.sh --envoyer` fabrique le programme Windows sur l'ordinateur et le publie, GitHub ajoute Mac, Linux et iPad ; les nouveautés sont dans `docs/versions`.
 
 ## Ce qui marche aujourd'hui
 

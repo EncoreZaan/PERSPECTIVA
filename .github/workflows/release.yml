@@ -1,7 +1,8 @@
 name: Version
 
-# `git tag v0.2.0 && git push origin v0.2.0` makes the programs and publishes them. Started by hand,
-# it makes and tries them without publishing.
+# `sh apps/perspectiva-setup/publier.sh --envoyer` makes the Windows programs on the author's computer,
+# publishes them and pushes the tag; this adds Mac, Linux and iPad. Started by hand, it makes and tries
+# everything, Windows included, without publishing.
 on:
   push:
     tags: ["v*"]
@@ -60,6 +61,7 @@ jobs:
 
   windows:
     name: Programme d'installation Windows
+    if: github.event_name == 'workflow_dispatch'
     needs: commun
     runs-on: windows-latest
     timeout-minutes: 60
@@ -190,7 +192,7 @@ jobs:
   publier:
     name: Publier
     if: github.ref_type == 'tag'
-    needs: [windows, linux, mac, ipad]
+    needs: [linux, mac, ipad]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -202,7 +204,14 @@ jobs:
           pattern: sortie-*
           merge-multiple: true
           path: sortie
-      - run: cd sortie && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      # The release is there, with the Windows programs. It becomes the latest once it is whole.
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" sortie/* --verify-tag --latest --title "PERSPECTIVA ${GITHUB_REF_NAME#v}" --notes-file "docs/versions/${GITHUB_REF_NAME#v}.md"
+        run: |
+          gh release download "$GITHUB_REF_NAME" -p SHA256SUMS.txt -D avant
+          grep -q "PERSPECTIVA-installation.exe" avant/SHA256SUMS.txt
+          (cd sortie && sha256sum * > ../apres.txt)
+          cat avant/SHA256SUMS.txt apres.txt > sortie/SHA256SUMS.txt
+          cat sortie/SHA256SUMS.txt
+          gh release upload "$GITHUB_REF_NAME" sortie/* --clobber
+          gh release edit "$GITHUB_REF_NAME" --latest

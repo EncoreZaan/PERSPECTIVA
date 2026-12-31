@@ -12,7 +12,7 @@ PERSPECTIVA transforme une maquette d'architecture en dessin de perspective exac
 | --- | --- |
 | Règles à suivre avant toute modification | [AGENTS.md](../AGENTS.md) |
 | Version web et iPad, publiée à chaque `push` sur `main` | https://encorezaan.github.io/PERSPECTIVA/ |
-| Windows, Mac, Linux et iPad, publiés à chaque étiquette `v…` | https://github.com/EncoreZaan/PERSPECTIVA/releases/latest |
+| Windows, publié depuis l'ordinateur ; Mac, Linux et iPad, ajoutés par GitHub à chaque étiquette `v…` | https://github.com/EncoreZaan/PERSPECTIVA/releases/latest |
 | Caisses et décisions | [ARCHITECTURE](ARCHITECTURE.md) |
 | Lien avec BIMCraft et SketchCraft | [LINKS](LINKS.md) |
 | Sur un iPad : application, gestes, dessin d'un ordinateur | [IPAD](IPAD.md) |
@@ -141,7 +141,13 @@ Pistes étudiées le 30 décembre 2026. Reste, dans l'ordre conseillé :
 
 Les commandes à passer avant de rendre un travail sont dans [AGENTS.md](../AGENTS.md).
 
-**Publier une version** : changer `version` dans `Cargo.toml`, `integrations/bimcraft/Cargo.toml`, `apps/perspectiva-ipad/Cargo.toml` et les deux `integrations/*/plugin.json` (un essai vérifie qu'ils sont d'accord), `cargo update --workspace --offline` dans ces trois dossiers, refaire le module par `sh integrations/bimcraft/build.sh`, écrire `docs/versions/X.Y.Z.md`, pousser `main`, attendre les vérifications, puis `git tag vX.Y.Z && git push origin vX.Y.Z`. Compter 1 h 30 : l'application iPad compile le moteur de BIMCraft.
+**Publier une version** : changer `version` dans `Cargo.toml`, `integrations/bimcraft/Cargo.toml`, `apps/perspectiva-ipad/Cargo.toml` et les deux `integrations/*/plugin.json` (un essai vérifie qu'ils sont d'accord), `cargo update --workspace --offline` dans ces trois dossiers, refaire le module par `sh integrations/bimcraft/build.sh`, écrire `docs/versions/X.Y.Z.md`, passer les commandes d'AGENTS.md sur l'ordinateur, puis :
+
+1. `sh apps/perspectiva-setup/publier.sh` : fabrique tout ce qui est Windows sur l'ordinateur et l'installe. 3 minutes, 7 la première fois. C'est la version à essayer.
+2. enregistrer et envoyer `main`.
+3. `sh apps/perspectiva-setup/publier.sh --envoyer` : le même, puis pose l'étiquette et publie les programmes Windows.
+
+GitHub ajoute seul Mac, Linux et iPad, environ 40 minutes après ; la version devient alors « la dernière ». Le Mac et l'iPad demandent les outils d'Apple, qui n'existent que sur Mac. **Ne pas attendre GitHub pour installer ni pour rendre le travail** : c'est la demande de l'auteur.
 
 **Pièges déjà rencontrés**
 
@@ -171,4 +177,4 @@ Les commandes à passer avant de rendre un travail sont dans [AGENTS.md](../AGEN
 - `ipad.zip` doit être à côté du programme : la publication le fait ; pour un essai, donner le sien par `PERSPECTIVA_IPAD`.
 - Un nombre d'essais passe par `playwright` en Python, avec WebKit : c'est ce qui ressemble le plus à un iPad sans en avoir un.
 - `gh api` abîme les fichiers binaires : prendre `raw.githubusercontent.com`.
-- Les programmes publiés sont compilés par GitHub, pour qu'aucun chemin d'ordinateur n'y reste.
+- Un programme compilé ici garde des chemins de l'ordinateur, sauf par `publier.sh`, qui les retire et refuse de continuer s'il en reste. Ne rien publier d'autre.
